@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from concurrent.futures import Future
 from functools import wraps
 import json
 from threading import RLock
@@ -12,6 +13,7 @@ class BoundedQueryCache:
     def __init__(self, *, max_entries=128, max_bytes=16 * 1024 * 1024, ttl=60, clock=time.monotonic):
         self.max_entries, self.max_bytes, self.ttl, self.clock = max_entries, max_bytes, ttl, clock
         self.entries = OrderedDict()
+        self.pending: dict[str | bytes, Future[bytes]] = {}
         self.bytes = 0
         self.lock = RLock()
 
@@ -56,6 +58,33 @@ class BoundedQueryCache:
         with self.lock:
             self.entries.clear()
             self.bytes = 0
+
+    def get_or_create(self, key, create, *, timeout=None) -> tuple[bytes, str]:
+        """Share an in-progress read for the same key without blocking other keys."""
+        with self.lock:
+            value = self.get(key)
+            if value is not None:
+                return value, "hit"
+            pending = self.pending.get(key)
+            if pending is None:
+                pending = self.pending[key] = Future()
+                leader = True
+            else:
+                leader = False
+        if not leader:
+            return pending.result(timeout=timeout), "shared"
+
+        try:
+            value = create()
+            self.put(key, value)
+            pending.set_result(value)
+            return value, "miss"
+        except BaseException as error:
+            pending.set_exception(error)
+            raise
+        finally:
+            with self.lock:
+                del self.pending[key]
 
 
 def snapshot_cached(function):

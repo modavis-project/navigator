@@ -4,16 +4,18 @@ from base64 import urlsafe_b64decode, urlsafe_b64encode
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass
+from functools import cached_property, lru_cache
 from heapq import nsmallest
 from itertools import product
 import json
 import math
 import re
 from threading import Lock
+from time import monotonic
 import unicodedata
 from urllib.parse import quote
 
-from .db import connect
+from .db import connect, query_deadline, transient_read_connections
 from .map_tiles import WEB_MERCATOR_HALF_WORLD, web_mercator_xy
 from .public_query_cache import BoundedQueryCache
 from .public_query_identity import MAX_SEARCH_TEXT_LENGTH, normalize_search_text
@@ -30,6 +32,7 @@ LOOKUP_LIMIT = 6
 MAX_OFFSET = 1_000_000
 INLINE_MAP_SITES = 160
 AREA_MAP_CONTRACT = "modavis.navigator.public-area-map/v1"
+AREA_INDEX_WARMUP_SECONDS = 5
 
 # Names for these retained administrative nodes are display/search aliases.
 AREA_ALIASES = {
@@ -50,6 +53,16 @@ AREA_ALIASES = {
 
 def _name_key(text):
     return " ".join(normalize_search_text(text).replace(",", " ").casefold().split())
+
+
+@lru_cache(maxsize=4096)
+def _parent_name_keys(alternatives_by_level):
+    parents = tuple(tuple(_name_key(name) for name in alternatives) for alternatives in alternatives_by_level)
+    keys = {name for alternatives in parents for name in alternatives}
+    keys.update(
+        " ".join(names) for count in range(2, len(parents) + 1) for names in product(*parents[:count])
+    )
+    return frozenset(keys)
 
 
 def _valid_area_id(identifier):
@@ -105,7 +118,7 @@ class AreaIndex:
     def __init__(self, rows):
         self.by_id = {}
         self.by_name = defaultdict(list)
-        parent_aliases = {}
+        self._parent_aliases = {}
         candidate_places = defaultdict(set)
         place_ids = {}
         for row in rows:
@@ -125,22 +138,18 @@ class AreaIndex:
             self.by_id[identifier] = area
             aliases = AREA_ALIASES.get((identifier, role, title), ())
             if aliases:
-                parent_aliases[title] = aliases
+                self._parent_aliases[title] = aliases
             for name in (title, *aliases):
                 self.by_name[_name_key(name)].append(area)
         self.candidate_places = {identifier: list(places) for identifier, places in candidate_places.items()}
-        self.name_keys = sorted(self.by_name)
-        self.parent_keys = {}
-        for area in self.by_id.values():
-            parents = [
-                tuple(_name_key(name) for name in (parent, *parent_aliases.get(parent, ())))
-                for parent in area.parents
-            ]
-            keys = {name for alternatives in parents for name in alternatives}
-            keys.update(
-                " ".join(names) for count in range(2, len(parents) + 1) for names in product(*parents[:count])
-            )
-            self.parent_keys[area.identifier] = frozenset(keys)
+
+    @cached_property
+    def name_keys(self):
+        return sorted(self.by_name)
+
+    def _matches_parent(self, area, context):
+        alternatives = tuple((parent, *self._parent_aliases.get(parent, ())) for parent in area.parents)
+        return context in _parent_name_keys(alternatives)
 
     @staticmethod
     def sort_key(area):
@@ -167,7 +176,7 @@ class AreaIndex:
             left, right = " ".join(words[:split]), " ".join(words[split:])
             for name, parent in ((left, right), (right, left)):
                 for area in self.by_name.get(name, ()):
-                    if parent in self.parent_keys[area.identifier]:
+                    if self._matches_parent(area, parent):
                         qualified[area.identifier] = area
         return [(area, "context") for area in sorted(qualified.values(), key=self.search_key)[:limit]]
 
@@ -187,13 +196,14 @@ class AreaIndex:
                 if len(prefix) < 2:
                     continue
                 for area in self._prefix(prefix):
-                    if parent in self.parent_keys[area.identifier]:
+                    if self._matches_parent(area, parent):
                         matches[area.identifier] = area
         return [(area, "prefix") for area in nsmallest(limit, matches.values(), key=self.search_key)]
 
     def _prefix(self, prefix):
-        for position in range(bisect_left(self.name_keys, prefix), len(self.name_keys)):
-            name = self.name_keys[position]
+        keys = self.name_keys
+        for position in range(bisect_left(keys, prefix), len(keys)):
+            name = keys[position]
             if not name.startswith(prefix):
                 break
             yield from self.by_name[name]
@@ -210,6 +220,15 @@ class PublicAreas:
         self._projections = BoundedQueryCache(max_entries=64, max_bytes=24 * 1024 * 1024, ttl=3600)
         self._map_data = BoundedQueryCache(max_entries=48, max_bytes=4 * 1024 * 1024, ttl=3600)
         self._projection_locks = tuple(Lock() for _ in range(8))
+
+    def warm_index(self):
+        deadline = min(monotonic() + AREA_INDEX_WARMUP_SECONDS, query_deadline.get() or float("inf"))
+        token = query_deadline.set(deadline)
+        try:
+            with transient_read_connections():
+                self.index()
+        finally:
+            query_deadline.reset(token)
 
     def index(self):
         # The repository serves one immutable public snapshot. Load the compact
@@ -240,47 +259,53 @@ class PublicAreas:
             return None
         return self.index().by_id.get(identifier)
 
-    def detail(self, identifier, *, child_offset, organ_offset):
+    def detail(self, identifier, *, child_offset, organ_offset, include_map=True):
         area = self.resolve(identifier)
         if not area:
             return None
-        row = self._projection(area)
-        map_data = row["map_data"]
+        row = self._projection(area, include_map=include_map)
         organs = [_organ_link(organ) for organ in row["organs"][organ_offset:organ_offset + ORGAN_PAGE_SIZE]]
         children = row["children"]
-        return {
+        result = {
             **area.link(),
             "parents": row["parents"],
-            "statistics": {"organs": row["organ_count"], "places": row["place_count"], "mappedSites": map_data["group_count"]},
-            "mapCoordinates": {"exact": map_data["exact_group_count"], "fallback": map_data["fallback_group_count"]},
+            "statistics": {"organs": row["organ_count"], "places": row["place_count"]},
             "children": {
                 "items": children[child_offset:child_offset + CHILD_PAGE_SIZE],
                 "total": len(children), "offset": child_offset, "limit": CHILD_PAGE_SIZE,
             },
             "organs": {"items": organs, "total": row["organ_count"], "offset": organ_offset, "limit": ORGAN_PAGE_SIZE},
         }
+        if include_map:
+            map_data = row.get("map_data") or self.map_data(area)
+            result["statistics"]["mappedSites"] = map_data["group_count"]
+            result["mapCoordinates"] = {"exact": map_data["exact_group_count"], "fallback": map_data["fallback_group_count"]}
+        return result
 
     def _projection_lock(self, identifier):
         return self._projection_locks[hash(identifier) % len(self._projection_locks)]
 
-    def _projection(self, area):
+    def _projection(self, area, *, include_map):
         # A repository is pinned to one public snapshot. The canonical area
         # ID lets alternate URLs and both offsets share the ordered index.
         identifier = area.identifier
+        cached = self._projections.get(identifier)
+        if cached is not None:
+            return json.loads(cached)
         with self._projection_lock(identifier):
             cached = self._projections.get(identifier)
             if cached is not None:
                 return json.loads(cached)
-            map_data = self._map_data.get(identifier)
-            sql = AREA_DETAIL_SQL if map_data is None else AREA_DETAIL_WITH_CACHED_MAP_SQL
+            map_data = self._map_data.get(identifier) if include_map else None
+            sql = AREA_DETAIL_SQL if include_map and map_data is None else AREA_DETAIL_WITHOUT_MAP_SQL
             with connect(self.settings) as conn:
                 row = conn.execute(sql, {
                     "identifier": identifier, "inline_limit": INLINE_MAP_SITES,
                     "place_ids": self.index().candidate_places.get(identifier, []),
                 }).fetchone()
-            if map_data is None:
+            if "map_data" in row:
                 self._remember_map_data(identifier, row["map_data"])
-            else:
+            elif map_data is not None:
                 row["map_data"] = json.loads(map_data)
             index = self.index()
             parents = sorted(index.linked(row["parents"]), key=index.sort_key)
@@ -292,14 +317,16 @@ class PublicAreas:
 
     def map_data(self, area):
         identifier = area.identifier
+        cached = self._map_data.get(identifier)
+        if cached is not None:
+            return json.loads(cached)
         with self._projection_lock(identifier):
             cached = self._map_data.get(identifier)
             if cached is not None:
                 return json.loads(cached)
             projection = self._projections.get(identifier)
-            if projection is not None:
-                value = json.loads(projection)["map_data"]
-            else:
+            value = json.loads(projection).get("map_data") if projection is not None else None
+            if value is None:
                 with connect(self.settings) as conn:
                     value = conn.execute(AREA_MAP_SQL, {
                         "identifier": identifier, "inline_limit": INLINE_MAP_SITES,
@@ -372,9 +399,12 @@ def validate_lookup(args):
     return query
 
 
-def area_page_offsets(args):
-    if set(args) - {"child_offset", "organ_offset"}:
+def area_detail_options(args):
+    if set(args) - {"child_offset", "organ_offset", "include_map"}:
         raise ValueError("Unsupported area filter.")
+    map_options = args.getlist("include_map")
+    if map_options not in ([], ["0"], ["1"]):
+        raise ValueError("include_map must be 0 or 1.")
     offsets = {}
     for key in ("child_offset", "organ_offset"):
         values = args.getlist(key)
@@ -386,7 +416,7 @@ def area_page_offsets(args):
                 or len(value) > len(str(MAX_OFFSET)) or int(value) > MAX_OFFSET):
             raise ValueError("Invalid area page offset.")
         offsets[key] = int(value)
-    return offsets
+    return {**offsets, "include_map": map_options != ["0"]}
 
 
 AREA_INDEX_SQL = f"""
@@ -566,7 +596,7 @@ AREA_DETAIL_SQL = _AREA_DETAIL_SQL.format(
     map_ctes=f", {_AREA_SITE_MEMBERS}, {_AREA_MAP_DATA}",
     map_column="(select to_jsonb(scope) from map_data scope) as map_data,",
 )
-AREA_DETAIL_WITH_CACHED_MAP_SQL = _AREA_DETAIL_SQL.format(map_ctes="", map_column="")
+AREA_DETAIL_WITHOUT_MAP_SQL = _AREA_DETAIL_SQL.format(map_ctes="", map_column="")
 
 AREA_MAP_SQL = f"""
     with {_AREA_PLACES}, {_AREA_CURRENT_LINKS}, {_AREA_SITE_MEMBERS}, {_AREA_MAP_DATA}

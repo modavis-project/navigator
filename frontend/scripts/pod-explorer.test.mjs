@@ -80,7 +80,7 @@ const family = {id:'organs',title:'Organs',description:'Follow documented eviden
 const access = {graphqlAvailable:true,graphqlEndpoint:'/api/graphql',entityKinds:['organ','place'],profiles:['modavis','cidoc','edm','pon'],distributionManifest:'/dataset/pod/version/1.6.0/distribution-manifest.json',releaseContext:'/api/release-context',researchPackages:true};
 const catalog = {release:'fixture',snapshot:'a'.repeat(64),families:[family],sources:[],exclusions:[],countScope:'Exact retained rows',dataAccess:access};
 function renderExplorer(response, search='?collection=organs&q=Chapel', availableCatalog=catalog) {
-  const mock = {usePodRead:url=>({data:url==='/api/pod/capabilities'?availableCatalog:response,retry(){}})};
+  const mock = {usePodRead:url=>({data:url==='/api/pod/capabilities?include_place_kinds=0'?availableCatalog:url?response:undefined,retry(){}})};
   const component=load('PodExplorer.tsx', {'./PodExplorerModel':model,'./PodExplorerApi':mock,'./PodExplorerAccess':{PodExplorerAccess:()=>null}}, {location:{search}}).PodExplorer;
   return renderToStaticMarkup(createElement(component));
 }
@@ -89,6 +89,13 @@ test('populated producer-to-explorer rendering keeps titles, links and matching 
   const html=renderExplorer({items:[{id:'O',title:'Chapel',pageUrl:'/organs/O'}],total:1,limit:12,offset:0});
   assert.match(html,/href="\/organs\/O"/); assert.match(html,/1<\/strong> matching organ records/);
   assert.match(html,/aria-label="POD collections"/); assert.match(html,/aria-label="Organs pages"/);
+});
+
+test('selected collection results can render before the capability inventory', () => {
+  const response = {items:[{id:'sr:one',title:'Source record',url:'/source/sr%3Aone'}],total:1,limit:12,offset:0};
+  const html = renderExplorer(response,'?collection=sources',null);
+  assert.match(html,/href="\/source\/sr%3Aone"/);
+  assert.match(html,/1<\/strong> matching records/);
 });
 
 test('compact collection picker retains every family, grouped navigation and count units', () => {

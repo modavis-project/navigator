@@ -123,3 +123,44 @@ def test_organ_search_precedes_pagination_and_exports_all_accounts(work):
  assert all(x['organ']=='MDVS:ENTY:Z' for x in exported['items'])
  assert usage(work,'stops',{**args,'section':'organs'})['total']==1
  assert usage(work,'stops',{**args,'bucket':'v:FR','dimension':'country'})['total']==0
+
+
+def test_record_page_and_summary_keep_the_same_term_selection(work):
+    app = Flask(__name__)
+    app.extensions['research_workbench'] = work
+    register_vocabulary_usage(app)
+    client = app.test_client()
+    path = '/api/vocab/usage/stops'
+    scope = {'term': 'Vox Humana', 'snapshot': 'core', 'source': 'test', 'organ_q': 'test organ'}
+    full = client.get(path, query_string=scope).json
+    items = client.get(path, query_string={**scope, 'part': 'records'}).json
+    summary = client.get(path, query_string={**scope, 'part': 'summary'}).json
+
+    assert items['items'] == full['items']
+    assert items['selectionSha256'] == summary['selectionSha256'] == full['selectionSha256']
+    assert 'total' not in items and 'counts' not in items
+    assert 'items' not in summary
+    for field in ('counts', 'variants', 'mappings', 'sourceOptions'):
+        assert summary[field] == full[field]
+    assert client.get(path, query_string={**scope, 'part': 'summary', 'page': '1'}).status_code == 400
+    assert client.get(path + '/export', query_string={**scope, 'part': 'records'}).status_code == 400
+    assert client.get(path, query_string={**scope, 'snapshot': 'other', 'part': 'records'}).status_code == 409
+
+
+def test_first_occurrences_are_available_without_aggregate_queries(work):
+    args = {'term': 'Vox Humana', 'part': 'records'}
+    with work.connect() as connection:
+        for i in range(31):
+            connection.execute('insert into term_occurrence select ?,kind,organ,source,source_key,description,label,search,pitch,division,country,year,date_kind,concept,source_path from term_occurrence where id=\'0\'', (f'x{i:02}',))
+        connection.set_authorizer(lambda action, _, name, *_args: sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_FUNCTION and name == 'count' else sqlite3.SQLITE_OK)
+    try:
+        first = usage(work, 'stops', args)
+        second = usage(work, 'stops', {**args, 'page': '1'})
+        beyond = usage(work, 'stops', {**args, 'page': '2'})
+        assert len(first['items']) == 30 and first['hasMore']
+        assert len(second['items']) == 4 and not second['hasMore']
+        assert not beyond['items'] and not beyond['hasMore']
+        with pytest.raises(LookupError):
+            usage(work, 'stops', {'term': 'missing', 'part': 'records'})
+    finally:
+        connection.set_authorizer(None)

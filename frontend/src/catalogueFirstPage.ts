@@ -1,26 +1,43 @@
-import type { EventListResponse, OrganListResponse, PersonListResponse, ReleaseContext } from "./api";
+import type { DigitalScoreList, EventListResponse, LiteratureList, OrganFacets, OrganListResponse, PersonListResponse, ReleaseContext, TuningSystemList } from "./api";
+import type { CatalogResponse as VirtualInstrumentCatalogue } from "./virtualInstruments";
 
 type CatalogueResponses = {
-  organs: OrganListResponse;
+  organs: OrganListResponse & { exploreBuilders?: OrganFacets["builders"] };
   people: PersonListResponse;
   events: EventListResponse;
+  scores: DigitalScoreList;
+  literature: LiteratureList;
+  temperaments: TuningSystemList;
+  "virtual-instruments": VirtualInstrumentCatalogue;
 };
 type Catalogue = keyof CatalogueResponses;
 
 export const ORGAN_PAGE_SIZE = 50;
 export const PERSON_PAGE_SIZE = 18;
 export const EVENT_PAGE_SIZE = 12;
+export const SCORE_PAGE_SIZE = 36;
+export const LITERATURE_PAGE_SIZE = 20;
+export const TEMPERAMENT_PAGE_SIZE = 6;
+export const VIRTUAL_INSTRUMENT_PAGE_SIZE = 12;
 
 const catalogues = {
   organs: { path: "/organs", limit: ORGAN_PAGE_SIZE },
   people: { path: "/persons", limit: PERSON_PAGE_SIZE },
   events: { path: "/events", limit: EVENT_PAGE_SIZE },
+  scores: { path: "/scores", limit: SCORE_PAGE_SIZE },
+  literature: { path: "/literature", limit: LITERATURE_PAGE_SIZE },
+  temperaments: { path: "/temperaments", limit: TEMPERAMENT_PAGE_SIZE },
+  "virtual-instruments": { path: "/virtual-instruments", limit: VIRTUAL_INSTRUMENT_PAGE_SIZE },
 } as const;
 
 const firstPages = new Map<Catalogue, { snapshot: string; promise: Promise<unknown> }>();
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function facetLists(facets: unknown, keys: string[]): boolean {
+  return record(facets) && keys.every(key => Array.isArray(facets[key]));
 }
 
 function validFirstPage(page: Catalogue, value: unknown): boolean {
@@ -32,9 +49,30 @@ function validFirstPage(page: Catalogue, value: unknown): boolean {
     return false;
   }
   if (page === "people") {
-    return record(value.page) && record(value.counts) && record(value.filters) && record(value.facets)
-      && ["sources", "publicationStates", "roles", "entityClasses", "sortOptions"]
-        .every(key => Array.isArray((value.facets as Record<string, unknown>)[key]));
+    return record(value.page) && record(value.counts) && record(value.filters)
+      && facetLists(value.facets, ["sources", "publicationStates", "roles", "entityClasses", "sortOptions"]);
+  }
+  if (page === "scores") {
+    return value.mode === "surface" && value.sort === "analyzed"
+      && facetLists(value.facets, ["collections", "formats", "evidence", "analysis"])
+      && value.items.every(item => typeof item.scoreId === "string" && item.evidenceStrength === "strong"
+        && record(item.collection) && Array.isArray(item.formats));
+  }
+  if (page === "literature") {
+    return value.mode === "surface" && value.sort === "newest"
+      && facetLists(value.facets, ["collections", "publicationTypes", "containerTypes", "confidences", "authors", "venues"])
+      && value.items.every(item => typeof item.literatureId === "string" && record(item.source) && Array.isArray(item.authors));
+  }
+  if (page === "temperaments") {
+    return value.mode === "surface" && facetLists(value.facets, ["groups", "precision", "commentary"])
+      && value.items.every(item => typeof item.id === "string" && record(item.precision) && record(item.commentary)
+        && Array.isArray(item.toneOrder) && Array.isArray(item.centValues));
+  }
+  if (page === "virtual-instruments") {
+    return record(value.counts) && Array.isArray(value.reviewQueues)
+      && facetLists(value.facets, ["producers", "platforms", "accessCategories", "countries", "granularities", "sortOptions"])
+      && value.items.every(item => typeof item.id === "string" && record(item.relationships) && record(item.relationships.organDecision)
+        && [item.platforms, item.localAvailability, item.availability, item.physicalInstrument].every(record));
   }
   return true;
 }
@@ -53,6 +91,12 @@ async function readFirstPage(page: Catalogue, snapshot: string): Promise<unknown
         || !validFirstPage(page, body.response)) {
       return null;
     }
+    const builders = body.exploreBuilders;
+    if (page === "organs" && record(body.response) && Array.isArray(builders) && builders.length <= 4
+        && builders.every(item => record(item) && typeof item.builder === "string" && item.builder.trim()
+          && item.builder !== "Builder unknown" && typeof item.count === "number" && Number.isSafeInteger(item.count) && item.count > 0)) {
+      return { ...body.response, exploreBuilders: builders };
+    }
     return body.response;
   } catch {
     return null;
@@ -68,7 +112,8 @@ export async function loadCataloguePage<T extends Catalogue>(
 ): Promise<CatalogueResponses[T]> {
   const snapshot = context?.catalogueSnapshot;
   const path = window.location.pathname.replace(/\/+$/, "");
-  if (defaultSelection && path === catalogues[page].path && !window.location.search
+  const catalogueRoute = path === catalogues[page].path || (page === "organs" && path === "");
+  if (defaultSelection && catalogueRoute && !window.location.search
       && context?.dataProfile === "pod-1.5-public" && context.readOnly
       && !context.capabilities?.includes("authentication")
       && typeof snapshot === "string" && /^[a-f0-9]{64}$/.test(snapshot)) {

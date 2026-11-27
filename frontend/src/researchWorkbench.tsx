@@ -162,7 +162,9 @@ export function ResearchWorkbench(){
  const context=useQuery('/api/workbench/context');const [notice,setNotice]=useState('');const [busy,setBusy]=useState(false);const [builderQuery,setBuilderQuery]=useState('');const builders=useQuery(builderQuery?'/api/research/actors?q='+enc(builderQuery):null);
  useEffect(()=>{const sync=()=>setSearch(location.search);window.addEventListener('popstate',sync);return()=>window.removeEventListener('popstate',sync);},[]);
  function go(p:Row,reset=false){const n=fillMissingWorkbenchPins(rememberedWorkbenchQuery(new URLSearchParams(search),p,visitedQueries.current,reset),{snapshot:context.data?.publicCoreSha256||result.data?.publicCoreSha256,assessment:context.data?.occurrenceAssessmentSha256});const next=PATH+'?'+n.toString();history.pushState({},'',next);setSearch(location.search);setNotice('');}
- const section=params.get('section')||'events';const api=workbenchRequestQuery(params,mode);
+ const section=params.get('section')||'events';
+ const requestParams=fillMissingWorkbenchPins(params,{snapshot:context.data?.publicCoreSha256,assessment:context.data?.occurrenceAssessmentSha256});
+ const api=workbenchRequestQuery(requestParams,mode);
  const sequenceNeedsActors=mode==='selection'&&section==='sequences'&&(!params.get('actor')||!params.get('other'));
  const unsupportedNameQuery=(mode==='identities'||mode==='occurrences')&&params.has('q');
  let url:string|null=null;
@@ -174,8 +176,10 @@ export function ResearchWorkbench(){
  if(mode==='identities')url='/api/workbench/identities?'+api;
  if(mode==='organs'&&params.get('organs'))url='/api/workbench/organ-comparison?'+api;
  const dispositionRequested=mode==='dispositions'&&(params.has('stop')||params.has('scope'));
- if(dispositionRequested&&params.has('snapshot'))url='/api/workbench/dispositions?'+api;
- const result=useQuery(url);const data=result.data;const facets=context.data?.facets;
+ if(dispositionRequested&&requestParams.has('snapshot'))url='/api/workbench/dispositions?'+api;
+ const waitingForPins=!context.data&&!context.error
+   &&(!params.has('snapshot')||(mode!=='dispositions'&&!params.has('assessment')));
+ const result=useQuery(waitingForPins?null:url);const data=result.data;const facets=context.data?.facets;
  const disposition=mode==='dispositions'&&data?data as DispositionResult:undefined;
  const packageApi=new URLSearchParams(api);packageApi.set('format','ro-crate');
  const packagePath=mode==='dispositions'?undefined:['selection','terms','occurrences'].includes(mode)?'/api/workbench/'+mode+'/export':url?.split('?')[0];

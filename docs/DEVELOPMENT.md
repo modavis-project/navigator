@@ -77,21 +77,54 @@ memory. CI also requires repeated builds to match every output file byte-for-byt
 See [Configuration](CONFIGURATION.md) for the supported entry point and evidence rules.
 The standalone commands use the dependencies pinned in this repository.
 
-Public deployments can preload the first catalogue page for Organs, People
-and Events. After building the frontend, capture the exact default responses
-from a verified reader with the deployment's data, list logic, and database
-collation. Place the resulting directory under the web root in the deployment
-package.
+Public deployments can preload the default first pages of Organs, People,
+Events, Scores, Literature, Temperaments and Virtual instruments. After
+building the frontend, capture the exact list responses from a verified reader
+with the deployment's data, list logic and database collation. Place the
+resulting directory under the web root in the deployment package.
+Explore reuses the Organs capture for its catalogue examples and builder shortcuts.
 
 ```bash
 .venv/bin/python scripts/generate_catalogue_first_pages.py \
-  --origin https://navigator.modavis.org --release 1.6.0 \
+  --origin http://127.0.0.1:8506 --release 1.6.0 \
   --output frontend/dist/catalogue-first-page/v1
 ```
 
-Use one reviewed capture for both reproducibility builds. Regenerate it when
-the snapshot or default catalogue output changes. These generated pages are
-deployment assets. A browser with missing or mismatched assets uses the list APIs.
+The command captures all seven pages by default. Use repeated `--page` options
+to capture a subset into a fresh directory when the package already has other
+first pages for the same snapshot. Use one reviewed capture for both
+reproducibility builds and regenerate it when the snapshot or default catalogue
+output changes. A browser with missing or mismatched assets uses the list APIs.
+
+For an active read-only public deployment, seal the built shell with the exact
+reader it will use. Supply the verified `readSnapshot` from the candidate
+reader's release context. Run the following after the frontend builds and
+before packaging the deployment. Repeat `--dist` to seal independently built
+copies using the same verified response.
+
+```bash
+.venv/bin/python scripts/seal_release_bootstrap.py \
+  --origin http://127.0.0.1:8506 --release 1.6.0 \
+  --read-snapshot "$NAVIGATOR_CANDIDATE_READ_SNAPSHOT" --dist frontend/dist
+```
+
+The public shell can then start using the paired release while the live
+metadata request is pending. The live API remains available to unsealed builds.
+Seal fresh output whenever the paired reader changes. Publish the shell and
+reader together. Nginx revalidates the shell on navigation.
+
+Capture the default map's low-zoom vector tiles from the same reader for the
+frontend deployment package:
+
+```bash
+.venv/bin/python scripts/generate_map_overview.py \
+  --origin http://127.0.0.1:8506 --release 1.6.0 \
+  --output frontend/dist/map-overview/v1
+```
+
+The versioned directory contains 85 tiles across zooms 0–3 and is bound to the
+reader's application and POD digest. Nginx serves matching tiles directly.
+Missing assets, filtered maps and higher zooms continue through the live API.
 
 The frontend proxy regression runs real Nginx with a temporary DNS server and
 synthetic HTTP backend. It checks unresolved startup, DNS address changes and

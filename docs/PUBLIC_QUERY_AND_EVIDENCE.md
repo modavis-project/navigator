@@ -43,6 +43,10 @@ includes ancestor links, directly reported child areas, and linked organs.
 `child_offset` and `organ_offset` paginate the two lists independently. Both
 start at zero and return twelve records per page.
 
+Use `include_map=0` to read the lists and organ and place counts ahead of the
+map aggregation. This omits `statistics.mappedSites` and `mapCoordinates`.
+The default response includes both fields.
+
 Statistics count distinct organ records and place records connected by a
 documented current location assertion and a retained containment relation.
 Mapped sites are distinct current map groups tied to those assertions through

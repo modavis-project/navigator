@@ -1,6 +1,8 @@
 import gzip
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import mapbox_vector_tile
@@ -203,6 +205,40 @@ def test_overview_tile_versions_preserve_filters_and_cached_detail_tiles():
     assert calls[-1]["density_version"] is None
 
 
+def test_concurrent_requests_reuse_an_equivalent_tile_render():
+    entered = Event()
+    release = Event()
+    calls = []
+
+    def tiles(**arguments):
+        calls.append(arguments["tile_x"])
+        if arguments["tile_x"] == 4:
+            entered.set()
+            assert release.wait(5)
+        return [{"longitude": 10, "latitude": 50, "group_count": 12, "aggregate": True}]
+
+    repository = SimpleNamespace(assert_ready=lambda: {}, public_map_tile_features=tiles)
+    app = create_public_app(Settings(uri_release_version="1.6.0"), repository=repository)
+    url = "/api/map/tiles/3/4/2.mvt?release=1.6.0&precision=all&density=2"
+
+    def get(path):
+        return app.test_client().get(path)
+
+    with ThreadPoolExecutor(3) as workers:
+        try:
+            first = workers.submit(get, url)
+            assert entered.wait(5)
+            second = workers.submit(get, url)
+            assert workers.submit(get, url.replace("/4/", "/5/")).result(5).status_code == 200
+        finally:
+            release.set()
+        first_response, second_response = first.result(5), second.result(5)
+    assert first_response.status_code == second_response.status_code == 200
+    assert first_response.data == second_response.data
+    assert "navigator-tile" in first_response.headers["Server-Timing"]
+    assert calls == [4, 5]
+
+
 def test_filtered_tiled_project_uses_site_bounds_and_preserves_virtual_instrument_filter():
     bounds = [-73.968, 41.398, -73.968, 41.398]
     calls = []
@@ -288,3 +324,26 @@ def test_native_precision_changes_keep_tile_and_overview_sources():
         layers = [layer for layer in styles[scope]["layers"] if layer["type"] == "heatmap"]
         assert [layer["id"] for layer in layers] == [f"navigator-density-{layer_id}"]
         assert layers[0]["filter"] == ["==", ["get", "coordinateFallback"], scope == "fallback"]
+
+
+def test_native_overview_style_and_tiles_share_current_snapshot():
+    repository = SimpleNamespace(
+        assert_ready=lambda: {},
+        snapshot_binding=lambda: {"publicCoreSha256": "a" * 64, "publicManifestSha256": "b" * 64},
+        public_map_summary=lambda **_: {},
+        public_map_tile_features=lambda **_: [],
+        release_context=lambda: {},
+    )
+    app = create_public_app(Settings(uri_release_version="1.6.0"), repository=repository)
+    client = app.test_client()
+    snapshot = client.get("/api/release-context").json["readSnapshot"]
+    project = client.get("/api/map/project.geolibre.json?markers=2&precision=all").json
+    url = project["basemapStyleUrl"] + "&source_layout=combined"
+    assert f"&snapshot={snapshot}" in url
+    source = client.get(url).json["sources"]["source-modavis-combined-places-v1"]
+    tile, = source["tiles"]
+    assert tile.split("?")[1].endswith(f"&snapshot={snapshot}")
+    tile = tile.replace("{z}", "3").replace("{x}", "4").replace("{y}", "2")
+    assert client.get(tile).status_code == 200
+    assert client.get(tile.replace(snapshot, "c" * 64)).status_code == 404
+    assert client.get(url.replace(snapshot, "c" * 64)).status_code == 404

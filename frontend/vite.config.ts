@@ -42,14 +42,9 @@ export default defineConfig({
         codeSplitting: {
           groups: [
             {
-              name: "vendor-react",
-              test: /node_modules[\\/](react|react-dom)[\\/]/,
+              name: "vendor-ui",
+              test: /node_modules[\\/](react|react-dom|lucide-react)[\\/]/,
               priority: 20
-            },
-            {
-              name: "vendor-icons",
-              test: /node_modules[\\/]lucide-react[\\/]/,
-              priority: 10
             }
           ]
         }

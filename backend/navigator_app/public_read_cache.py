@@ -28,6 +28,7 @@ PUBLIC_READS = frozenset({
     "vocabulary_overview", "vocabulary_concepts", "vocabulary_concept",
     "vocabulary_source_term", "map_places", "map_summary", "map_area_summary", "map_project",
     "map_movements", "relocation_summary", "public_source", "release_context",
+    "pod_sources", "pod_places", "pod_place_kinds", "pod_organ_resources",
 })
 SNAPSHOT_MAX_AGE = 86400
 

@@ -139,6 +139,21 @@ test("whole-dataset coverage stays separate from matching organ records", () => 
   assert.match(html, /not a count of physical instruments or unique historical events/);
 });
 
+test("public Explore displays catalogue examples and maps their exact current positions", () => {
+  const organExamples = [
+    { id: "first", coordinates: { lat: 50, lon: 10 }, locationReadiness: { state: "coordinates" } },
+    { id: "second", coordinates: { lat: 51, lon: 11 }, locationReadiness: { state: "fallback_coordinates" } },
+    { id: "third", coordinates: { lat: 52, lon: 12 }, locationReadiness: { state: "historical_coordinates" } },
+  ];
+  const props = { ...exploreProps, organExamples, builderExamples: [{ builder: "Example workshop", count: 27 }] };
+  const html = render("ExploreSection", props);
+  assert.match(html, /Catalog examples/);
+  assert.match(html, /Example workshop · 27 organ records/);
+  const map = findElement(context.ExploreSection(props), node => node.type === context.ExploreMapPreview);
+  assert.deepEqual(Array.from(map.props.items), [organExamples[0]]);
+  assert.equal(map.props.href, "/map?precision=all");
+});
+
 test("unsupported or failed discovery summary remains unknown instead of claiming zero", () => {
   const html = render("ExploreSection", { ...exploreProps, error: "Discovery summary unavailable" });
   assert.match(html, /role="alert"><p>Discovery summary unavailable<\/p>/);

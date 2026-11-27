@@ -1,7 +1,8 @@
 import { IdentifierCopy } from "./publicExperience";
 import { LoadingContent, UpdatingContent } from "./LoadingContent";
 import { EntityExportPanel, EntityPageTabs, EntityTabPanel, useEntityPageTab } from "./entityExport";
-import { publicGetJson, type EntityExportManifest } from "./api";
+import { publicGetJson, type EntityExportManifest, type ReleaseContext } from "./api";
+import { loadCataloguePage, VIRTUAL_INSTRUMENT_PAGE_SIZE as PAGE_SIZE } from "./catalogueFirstPage";
 import { FormEvent, MouseEvent as ReactMouseEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -190,7 +191,7 @@ type VirtualInstrumentDetail = VirtualInstrumentSummary & {
   export?: EntityExportManifest | null;
 };
 
-type CatalogResponse = {
+export type CatalogResponse = {
   items: VirtualInstrumentSummary[];
   total: number;
   limit: number;
@@ -239,8 +240,6 @@ type CatalogFilters = {
   offset: number;
 };
 
-const PAGE_SIZE = 12;
-
 // Keep public filters aligned with the public catalogue API; investigation-only
 // fields from older shared URLs must not be sent to the public projection.
 const PUBLIC_CATALOG_FILTERS = new Set<keyof CatalogFilters>([
@@ -279,9 +278,9 @@ function filtersFromLocation(): CatalogFilters {
   };
 }
 
-async function readJson<T>(url: string, publicProjection: boolean): Promise<T> {
-  if (publicProjection) return publicGetJson<T>(url);
-  const response = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" } });
+async function readJson<T>(url: string, publicProjection: boolean, signal?: AbortSignal): Promise<T> {
+  if (publicProjection) return publicGetJson<T>(url, signal);
+  const response = await fetch(url, { credentials: "same-origin", headers: { Accept: "application/json" }, signal });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(String(payload.detail || payload.error || `Request failed (${response.status})`));
   return payload as T;
@@ -786,7 +785,7 @@ function VirtualInstrumentDetailPage({ instrument, activeReleaseVersion, baselin
   );
 }
 
-export function VirtualInstrumentsArea({ activeReleaseVersion, baselineReleaseVersion, publicProjection = false }: { activeReleaseVersion?: string; baselineReleaseVersion?: string; publicProjection?: boolean }) {
+export function VirtualInstrumentsArea({ activeReleaseVersion, baselineReleaseVersion, publicProjection = false, releaseContext }: { activeReleaseVersion?: string; baselineReleaseVersion?: string; publicProjection?: boolean; releaseContext: ReleaseContext | null }) {
   const [filters, setFilters] = useState<CatalogFilters>(filtersFromLocation);
   const [draftQuery, setDraftQuery] = useState(filters.q);
   const [selectedId, setSelectedId] = useState(routeInstrumentId);
@@ -812,26 +811,29 @@ export function VirtualInstrumentsArea({ activeReleaseVersion, baselineReleaseVe
   }, [filters, publicProjection]);
 
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
     setLoading(true); setError("");
     if (selectedId) {
       setDetail(null);
-      readJson<{ virtualInstrument: VirtualInstrumentDetail }>(`/api/virtual-instruments/${encodeURIComponent(selectedId)}`, publicProjection)
-        .then((response) => { if (!cancelled) {
+      readJson<{ virtualInstrument: VirtualInstrumentDetail }>(`/api/virtual-instruments/${encodeURIComponent(selectedId)}`, publicProjection, request.signal)
+        .then((response) => { if (!request.signal.aborted) {
           setDetail(response.virtualInstrument);
           const path = response.virtualInstrument.canonicalUrl;
           if (path && path !== window.location.pathname) window.history.replaceState(null, "", path + window.location.search);
         } })
-        .catch((reason: Error) => { if (!cancelled) setError(reason.message); })
-        .finally(() => { if (!cancelled) setLoading(false); });
+        .catch((reason: Error) => { if (!request.signal.aborted) setError(reason.message); })
+        .finally(() => { if (!request.signal.aborted) setLoading(false); });
     } else {
-      readJson<CatalogResponse>(requestUrl, publicProjection)
-        .then((response) => { if (!cancelled) setCatalog(response); })
-        .catch((reason: Error) => { if (!cancelled) setError(reason.message); })
-        .finally(() => { if (!cancelled) setLoading(false); });
+      const defaultSelection = publicProjection
+        && requestUrl === `/api/virtual-instruments?limit=${PAGE_SIZE}&offset=0&independently_distributed=yes`;
+      loadCataloguePage("virtual-instruments", releaseContext, defaultSelection, request.signal,
+        () => readJson<CatalogResponse>(requestUrl, publicProjection, request.signal))
+        .then((response) => { if (!request.signal.aborted) setCatalog(response); })
+        .catch((reason: Error) => { if (!request.signal.aborted) setError(reason.message); })
+        .finally(() => { if (!request.signal.aborted) setLoading(false); });
     }
-    return () => { cancelled = true; };
-  }, [publicProjection, requestUrl, selectedId]);
+    return () => request.abort();
+  }, [publicProjection, releaseContext, requestUrl, selectedId]);
 
   useEffect(() => {
     document.title = detail ? `${detail.title} · MODAVIS Navigator` : "Virtual instruments · MODAVIS Navigator";

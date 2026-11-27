@@ -9,6 +9,7 @@ import "./mapViewer.css";
 const origin = location.origin;
 const projectPath = "/api/map/project.geolibre.json";
 const stylePath = "/api/map/marker-style.json";
+const organSource = "source-modavis-combined-places-v1";
 
 function send(type: string, details?: object): void {
   if (parent !== window) parent.postMessage({ type, ...details }, origin);
@@ -105,8 +106,36 @@ async function startMap(): Promise<void> {
   const bridgeUrl = new URL("/geolibre-region-bridge.mjs?v=3", origin);
   const bridge = import(/* @vite-ignore */ bridgeUrl.href).then(({ observeNavigatorMap }) =>
     observeNavigatorMap(map, { projectUrl: appliedUrl.href }) as { clearSelection: (projectUrl: string) => void });
+  let markerState: "loading" | "ready" | "partial" = "loading";
+  const failedTiles = new Map<string, { z: number; x: number; y: number }>();
+  const reportMarkers = () => send("navigator:map-markers", { state: markerState, projectUrl: appliedUrl.href });
+  map.on("sourcedata", (event) => {
+    if (event.sourceId === organSource && event.isSourceLoaded
+        && (event.tile || event.sourceDataType === "idle") && markerState === "loading") {
+      markerState = "ready";
+      reportMarkers();
+    }
+  });
+  map.on("error", (event) => {
+    const url = (event.error as { url?: string }).url;
+    if (!url) return;
+    const tile = new URL(url, origin);
+    const coordinates = /^\/api\/map\/tiles\/(\d+)\/(\d+)\/(\d+)\.mvt$/.exec(tile.pathname);
+    if (tile.origin !== origin || !coordinates) return;
+    const [z, x, y] = coordinates.slice(1).map(Number);
+    failedTiles.set(tile.pathname, { z, x, y });
+    markerState = "partial";
+    reportMarkers();
+  });
+  const localBasemap = map.on("sourcedata", (event) => {
+    if (event.sourceId === "navigator-geography" && event.sourceDataType === "content") {
+      map.once("render", () => showBasemap?.());
+    }
+  });
+  let showBasemap: (() => void) | undefined;
   let timeout: number | undefined;
   const loaded = new Promise<void>((resolve, reject) => {
+    showBasemap = resolve;
     timeout = window.setTimeout(() => reject(new Error("Map style unavailable")), 16000);
     map.once("load", () => resolve());
   });
@@ -117,10 +146,15 @@ async function startMap(): Promise<void> {
     throw error;
   } finally {
     window.clearTimeout(timeout);
+    localBasemap.unsubscribe();
+    showBasemap = undefined;
   }
 
   const inspection = await bridge;
-  const state = () => send("geolibre:state", { project, projectUrl: appliedUrl.href });
+  const state = () => {
+    send("geolibre:state", { project, projectUrl: appliedUrl.href });
+    reportMarkers();
+  };
   let pending: AbortController | undefined;
   async function changeProject(url: URL) {
     pending?.abort();
@@ -141,7 +175,7 @@ async function startMap(): Promise<void> {
         const response = await fetch(next.style, { credentials: "same-origin", redirect: "error", signal });
         if (!response.ok) throw new Error("Navigator map style unavailable");
         nextStyle = await response.json();
-        if (nextStyle?.version !== 8 || !nextStyle.sources?.["source-modavis-combined-places-v1"]) {
+        if (nextStyle?.version !== 8 || !nextStyle.sources?.[organSource]) {
           throw new Error("Unsupported Navigator map style");
         }
       }
@@ -149,6 +183,13 @@ async function startMap(): Promise<void> {
       inspection.clearSelection(url.href);
       if (nextStyle) {
         const current = map.getStyle();
+        const currentSource = current.sources[organSource];
+        const nextSource = nextStyle.sources[organSource];
+        if (currentSource?.type === "vector" && nextSource?.type === "vector"
+            && JSON.stringify(currentSource.tiles) !== JSON.stringify(nextSource.tiles)) {
+          failedTiles.clear();
+          markerState = "loading";
+        }
         // MapLibre normalizes the GeoJSON URL internally. Keep live basemap
         // sources so their serialized form does not trigger a data reload.
         for (const id of ["navigator-geography", "openmaptiles"]) {
@@ -185,6 +226,20 @@ async function startMap(): Promise<void> {
     if (data.type === "navigator:map-project" && typeof data.url === "string") {
       const url = new URL(data.url, origin);
       if (url.origin === origin && url.pathname === projectPath) void changeProject(url);
+      return;
+    }
+    if (data.type === "navigator:retry-map-markers") {
+      if (map.getSource(organSource) && markerState === "partial") {
+        const tiles = [...failedTiles.values()];
+        failedTiles.clear();
+        markerState = "loading";
+        reportMarkers();
+        map.refreshTiles(organSource, tiles);
+        if (map.isSourceLoaded(organSource)) {
+          markerState = "ready";
+          reportMarkers();
+        }
+      }
       return;
     }
     if (data.type !== "geolibre:command" || typeof data.requestId !== "string") return;

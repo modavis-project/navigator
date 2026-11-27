@@ -25,6 +25,7 @@
 .pod-collection-nav button[aria-current=page]{background:#214e40;color:#fff}
 .pod-collection-nav button[aria-current=page] small{color:#e0eadf}
 .pod-collection-content{min-width:0}
+.pod-collection-content:only-child{grid-column:1/-1}
 .pod-collection-header{display:flex;align-items:start;justify-content:space-between;gap:1rem;margin-bottom:1rem}
 .pod-collection-header h2{font-family:Georgia,serif;font-size:1.7rem;font-weight:400;letter-spacing:-.025em;line-height:1.2;margin:0 0 .45rem}
 .pod-collection-header p{font-size:.86rem;line-height:1.55;margin:.35rem 0;color:var(--pod-muted);max-width:66ch}

@@ -63,6 +63,6 @@ def register_pod_related_resources(app, repository):
     def pod_organ_resources(organ_id):
         if request.args or len(organ_id) > 256:
             return jsonify({'error': 'This resource accepts one organ identifier and no query parameters'}), 400
-        tables = app.extensions['pod_capabilities'].inventory()['tables']
+        tables = app.extensions['pod_capabilities'].tables()
         result = organ_resources(repository, organ_id, tables)
         return jsonify(result) if result is not None else (jsonify({'error': 'organ_not_found'}), 404)

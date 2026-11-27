@@ -13,6 +13,7 @@ import re
 import shutil
 import socket
 import socketserver
+import ssl
 import struct
 import subprocess
 import threading
@@ -126,11 +127,26 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
     frontend_port = unused_port()
     html = tmp_path / "html"
     html.mkdir()
-    (html / "index.html").write_text("synthetic frontend")
+    shell = (
+        '<!doctype html><head><script type="application/json" id="navigator-release-bootstrap">'
+        '{"version":1,"context":{"releaseVersion":"1.6.0"}}'
+        '</script></head><body>synthetic frontend</body>'
+    ).encode()
+    (html / "index.html").write_bytes(shell)
     catalogue_pages = html / "catalogue-first-page" / "v1"
     catalogue_pages.mkdir(parents=True)
-    for page in ("organs", "people", "events"):
+    catalogues = {
+        "/organs": "organs", "/persons": "people", "/events": "events", "/scores": "scores",
+        "/literature": "literature", "/temperaments": "temperaments", "/virtual-instruments": "virtual-instruments",
+    }
+    for page in catalogues.values():
         (catalogue_pages / f"{page}.json").write_text(json.dumps({"page": page}))
+    snapshot = "a" * 64
+    overview_dir = html / "map-overview" / "v1" / snapshot / "3" / "4"
+    overview_dir.mkdir(parents=True)
+    tile_content = b"synthetic overview tile"
+    (overview_dir / "2.mvt").write_bytes(tile_content)
+    overview_url = f"/api/map/tiles/3/4/2.mvt?precision=all&release=1.6.0&markers=2&density=2&snapshot={snapshot}"
     (tmp_path / "logs").mkdir()
     opener = build_opener(ProxyHandler({}))
 
@@ -155,12 +171,21 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
     backend = ThreadingHTTPServer(("127.0.0.1", 0), Backend)
     backend.readiness = 200
     with running(backend), running(DNS(("127.0.0.1", 0), DNSHandler)) as dns:
-        # Change only test bind addresses/ports and the static file root.
+        # Bind the frontend, DNS and cache to the disposable fixture.
         source = (ROOT / "frontend/nginx.conf").read_text()
         source = source.replace("listen 80;", f"listen 127.0.0.1:{frontend_port};")
         source = source.replace("127.0.0.11", f"127.0.0.1:{dns.server_address[1]}")
         source = source.replace("navigator-backend:8506", f"navigator-backend:{backend.server_port}")
         source = source.replace("/usr/share/nginx/html", str(html))
+        source = source.replace("/var/cache/nginx/navigator-basemap", str(tmp_path / "basemap-cache"))
+        image_certificate_bundle = Path("/etc/ssl/certs/ca-certificates.crt")
+        if not image_certificate_bundle.is_file():
+            native_certificate_bundle = ssl.get_default_verify_paths().cafile
+            assert native_certificate_bundle, "Native Nginx fixture requires a TLS certificate bundle"
+            source = source.replace(str(image_certificate_bundle), f'"{native_certificate_bundle}"')
+        if os.sysconf("SC_PAGE_SIZE") > 4096:
+            # Native arm64 macOS requires more space for Nginx's shared zone.
+            source = source.replace("zone navigator_openfreemap 64k;", "zone navigator_openfreemap 256k;")
         config = tmp_path / "nginx.conf"
         # In the disposable CI container, retain its root identity so the
         # worker can read pytest's private temporary directory.
@@ -181,17 +206,32 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
             # Starting without a backend DNS record must still serve the app,
             # while readiness must detect the broken proxy path.
             eventually(frontend_ready)
-            for route, page in (("/organs", "organs"), ("/persons", "people"), ("/events", "events")):
-                with opener.open(f"http://127.0.0.1:{frontend_port}{route}", timeout=2) as response:
-                    assert response.read() == b"synthetic frontend"
-                    assert response.headers["Link"] == (
-                        f"</catalogue-first-page/v1/{page}.json>; rel=preload; as=fetch; crossorigin=anonymous"
-                    )
-            with opener.open(f"http://127.0.0.1:{frontend_port}/organs?sort=label", timeout=2) as response:
-                assert response.read() == b"synthetic frontend"
+            for path in ("/", "/index.html", "/areas/example-area"):
+                with opener.open(f"http://127.0.0.1:{frontend_port}{path}", timeout=2) as response:
+                    assert response.read() == shell
+                    assert response.headers["Cache-Control"] == "no-cache"
+                    expected = "</catalogue-first-page/v1/organs.json>; rel=preload; as=fetch; crossorigin=anonymous"
+                    assert response.headers.get("Link") == (expected if path == "/" else None)
+            with opener.open(f"http://127.0.0.1:{frontend_port}/?q=fixture", timeout=2) as response:
                 assert response.headers.get("Link") is None
-            assert request("/catalogue-first-page/v1/missing.json")[0] == 404
+            for route, page in catalogues.items():
+                asset = f"/catalogue-first-page/v1/{page}.json"
+                for path in (route, route + "/"):
+                    with opener.open(f"http://127.0.0.1:{frontend_port}{path}", timeout=2) as response:
+                        assert response.read() == shell
+                        assert response.headers["Cache-Control"] == "no-cache"
+                        assert response.headers["Link"] == f"<{asset}>; rel=preload; as=fetch; crossorigin=anonymous"
+                with opener.open(f"http://127.0.0.1:{frontend_port}{route}?q=fixture", timeout=2) as response:
+                    assert response.read() == shell
+                    assert response.headers.get("Link") is None
+                status, payload = request(asset)
+                assert status == 200 and json.loads(payload) == {"page": page}
+            (catalogue_pages / "scores.json").unlink()
+            status, body = request("/catalogue-first-page/v1/scores.json")
+            assert status == 404 and body != shell
             assert request("/api/health/ready")[0] == 502
+            assert request(overview_url) == (200, tile_content)
+            assert request(f"/map-overview/v1/{snapshot}/3/4/2.mvt")[0] == 404
             healthy(False)
             dns.address = "127.0.0.1"
             eventually(lambda: request("/api/health/ready")[0] == 200)
@@ -203,6 +243,9 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
                 "/sitemap.xml?lastmod=2026-10-22",
                 "/vocab/event-type/building?format=ttl&term=a+b",
                 "/resolve/entity/fixture-token?format=ttl&redirect=0",
+                overview_url.replace("/2.mvt", "/3.mvt"),
+                overview_url.replace(snapshot, "b" * 64),
+                overview_url + "&q=Hamburg",
             ]
             for path in paths:
                 status, body = request(path)

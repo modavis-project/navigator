@@ -100,7 +100,7 @@ export async function resolveVocabularyWorkspaceView(raw:string,signal?:AbortSig
   if(usage) {
     const {usageQueryIssue,usageApiParameters}=await import("./vocabularyHub");
     const issue=usageQueryIssue(params);if(issue)throw new Error(issue.message);
-    const data=await get<Row>(`/api/vocab/usage/${usage[1]}?${usageApiParameters(params)}`,signal);assertActive(signal);
+    const data=await get<Row>(`/api/vocab/usage/${usage[1]}?${usageApiParameters(params, params.has("term") ? "records" : undefined)}`,signal);assertActive(signal);
     if(data.family!==usage[1])throw new Error("The source-wording response belongs to a different field. Nothing was saved.");
     pin(params,"snapshot",data.publicCoreSha256);
     return result(url,params.get("term")?`${params.get("term")} · ${data.title||usage[1]}`:`${data.title||usage[1]} wordings`);

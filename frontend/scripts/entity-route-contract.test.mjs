@@ -149,11 +149,12 @@ test("a delayed organ response cannot reopen a record after primary navigation",
   const navStart = app.indexOf("  function navigate(");
   const navEnd = app.indexOf("  function openResearchRoute(", navStart);
   let resolveOrgan;
+  let requestedOverview;
   let selected = null;
   const context = {
-    activeSection: "organs", organNavigationGeneration: { current: 0 },
+    activeSection: "organs", publicDatasetProfile: true, organNavigationGeneration: { current: 0 },
     currentCatalogReturnPath: () => null,
-    fetchOrgan: () => new Promise((resolve) => { resolveOrgan = resolve; }),
+    fetchOrgan: (_id, overview) => new Promise((resolve) => { resolveOrgan = resolve; requestedOverview = overview; }),
     setSelectedOrgan: (value) => { selected = value; },
     updateRoute: () => {}, focusSection: () => {},
   };
@@ -165,6 +166,7 @@ test("a delayed organ response cannot reopen a record after primary navigation",
   context.navigate("organs");
   resolveOrgan({ id: "TEST-0001-A" });
   await pending;
+  assert.equal(requestedOverview, true);
   assert.equal(selected, null);
 });
 

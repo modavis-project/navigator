@@ -64,32 +64,57 @@ def literal(value):
 class PodCapabilities:
     def __init__(self, app, repository):
         self.app, self.repo = app, repository
+        self._tables = None
         self._inventory = None
         self._lock = Lock()
+        self._place_kinds = None
+        self._place_kinds_lock = Lock()
+
+    def tables(self):
+        if self._tables is not None:
+            return self._tables
+        with self._lock:
+            if self._tables is None:
+                with connect(self.repo.settings) as conn:
+                    rows = conn.execute(
+                        "select table_name from information_schema.tables where table_schema=%s and table_type='BASE TABLE'",
+                        (SCHEMA,),
+                    ).fetchall()
+                self._tables = frozenset(row['table_name'] for row in rows)
+            return self._tables
 
     def inventory(self):
-        # This repository is an immutable release. Cache only this instance,
-        # which cannot be shared with another historical release repository.
+        tables = self.tables()
+        manifest_counts = self.repo.public_manifest_table_counts()
         with self._lock:
             if self._inventory is not None:
                 return deepcopy(self._inventory)
+            primary = {item[2] for item in FAMILIES if item[2]} & tables
+            if 'actor_directory_entry' not in tables and 'actor' in tables:
+                primary.add('actor')
+            counts = {name: manifest_counts[name] for name in primary if name in manifest_counts}
+            missing = sorted(primary - counts.keys())
             with connect(self.repo.settings) as conn:
-                tables = {row['table_name'] for row in conn.execute(
-                    "select table_name from information_schema.tables where table_schema=%s and table_type='BASE TABLE'", (SCHEMA,)).fetchall()}
-                primary = {item[2] for item in FAMILIES if item[2]} & tables
-                if 'actor_directory_entry' not in tables and 'actor' in tables:
-                    primary.add('actor')
-                counts = {}
-                if primary:
-                    sql = ' union all '.join(f"select '{table}' as name,count(*) as count from {SCHEMA}.{table}" for table in sorted(primary))
-                    counts = {row['name']: row['count'] for row in conn.execute(sql).fetchall()}
+                if missing:
+                    sql = ' union all '.join(f"select '{table}' as name,count(*) as count from {SCHEMA}.{table}" for table in missing)
+                    counts.update((row['name'], row['count']) for row in conn.execute(sql).fetchall())
                 sources = conn.execute(f'select source_key,source_record_count,canonical_organ_count from {SCHEMA}.source_collection order by source_key').fetchall() if 'source_collection' in tables else []
                 exclusions = conn.execute(f'select category,rationale from {SCHEMA}.rights_exclusion where excluded_from_public=1 order by category').fetchall() if 'rights_exclusion' in tables else []
-                place_kinds = [row['place_kind'] for row in conn.execute(f'select distinct place_kind from {SCHEMA}.place_detail where place_kind is not null order by place_kind').fetchall()] if 'place_detail' in tables else []
-            self._inventory = {'tables': sorted(tables), 'counts': counts, 'sources': sources, 'exclusions': exclusions, 'placeKinds': place_kinds}
+            self._inventory = {'tables': sorted(tables), 'counts': counts, 'sources': sources, 'exclusions': exclusions}
             return deepcopy(self._inventory)
 
-    def document(self):
+    def place_kinds(self):
+        if 'place_detail' not in self.tables():
+            return []
+        with self._place_kinds_lock:
+            if self._place_kinds is None:
+                with connect(self.repo.settings) as conn:
+                    rows = conn.execute(f'''select distinct place_kind from {SCHEMA}.place_detail
+                        where place_kind is not null order by place_kind''').fetchall()
+                self._place_kinds = tuple(row['place_kind'] for row in rows)
+            return list(self._place_kinds)
+
+    def document(self, *, include_place_kinds=True):
         inventory = self.inventory()
         work = self.app.extensions.get('research_workbench')
         health = self.app.extensions.get('capability_health')
@@ -120,8 +145,9 @@ class PodCapabilities:
         reference_available = health.resource_state('vocabularyReference')['available'] if health else bool(os.getenv('NAVIGATOR_OMARO_MANIFEST'))
         return {'contract': CONTRACT, 'release': release, 'readOnly': True,
                 'snapshot': snapshot, 'assessment': binding.get('occurrenceAssessmentSha256'),
-                'families': families, 'sources': inventory['sources'], 'exclusions': inventory['exclusions'], 'placeKinds': inventory['placeKinds'],
-                'countScope': 'Exact rows in this public release; cached for its immutable repository instance.',
+                'families': families, 'sources': inventory['sources'], 'exclusions': inventory['exclusions'],
+                **({'placeKinds': self.place_kinds()} if include_place_kinds else {}),
+                'countScope': 'Exact rows in this public release, using its verified export inventory where available.',
                 'baseTableCount': len(inventory['tables']),
                 'dataAccess': {'graphqlAvailable': bool(work) and 'public_graphql' in self.app.view_functions,
                     'graphqlEndpoint': '/api/graphql', 'entityKinds': ['organ', 'person', 'organization', 'place', 'name', 'virtual_instrument'],
@@ -132,8 +158,7 @@ class PodCapabilities:
                     'releaseContext': '/api/release-context', 'researchPackages': bool(work) and bool(self.app.config.get('RESEARCH_PACKAGE_LICENSE') or os.getenv('NAVIGATOR_RESEARCH_PACKAGE_LICENSE'))}}
 
     def readiness(self):
-        inventory = self.inventory()
-        return {'available': True, 'contract': CONTRACT, 'baseTableCount': len(inventory['tables']),
+        return {'available': True, 'contract': CONTRACT, 'baseTableCount': len(self.tables()),
                 'readOnly': True, 'countScope': 'immutable release repository'}
 
     def sources(self, values):
@@ -143,20 +168,31 @@ class PodCapabilities:
         if values.get('q'):
             clauses.append("(s.native_identifier ilike %(q)s escape '\\' or s.source_key ilike %(q)s escape '\\' or o.label ilike %(q)s escape '\\')")
             parameters['q'] = literal(values['q'])
-        relation = f'{SCHEMA}.source_membership s join {SCHEMA}.organ o on o.mdvs_id=s.organ_mdvs_id'
+        source_table = f'{SCHEMA}.source_membership s'
+        organ_join = f' join {SCHEMA}.organ o on o.mdvs_id=s.organ_mdvs_id'
         where = ' where ' + ' and '.join(clauses) if clauses else ''
+        total = self.repo.public_manifest_table_counts().get('source_membership') if not clauses else None
         with connect(self.repo.settings) as conn:
-            total = conn.execute(f'select count(*) as n from {relation}{where}', parameters).fetchone()['n']
-            rows = conn.execute(f'''select s.source_record_id,s.source_key,s.native_identifier,s.organ_mdvs_id,o.label
-                from {relation}{where} order by s.source_key,s.source_record_id limit %(limit)s offset %(offset)s''', parameters).fetchall()
+            columns = 's.source_record_id,s.source_key,s.native_identifier,s.organ_mdvs_id'
+            page_order = 'order by s.source_key,s.source_record_id limit %(limit)s offset %(offset)s'
+            if values.get('q'):
+                relation = source_table + organ_join
+                total = conn.execute(f'select count(*) as n from {relation}{where}', parameters).fetchone()['n']
+                rows = conn.execute(f'select {columns},o.label from {relation}{where} {page_order}', parameters).fetchall()
+            else:
+                # The public schema requires every source membership to reference
+                # an organ, so labels can be joined after selecting the page.
+                if total is None:
+                    total = conn.execute(f'select count(*) as n from {source_table}{where}', parameters).fetchone()['n']
+                rows = conn.execute(f'''select {columns},o.label
+                    from (select {columns} from {source_table}{where} {page_order}) s{organ_join}
+                    order by s.source_key,s.source_record_id''', parameters).fetchall()
         return {'total': total, 'items': [{'id': row['source_record_id'], 'title': row['source_key'] + ': ' + (row['native_identifier'] or row['source_record_id']),
             'description': row['label'], 'source': row['source_key'], 'url': '/source/' + quote(row['source_record_id'], safe=''),
             'organUrl': '/organs/' + quote(row['organ_mdvs_id'].removeprefix('MDVS:ENTY:'), safe='')} for row in rows],
             'limit': values['limit'], 'offset': values['offset'], 'unit': 'source records', 'readOnly': True}
 
     def places(self, values):
-        if values.get('kind') and values['kind'] not in self.inventory()['placeKinds']:
-            raise ValueError('Unknown place kind')
         clauses, parameters = [], {'limit': values['limit'], 'offset': values['offset']}
         if values.get('q'):
             clauses.append("(preferred_name ilike %(q)s escape '\\' or mdvs_id=%(id)s)")
@@ -164,8 +200,14 @@ class PodCapabilities:
         if values.get('kind'):
             clauses.append('place_kind=%(kind)s'); parameters['kind'] = values['kind']
         where = ' where ' + ' and '.join(clauses) if clauses else ''
+        total = self.repo.public_manifest_table_counts().get('place_detail') if not clauses else None
         with connect(self.repo.settings) as conn:
-            total = conn.execute(f'select count(*) as n from {SCHEMA}.place_detail{where}', parameters).fetchone()['n']
+            if values.get('kind') and conn.execute(
+                f'select 1 from {SCHEMA}.place_detail where place_kind=%(kind)s limit 1', parameters
+            ).fetchone() is None:
+                raise ValueError('Unknown place kind')
+            if total is None:
+                total = conn.execute(f'select count(*) as n from {SCHEMA}.place_detail{where}', parameters).fetchone()['n']
             rows = conn.execute(f'''select mdvs_id,preferred_name,place_kind,coordinate_state
                 from {SCHEMA}.place_detail{where} order by preferred_name,mdvs_id limit %(limit)s offset %(offset)s''', parameters).fetchall()
         return {'total': total, 'items': [{'id': row['mdvs_id'], 'title': row['preferred_name'], 'description': row['place_kind'],
@@ -179,11 +221,17 @@ def register_pod_capabilities(app, repository):
 
     @app.get('/api/pod/capabilities')
     def pod_capabilities():
-        if request.args:
-            return jsonify({'error': 'This endpoint accepts no query parameters'}), 400
-        response = jsonify(catalog.document())
+        if request.args and request.args.to_dict(flat=False) != {'include_place_kinds': ['0']}:
+            return jsonify({'error': 'Use include_place_kinds=0 to omit place filter choices'}), 400
+        response = jsonify(catalog.document(include_place_kinds=not request.args))
         response.headers['Cache-Control'] = 'no-store'
         return response
+
+    @app.get('/api/pod/place-kinds')
+    def pod_place_kinds():
+        if request.args:
+            return jsonify({'error': 'This endpoint accepts no query parameters'}), 400
+        return jsonify({'placeKinds': catalog.place_kinds()})
 
     @app.get('/api/pod/sources')
     def pod_sources():

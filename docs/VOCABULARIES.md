@@ -89,7 +89,11 @@ application's code license does not substitute for one.
   `/api/vocab/registry/export` expose the frozen candidate seed and its own hash.
 - `/api/vocab/usage/<family>` exposes only supported public occurrence families;
   field-specific wording, occurrence and export operations retain their existing
-  source/index binding.
+  source/index binding. For a selected `term`, `part=records` returns one page
+  and `hasMore`. `part=summary` returns counts, original wordings, mappings and
+  source options for the selection. The summary omits `page` and `section`, and
+  both responses carry the same `selectionSha256`. Omitting `part` returns the
+  complete response for a page. Exports accept the complete selection only.
 - `/api/vocab/references` lists published MODAVIS/VAO collections;
   `/api/vocab/references/<collection>`, `/concept` and `/download/<format>` provide
   typed views, direct RDF evidence and original source distributions.

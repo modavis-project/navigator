@@ -6,6 +6,7 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from navigator_app import public_areas
+from navigator_app.db import query_deadline
 from navigator_app.public_repository import PublicReleaseRepository
 
 
@@ -87,6 +88,34 @@ def test_finder_suggests_names_and_qualified_prefixes_without_broadening_discove
     assert [area.identifier for area, _ in index.suggest("lower sax", 6)] == [LOWER_SAXONY]
 
 
+def test_startup_warmup_restores_the_budget_and_a_failed_read_can_retry(monkeypatch):
+    rows = [indexed_area(HAMBURG, "Hamburg", "municipality", country="Deutschland")]
+    reads = []
+
+    class Connection:
+        def execute(self, sql, *parameters):
+            if sql != public_areas.AREA_INDEX_SQL:
+                return SimpleNamespace(fetchone=lambda: {"available": True})
+            reads.append(query_deadline.get())
+            if len(reads) == 1:
+                raise TimeoutError("exhausted startup budget")
+            return SimpleNamespace(fetchall=lambda: rows)
+
+    @contextmanager
+    def read(_settings):
+        yield Connection()
+
+    monkeypatch.setattr(public_areas, "connect", read)
+    areas = public_areas.PublicAreas(None)
+    with pytest.raises(TimeoutError):
+        areas.warm_index()
+    assert reads[0] is not None and query_deadline.get() is None
+    assert [area.identifier for area, _ in areas.search("Hamburg", 1)] == [HAMBURG]
+    areas.warm_index()
+    assert reads[1:] == [None]
+    assert query_deadline.get() is None
+
+
 def test_detail_returns_distinct_counts_and_independent_pages(index, monkeypatch):
     observed_queries = []
 
@@ -135,6 +164,56 @@ def test_detail_returns_distinct_counts_and_independent_pages(index, monkeypatch
     assert len(observed_queries) == 1
 
 
+def test_area_records_load_without_map_and_are_reused_for_full_detail(index, monkeypatch):
+    queries = []
+    map_data = {"group_count": 0, "exact_group_count": 0, "fallback_group_count": 0}
+
+    class Connection:
+        def execute(self, sql, bound):
+            queries.append(sql)
+            assert bound["identifier"] == HAMBURG
+            if sql == public_areas.AREA_MAP_SQL:
+                row = map_data
+            else:
+                assert sql == public_areas.AREA_DETAIL_WITHOUT_MAP_SQL
+                row = {
+                    "parents": [GERMANY], "children": [WINTERHUDE],
+                    "organ_count": 1, "place_count": 1,
+                    "organs": [{"id": "MDVS:ENTY:TEST-0001-A", "title": "Example organ"}],
+                }
+            return SimpleNamespace(fetchone=lambda: row)
+
+    @contextmanager
+    def read(_settings):
+        yield Connection()
+
+    monkeypatch.setattr(public_areas, "connect", read)
+    areas = public_areas.PublicAreas(None)
+    areas._index = index
+    detail = areas.detail(HAMBURG, child_offset=0, organ_offset=0, include_map=False)
+    assert detail["statistics"] == {"organs": 1, "places": 1}
+    assert "mapCoordinates" not in detail
+    assert detail["organs"]["items"][0]["url"] == "/organs/TEST-0001-A"
+    assert detail["children"]["items"][0]["id"] == WINTERHUDE
+    assert queries == [public_areas.AREA_DETAIL_WITHOUT_MAP_SQL]
+
+    def busy_map_lock(_identifier):
+        pytest.fail("Cached area records must not wait for a pending map calculation")
+
+    with monkeypatch.context() as context:
+        context.setattr(areas, "_projection_lock", busy_map_lock)
+        assert areas.detail(HAMBURG, child_offset=0, organ_offset=0, include_map=False) == detail
+
+    full = areas.detail(HAMBURG, child_offset=0, organ_offset=0)
+    assert full["statistics"] == {"organs": 1, "places": 1, "mappedSites": 0}
+    assert full["mapCoordinates"] == {"exact": 0, "fallback": 0}
+    assert full["organs"] == detail["organs"]
+    assert full["children"] == detail["children"]
+    assert areas.detail(HAMBURG, child_offset=0, organ_offset=0, include_map=False) == detail
+    assert areas.map_data(index.by_id[HAMBURG]) == map_data
+    assert queries == [public_areas.AREA_DETAIL_WITHOUT_MAP_SQL, public_areas.AREA_MAP_SQL]
+
+
 @pytest.mark.parametrize("args", [
     [("q", "a"), ("q", "b")], [("unknown", "area")], [("q", "x" * 201)],
 ])
@@ -146,10 +225,20 @@ def test_lookup_rejects_ambiguous_or_unbounded_queries(args):
 @pytest.mark.parametrize("args", [
     [("organ_offset", "-1")], [("organ_offset", "0"), ("organ_offset", "1")],
     [("child_offset", "1000001")], [("child_offset", "１")], [("q", "area")],
+    [("include_map", "false")], [("include_map", "0"), ("include_map", "1")],
 ])
-def test_detail_rejects_invalid_page_offsets(args):
+def test_detail_rejects_invalid_options(args):
     with pytest.raises(ValueError):
-        public_areas.area_page_offsets(MultiDict(args))
+        public_areas.area_detail_options(MultiDict(args))
+
+
+def test_detail_options_preserve_legacy_defaults_and_accept_map_deferral():
+    assert public_areas.area_detail_options(MultiDict()) == {
+        "child_offset": 0, "organ_offset": 0, "include_map": True,
+    }
+    assert public_areas.area_detail_options(MultiDict({"organ_offset": "12", "include_map": "0"})) == {
+        "child_offset": 0, "organ_offset": 12, "include_map": False,
+    }
 
 
 def test_area_view_fits_documented_extent_without_an_inferred_polygon():

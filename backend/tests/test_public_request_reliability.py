@@ -22,6 +22,35 @@ from navigator_app.public_repository import PublicReleaseRepository
 from navigator_app.request_reliability import register_request_reliability
 
 
+@pytest.mark.parametrize(("total", "states", "expected_maps"), [
+    (8, ("coordinates", "coordinates"), ("first", "second")),
+    (2, ("missing", "coordinates"), ("second",)),
+    (8, ("missing", "coordinates"), ("second", "later")),
+])
+def test_explore_avoids_a_second_query_when_examples_cover_the_map(monkeypatch, total, states, expected_maps):
+    repo = PublicReleaseRepository(Settings())
+    items = [
+        {"id": identifier, "locationReadiness": {"state": state}}
+        for identifier, state in zip(("first", "second"), states, strict=True)
+    ]
+    queries = []
+
+    def list_organs(**selection):
+        queries.append(selection)
+        if selection.get("location_state") == "coordinates":
+            return {"items": [items[1], {"id": "later"}], "total": total - 1}
+        return {"items": items, "total": total}
+
+    monkeypatch.setattr(repo, "list_organs", list_organs)
+    monkeypatch.setattr(repo, "discovery_context", lambda: {"globalCounts": {"sourceEvidence": 12}})
+    monkeypatch.setattr(repo, "_has_entity_exports", lambda: False)
+    result = repo.explore(query="test", limit=2)
+    assert result["featuredOrgans"] == items
+    assert tuple(item["id"] for item in result["mapItems"]) == expected_maps
+    assert len(queries) == (2 if "later" in expected_maps else 1)
+    assert all(selection["include_facets"] is False for selection in queries)
+
+
 def test_ranked_organ_pages_reuse_database_order_and_exact_counts(monkeypatch):
     repo = PublicReleaseRepository(Settings())
     monkeypatch.setattr(repo, "_stop_total_expression", lambda: "max(normalized_number)::int")

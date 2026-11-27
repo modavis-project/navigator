@@ -1,5 +1,6 @@
 """Route and relationship contracts over authored read-only relational evidence."""
 from contextlib import contextmanager
+import json
 import re
 import sqlite3
 from types import SimpleNamespace
@@ -9,6 +10,9 @@ import pytest
 
 import navigator_app.pod_capabilities as module
 import navigator_app.pod_related_resources as related
+from navigator_app.config import Settings
+from navigator_app.public_query_identity import SnapshotBindingChanged
+from navigator_app.public_repository import PublicReleaseRepository
 
 
 @pytest.fixture
@@ -57,6 +61,7 @@ def client(monkeypatch):
     monkeypatch.setattr(module, 'connect', connect)
     monkeypatch.setattr(related, 'connect', connect)
     repository = SimpleNamespace(settings=object(), policy=SimpleNamespace(release_version='authored-fixture'),
+        public_manifest_table_counts=lambda: {},
         _resolve_organ_mdvs_id=lambda value: ('MDVS:ENTY:A', None) if value in {'A', 'MDVS:ENTY:A'} else None)
     app = Flask(__name__)
     module.register_pod_capabilities(app, repository)
@@ -77,11 +82,69 @@ def test_inventory_preserves_units_and_optional_unavailability(client):
     assert 'settings' not in str(data) and 'password' not in str(data)
 
 
+def test_manifest_inventory_avoids_recounting_bound_snapshot_tables(client, monkeypatch):
+    explorer = client.application.extensions['pod_capabilities']
+    manifest_counts = {'organ': 2, 'source_membership': 2, 'place_detail': 2, 'virtual_instrument': 1, 'actor': 1}
+    explorer.repo.public_manifest_table_counts = lambda: manifest_counts
+    connect = module.connect
+
+    @contextmanager
+    def refuse_live_counts(settings):
+        with connect(settings) as conn:
+            def execute(sql, parameters=()):
+                assert 'count(*)' not in sql
+                return conn.execute(sql, parameters)
+            yield SimpleNamespace(execute=execute)
+
+    monkeypatch.setattr(module, 'connect', refuse_live_counts)
+    assert client.get('/api/pod/capabilities').status_code == 200
+    for collection in ('sources', 'places'):
+        page = client.get('/api/pod/' + collection + '?limit=1').json
+        assert page['total'] == 2 and len(page['items']) == 1
+
+
+def test_capabilities_can_leave_place_filters_for_a_separate_read(client, monkeypatch):
+    explorer = client.application.extensions['pod_capabilities']
+    read_kinds = explorer.place_kinds
+    kind_reads = []
+
+    def place_kinds():
+        kind_reads.append(True)
+        return read_kinds()
+
+    monkeypatch.setattr(explorer, 'place_kinds', place_kinds)
+    compact = client.get('/api/pod/capabilities?include_place_kinds=0').json
+    assert compact['families'] and 'placeKinds' not in compact
+    assert not kind_reads
+    assert client.get('/api/pod/place-kinds').json == {'placeKinds': ['settlement', 'venue']}
+    assert kind_reads == [True]
+    assert client.get('/api/pod/capabilities').json['placeKinds'] == ['settlement', 'venue']
+
+
+def test_only_the_selected_imports_manifest_provides_row_counts(tmp_path):
+    path = tmp_path / 'manifest.json'
+    path.write_text(json.dumps({'sourcePublicCore': {'sha256': 'a' * 64},
+                                'tableCounts': {'organ': 2, 'actor': False, 'place': -1}}))
+    repository = PublicReleaseRepository(Settings(public_database_manifest_path=str(path)))
+    assert repository.public_manifest_table_counts() == {}
+    repository = PublicReleaseRepository(Settings(public_database_manifest_path=str(path)))
+    repository._metadata_cache = {'public_core_sqlite_sha256': 'a' * 64}
+    assert repository.public_manifest_table_counts() == {'organ': 2}
+    path.write_text(json.dumps({'sourcePublicCore': {'sha256': 'c' * 64}, 'tableCounts': {'organ': 5}}))
+    with pytest.raises(SnapshotBindingChanged):
+        repository.public_manifest_table_counts()
+    other = PublicReleaseRepository(Settings(public_database_manifest_path=str(path)))
+    other._metadata_cache = {'public_core_sqlite_sha256': 'a' * 64}
+    with pytest.raises(SnapshotBindingChanged):
+        other.public_manifest_table_counts()
+
+
 @pytest.mark.parametrize('url', [
     '/api/pod/sources?soruce=one', '/api/pod/sources?source=one&source=two',
     '/api/pod/places?q=&q=Chapel', '/api/pod/places?offset=-1',
     '/api/pod/sources?limit=0', '/api/pod/sources?limit=51',
     '/api/pod/places?offset=10001', '/api/pod/capabilities?source=one',
+    '/api/pod/capabilities?include_place_kinds=0&include_place_kinds=0', '/api/pod/place-kinds?kind=venue',
     '/api/pod/organs/A/resources?q=Chapel', '/api/pod/sources?q=' + 'x' * 257,
     '/api/pod/places?kind=misspelled',
 ])

@@ -8,8 +8,9 @@ import {PodExplorerAccess, type Access} from './PodExplorerAccess';
 import './PodExplorer.css';
 
 type Family = {id:string;title:string;description:string;count:number|null;unit:string|null;available:boolean;url:string;api:string;boundary:string};
-type Catalog = {release:string;snapshot:string|null;families:Family[];placeKinds?:string[];sources:{source_key:string;source_record_count:number;canonical_organ_count:number}[];exclusions:{category:string;rationale:string}[];countScope:string;dataAccess:Access};
+type Catalog = {release:string;snapshot:string|null;families:Family[];sources:{source_key:string;source_record_count:number;canonical_organ_count:number}[];exclusions:{category:string;rationale:string}[];countScope:string;dataAccess:Access};
 type Page = {items:Record<string,any>[];total:number;limit:number;offset:number};
+type CollectionPage = ReturnType<typeof usePodRead<Page>>;
 const familyGerman: Record<string, readonly [string, string, string, string]> = {
   "organs": ["Orgeln","Orgeldatensätze","Finden Sie eine Orgel und lesen Sie die einzeln zugeordneten Quellenbeschreibungen.","Der Datenbestand deckt die vertretenen Quellen ab."],
   "actors": ["Personen und Organisationen","Verzeichniseinträge","Erkunden Sie identifizierte Akteure und noch nicht zugeordnete Quellennennungen.","Das Verzeichnis enthält auch Quellennennungen. Mehrere Einträge können dieselbe Person betreffen."],
@@ -80,13 +81,13 @@ function CollectionNavigation({families, selected, choose}: {families:Family[];s
   </>;
 }
 
-function CollectionResults({url, family, offset, navigate}: {url:string;family:Family;offset:number;navigate:(params:URLSearchParams)=>void}) {
+function CollectionResults({result, family, offset, navigate}: {result:CollectionPage;family:Pick<Family,'id'|'title'|'unit'|'url'>;offset:number;navigate:(params:URLSearchParams)=>void}) {
   const {t, formatNumber} = useUiLocale();
-  const {data,error,retry}=usePodRead<Page>(url);
+  const {data,error,retry}=result;
   function page(next:number) {const params=new URLSearchParams(location.search);params.set('offset',String(next));navigate(params);}
   if(error) return <div className="pod-error" role="alert"><p>{t('pod.results.error', 'The collection could not be loaded.', 'Die Sammlung konnte nicht geladen werden.')} <code lang="en">{error}</code></p><button onClick={retry}>{t('pod.results.retry', "Retry this collection", "Sammlung erneut laden")}</button></div>;
   if(!data) return <LoadingContent kind="cards" className="pod-result-grid" label={t('pod.results.loading', 'Loading {collection}…', '„{collection}“ wird geladen …', {collection:family.title})}/>;
-  if(!Array.isArray(data.items)||!Number.isInteger(data.total)) return <p role="alert">{t('pod.results.unsupported', "This collection returned an unsupported response.", "Die Sammlung lieferte ein Antwortformat, das der Navigator nicht verarbeiten kann.")} <a href={family.url}>{t('pod.results.full', "Open the full collection", "Gesamte Sammlung öffnen")}</a>.</p>;
+  if(!Array.isArray(data.items)||!Number.isInteger(data.total)) return <p role="alert">{t('pod.results.unsupported', "This collection returned an unsupported response.", "Die Sammlung lieferte ein Antwortformat, das der Navigator nicht verarbeiten kann.")}{family.url&&<> <a href={family.url}>{t('pod.results.full', "Open the full collection", "Gesamte Sammlung öffnen")}</a>.</>}</p>;
   if(data.total>0&&!data.items.length&&offset>=data.total){
     return <div className="pod-empty">
       <h3>{t('pod.results.outOfRange', 'This page is beyond the matching records', 'Diese Seite liegt hinter den passenden Datensätzen')}</h3>
@@ -114,6 +115,8 @@ function CollectionFilters({family, selection, catalog, navigate}: {family:Famil
   const {t} = useUiLocale();
   const filterEntries=Object.entries(collections[family.id].filters);
   const activeFilters=filterEntries.filter(([key])=>selection.params.get(key)).length;
+  const [filtersOpen,setFiltersOpen]=useState(activeFilters>0);
+  const placeKinds=usePodRead<{placeKinds:string[]}>(family.id==='places'&&filtersOpen?'/api/pod/place-kinds':null);
   const hasQuery=!!selection.params.get('q')||activeFilters>0;
   return <form className="pod-filter-form pod-collection-filter" aria-label={t('pod.filters.form', 'Search {collection}', 'Sammlung „{collection}“ durchsuchen', {collection:family.title})} onSubmit={event=>{
     event.preventDefault();const values=new FormData(event.currentTarget);const params=new URLSearchParams({collection:family.id});
@@ -122,15 +125,20 @@ function CollectionFilters({family, selection, catalog, navigate}: {family:Famil
     <div className="pod-search-row"><label className="pod-query-field"><span className="pod-sr-only">{t('pod.filters.searchCollection', "Search this collection", "Diese Sammlung durchsuchen")}</span><Search size={18} aria-hidden="true"/>
       <input name="q" type="search" maxLength={256} defaultValue={selection.params.get('q')||''} placeholder={family.id==='scores'?t('pod.filters.placeholder.score', 'Composer, title or catalogue number', 'Komponist, Titel oder Katalognummer'):family.id==='sources'?t('pod.filters.placeholder.source', 'Source, identifier or organ name', 'Quelle, Kennung oder Name der Orgel'):t('pod.filters.placeholder.general', 'Name, wording or identifier', 'Name, Wortlaut oder Kennung')}/>
     </label><button type="submit">{t('pod.filters.search', "Search", "Suchen")}</button></div>
-    <div className="pod-filter-options"><details className="pod-filter-details" open={activeFilters>0}>
+    <div className="pod-filter-options"><details className="pod-filter-details" open={filtersOpen} onToggle={event=>setFiltersOpen(event.currentTarget.open)}>
       <summary><SlidersHorizontal size={15} aria-hidden="true"/> {t('pod.filters.heading', "Filters", "Filter")} {activeFilters>0&&<span>{t('pod.filters.applied', '{count, number} applied', '{count, number} aktiv', {count:activeFilters})}</span>}</summary>
       <div className="pod-filter-fields">{filterEntries.map(([key,label])=>{
-        const choices=key==='source'?catalog.sources.map(item=>[item.source_key,item.source_key] as [string,string]):key==='kind'?(catalog.placeKinds||[]).map(value=>[value,value.replace(/_/g,' ')] as [string,string]):options[key];
-        return <label key={key}>{t('pod.filters.label.'+key, label, filterGerman[key]||label)}{choices?<select name={key} defaultValue={selection.params.get(key)||(key==='publication_state'?'canonical':'')}>
-          {key!=='publication_state'&&<option value="">{t('pod.filters.all', "All", "Alle")}</option>}{selection.params.get(key)&&!choices.some(([value])=>value===selection.params.get(key))&&<option value={selection.params.get(key)!}>{selection.params.get(key)}</option>}
-          {choices.map(([value,text])=><option key={value} value={value}>{optionGerman[key]?.[value]?t('pod.filters.option.'+key+'.'+value, text, optionGerman[key][value]):text}</option>)}
+        const choices=key==='source'?catalog.sources.map(item=>[item.source_key,item.source_key] as [string,string]):key==='kind'?(placeKinds.data?.placeKinds||[]).map(value=>[value,value.replace(/_/g,' ')] as [string,string]):options[key];
+        const selected=selection.params.get(key)||(key==='publication_state'?'canonical':'');
+        const visibleChoices=selected&&choices&&!choices.some(([value])=>value===selected)?[[selected,selected],...choices]:choices;
+        return <label key={key}>{t('pod.filters.label.'+key, label, filterGerman[key]||label)}{visibleChoices?<select name={key} defaultValue={selected}>
+          {key!=='publication_state'&&<option value="">{t('pod.filters.all', "All", "Alle")}</option>}
+          {visibleChoices.map(([value,text])=><option key={value} value={value}>{optionGerman[key]?.[value]?t('pod.filters.option.'+key+'.'+value, text, optionGerman[key][value]):text}</option>)}
         </select>:<input name={key} maxLength={256} type={key.startsWith('year_')?'number':'text'} min={key.startsWith('year_')?1:undefined} max={key.startsWith('year_')?9999:undefined} defaultValue={selection.params.get(key)||''}/>}</label>;
       })}</div>
+      {family.id==='places'&&filtersOpen&&(placeKinds.error
+        ? <button type="button" onClick={placeKinds.retry}>{t('pod.filters.placeKinds.retry','Retry loading place kinds','Ortsarten erneut laden')}</button>
+        : !placeKinds.data&&<small role="status">{t('pod.filters.placeKinds.loading','Loading place kinds…','Ortsarten werden geladen …')}</small>)}
     </details>{hasQuery&&<button type="button" className="pod-clear" onClick={()=>navigate(new URLSearchParams({collection:family.id}))}>{t('pod.filters.clear', "Clear filters", "Filter zurücksetzen")}</button>}</div>
   </form>;
 }
@@ -155,7 +163,7 @@ function GuidedCollection({family, access}: {family:Family;access:Access}) {
 export function PodExplorer() {
   const {locale, t, formatNumber} = useUiLocale();
   const title = t('pod.title', 'Explore the POD', 'Den POD erkunden');
-  const catalog=usePodRead<Catalog>('/api/pod/capabilities');
+  const catalog=usePodRead<Catalog>('/api/pod/capabilities?include_place_kinds=0');
   const [search,setSearch]=useState(location.search);
   useEffect(()=>{document.title=title+' | MODAVIS Navigator';},[title]);
   useEffect(()=>{const sync=()=>setSearch(location.search);window.addEventListener('popstate',sync);return()=>window.removeEventListener('popstate',sync);},[]);
@@ -173,27 +181,34 @@ export function PodExplorer() {
     };
   })||[];
   const family=families.find(item=>item.id===selection?.family);
+  const resultUrl=family?.available===false?null:selection?.url||null;
+  const result=usePodRead<Page>(resultUrl);
+  const collectionLabel=t('pod.catalog.selected', "Selected collection", "Ausgewählte Sammlung");
   return <section className="pod-explorer" aria-label={title}>
     <header className="pod-header"><div><p className="eyebrow"><Database size={14} aria-hidden="true"/> Pipe Organ Dataset</p><h1>{title}</h1></div>
       <div className="pod-header-links">{catalog.data&&<a className="pod-release" href="/about/release">POD {catalog.data.release}</a>}<a href="/use-cases/research-workbench">{t('pod.workbench', "Research workbench", "Recherchewerkzeuge")} <ArrowRight size={15} aria-hidden="true"/></a></div>
     </header>
-    {catalog.error?<div role="alert"><p>{t('pod.catalog.error', 'The POD collections could not be loaded.', 'Die POD-Sammlungen konnten nicht geladen werden.')} <code lang="en">{catalog.error}</code></p><button onClick={catalog.retry}>{t('pod.catalog.retry', "Retry available collections", "Sammlungsübersicht erneut laden")}</button></div>:!catalog.data?<LoadingContent kind="cards" label={t('pod.catalog.loading', "Reading collection coverage…", "Sammlungsübersicht wird geladen …")}/>:<>
+    {catalog.error?<div role="alert"><p>{t('pod.catalog.error', 'The POD collections could not be loaded.', 'Die POD-Sammlungen konnten nicht geladen werden.')} <code lang="en">{catalog.error}</code></p><button onClick={catalog.retry}>{t('pod.catalog.retry', "Retry available collections", "Sammlungsübersicht erneut laden")}</button></div>:!catalog.data&&!resultUrl&&!invalid&&<LoadingContent kind="cards" label={t('pod.catalog.loading', "Reading collection coverage…", "Sammlungsübersicht wird geladen …")}/>}
+    {(catalog.data||resultUrl||invalid)&&
       <div className="pod-explorer-layout">
-        <CollectionNavigation families={families} selected={family?.id} choose={id=>navigate(new URLSearchParams({collection:id}))}/>
-        <section id="pod-collection-results" className="pod-collection-content" aria-label={t('pod.catalog.selected', "Selected collection", "Ausgewählte Sammlung")}>
-          {invalid?<div role="alert"><p>{t('pod.catalog.invalid', 'The link does not specify a valid collection selection.', 'Der Link enthält keine gültige Sammlungsauswahl.')} <code lang="en">{invalid}</code></p><button onClick={()=>navigate(new URLSearchParams({collection:'organs'}))}>{t('pod.catalog.reset', "Start with organs", "Zur Orgelsammlung")}</button></div>:family&&selection&&<>
+        {catalog.data&&<CollectionNavigation families={families} selected={family?.id} choose={id=>navigate(new URLSearchParams({collection:id}))}/>}
+        <section id="pod-collection-results" className="pod-collection-content" aria-label={collectionLabel}>
+          {invalid?<div role="alert"><p>{t('pod.catalog.invalid', 'The link does not specify a valid collection selection.', 'Der Link enthält keine gültige Sammlungsauswahl.')} <code lang="en">{invalid}</code></p><button onClick={()=>navigate(new URLSearchParams({collection:'organs'}))}>{t('pod.catalog.reset', "Start with organs", "Zur Orgelsammlung")}</button></div>:family&&selection&&catalog.data&&<>
             <header className="pod-collection-header"><div><h2>{family.title}</h2><p>{family.description}</p>
               {family.count!==null&&<p className="pod-collection-total"><strong>{formatNumber(family.count)}</strong> {t('pod.family.count', '{unit} in this release', '{unit} in dieser Datensatzversion', {unit:family.unit||t('pod.records', 'records', 'Datensätze')})}</p>}
             </div>{!['data-access','sources','places'].includes(family.id)&&selection.url&&<a className="pod-text-link" href={collectionFullUrl(family.url,selection.params)}>{t('pod.catalog.full', "Full collection", "Gesamte Sammlung")} <ArrowRight size={15} aria-hidden="true"/></a>}</header>
             {!family.available?<><p className="pod-boundary">{family.boundary}</p><div className="pod-empty"><h3>{t('pod.catalog.unavailable', "This resource is currently unavailable", "Diese Ressource ist derzeit nicht verfügbar")}</h3><p>{t('pod.catalog.other', "Other collections remain available from the collection menu.", "Über das Sammlungsmenü können Sie andere Sammlungen öffnen.")}</p></div></>:<>
               {selection.url&&<CollectionFilters key={search} family={family} selection={selection} catalog={catalog.data} navigate={navigate}/>}
               <p className="pod-boundary">{family.boundary}{family.id==='actors'&&!selection.params.get('publication_state')&&<> {t('pod.filters.actorScope', 'Showing canonical identities. Use Entry type in Filters to browse source mentions.', 'Kanonische Identitäten werden angezeigt. Quellennennungen sind über den Filter Eintragstyp verfügbar.')}</>}</p>
-              {family.id==='data-access'?<PodExplorerAccess snapshot={catalog.data.snapshot} access={catalog.data.dataAccess}/>:selection.url?<CollectionResults key={selection.url} url={selection.url} family={family} offset={selection.offset} navigate={navigate}/>:<GuidedCollection family={family} access={catalog.data.dataAccess}/>}
+              {family.id==='data-access'?<PodExplorerAccess snapshot={catalog.data.snapshot} access={catalog.data.dataAccess}/>:!selection.url&&<GuidedCollection family={family} access={catalog.data.dataAccess}/>}
             </>}
           </>}
+          {selection&&resultUrl&&<CollectionResults key={resultUrl} result={result} family={family||{id:selection.family,title:collectionLabel,unit:null,url:''}} offset={selection.offset} navigate={navigate}/>}
         </section>
       </div>
+    }
+    {catalog.data&&
       <footer className="pod-coverage-footer"><details><summary>{t('pod.coverage.title', "About these counts and sources", "Zu den Zahlen und Quellen")}</summary><p>{locale === 'en' ? catalog.data.countScope : t('pod.coverage.rows', 'Exact rows in this public release.', 'Gezählt werden die tatsächlich enthaltenen Zeilen dieser öffentlichen Datensatzversion.')} {t('pod.coverage.units', 'These units overlap and must not be added together as a count of physical instruments.', 'Die Kategorien überschneiden sich. Ihre Summe gibt daher nicht die Anzahl physischer Instrumente an.')}</p><p>{t('pod.coverage.boundary', "Collections preserve source dependence, uncertainty and incomplete capture. A shared place, name or wording does not establish identity or a new relation.", "Die Sammlungen weisen Quellenabhängigkeit, Unsicherheit und Erfassungslücken aus. Ein übereinstimmender Ort, Name oder Wortlaut belegt für sich allein weder dieselbe Identität noch eine Beziehung.")}</p>{catalog.data.exclusions.map(item=><p key={item.category}><strong>{item.category.replace(/_/g,' ')}:</strong> <span lang="en">{item.rationale}</span></p>)}<a href="/api/pod/capabilities">{t('pod.coverage.machine', "Machine-readable capability description", "Maschinenlesbare Funktionsübersicht")}</a></details></footer>
-    </>}
+    }
   </section>;
 }

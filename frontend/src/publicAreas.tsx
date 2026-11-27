@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Map as MapIcon, MapPin, Search } from "lucide-react";
-import { useRecord } from "./publicRecords";
+import { useRecord } from "./usePublicRecord";
 import { useUiLocale } from "./uiLocale";
-import { LoadingContent } from "./LoadingContent";
+import { LoadingContent, UpdatingContent } from "./LoadingContent";
 import { readMapRuntime } from "./mapPreload";
 import { MapMarkerInspector } from "./mapMarkers";
 import "./publicAreas.css";
@@ -265,7 +265,15 @@ export function PublicAreaPage({ id }: { id: string }) {
     const offset = source.get(key);
     if (offset && /^\d{1,7}$/.test(offset) && Number(offset) <= 1_000_000) parameters.set(key, offset);
   }
-  const { data: area, error, retry } = useRecord<Area>(`/api/areas/${encodeURIComponent(id)}${parameters.size ? `?${parameters}` : ""}`);
+  const path = `/api/areas/${encodeURIComponent(id)}`;
+  const overviewParameters = new URLSearchParams(parameters);
+  overviewParameters.set("include_map", "0");
+  const overview = useRecord<Area>(`${path}?${overviewParameters}`);
+  // Older public readers reject the optional parameter. Their complete response is usable directly.
+  const legacyReader = overview.status === 400;
+  const needsMap = overview.data !== null && overview.data.statistics.mappedSites == null;
+  const complete = useRecord<Area>(legacyReader || needsMap ? `${path}${parameters.size ? `?${parameters}` : ""}` : null);
+  const area = overview.data ?? complete.data;
   useEffect(() => {
     if (!area) return;
     document.title = `${area.title} | MODAVIS Navigator`;
@@ -278,16 +286,18 @@ export function PublicAreaPage({ id }: { id: string }) {
       document.getElementById(section)?.scrollIntoView();
     }
   }, [area]);
-  if (error) return <section className="notice error" role="alert">
+  const initialRead = legacyReader ? complete : overview;
+  if (!area && initialRead.error) return <section className="notice error" role="alert">
     <h1>{t("area.failed", "Area unavailable", "Gebiet nicht verfügbar")}</h1>
-    <p>{error}</p><button type="button" className="secondary" onClick={retry}>{t("area.retry", "Try again", "Erneut versuchen")}</button>
+    <p>{initialRead.error}</p><button type="button" className="secondary" onClick={initialRead.retry}>{t("area.retry", "Try again", "Erneut versuchen")}</button>
   </section>;
   if (!area) return <LoadingContent kind="article" label={t("area.loading", "Loading area…", "Gebiet wird geladen …")} />;
-  const mappedSites = area.statistics.mappedSites ?? 0;
+  const areaWithMap = needsMap ? (complete.data?.id === area.id ? complete.data : null) : area;
+  const mappedSites = areaWithMap?.statistics.mappedSites;
   const metrics = [
     [t("area.stat.organs", "Organ records", "Orgeldatensätze"), area.statistics.organs],
     [t("area.stat.places", "Documented places", "Dokumentierte Orte"), area.statistics.places],
-    [t("area.stat.sites", "Mapped sites", "Kartierte Standorte"), area.statistics.mappedSites],
+    [t("area.stat.sites", "Mapped sites", "Kartierte Standorte"), mappedSites],
   ] as const;
   return <article className="public-record-page area-page">
     <header className="public-record-header">
@@ -300,6 +310,10 @@ export function PublicAreaPage({ id }: { id: string }) {
     <section className="panel-block area-statistics" aria-label={t("area.statistics", "Catalogue coverage", "Katalogabdeckung")}>
       <dl>{metrics.map(([label, value]) => value != null && <div key={label}><dt>{label}</dt><dd>{formatNumber(value)}</dd></div>)}</dl>
       <p className="muted">{t("area.scope", "Counts cover records with a documented current location in this area. They depend on the administrative hierarchy recorded in the dataset.", "Die Zahlen umfassen Datensätze mit einem dokumentierten aktuellen Standort in diesem Gebiet. Grundlage ist die im Datensatz erfasste Verwaltungshierarchie.")}</p>
+      {needsMap && !areaWithMap && (complete.error ? <p role="alert">
+        {t("area.map.coverageFailed", "Mapped sites could not be loaded.", "Kartierte Standorte konnten nicht geladen werden.")}{" "}
+        <button type="button" className="secondary" onClick={complete.retry}>{t("area.retry", "Try again", "Erneut versuchen")}</button>
+      </p> : <UpdatingContent label={t("area.map.coverageLoading", "Loading mapped sites…", "Kartierte Standorte werden geladen …")} />)}
     </section>
     {area.children.total > 0 && <section className="panel-block" id="area-children">
       <h2>{t("area.children", "Smaller areas", "Untergeordnete Gebiete")}</h2>
@@ -311,7 +325,7 @@ export function PublicAreaPage({ id }: { id: string }) {
       <ul className="area-links">{area.organs.items.map(organ => <li key={organ.id}><a href={organ.url}>{organ.title}</a></li>)}</ul>
       {!area.organs.total && <p className="muted">{t("area.organs.empty", "No organ records have a documented current location here.", "Hier sind keine aktuellen Orgelstandorte dokumentiert.")}</p>}
       <AreaPagination area={area} field="organs" />
-      {mappedSites > 0 && <AreaMap key={area.id} area={area} />}
+      {areaWithMap && mappedSites != null && mappedSites > 0 && <AreaMap key={area.id} area={areaWithMap} />}
     </section>
   </article>;
 }

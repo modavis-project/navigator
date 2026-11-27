@@ -5,6 +5,7 @@ import {
   fetchTemperament,
   fetchTemperamentOrgans,
   fetchTemperaments,
+  type ReleaseContext,
   type TuningOccurrenceScope,
   type TuningSystemDetail,
   type TuningSystemList,
@@ -12,6 +13,7 @@ import {
   type TuningSystemSummary,
 } from "./api";
 import { EmptyState, Pill, SectionHead } from "./catalogPresentation";
+import { loadCataloguePage, TEMPERAMENT_PAGE_SIZE } from "./catalogueFirstPage";
 import { formatFieldValue, formatInteger, friendlyLabel } from "./formatting";
 import { LoadingContent } from "./LoadingContent";
 import { positiveRouteInt } from "./routeParameters";
@@ -43,7 +45,7 @@ function readTemperamentCatalogueFilters() {
   };
 }
 
-export function TemperamentsSection({ publicDatasetProfile }: { publicDatasetProfile: boolean }) {
+export function TemperamentsSection({ publicDatasetProfile, releaseContext }: { publicDatasetProfile: boolean; releaseContext: ReleaseContext | null }) {
   const { t } = useUiLocale();
   const [filters, setFilters] = useState(readTemperamentCatalogueFilters);
   const { queryValue, queryScope, groupKey, precision, commentary, commentaryQuery, offset, sort, match, minimum, maximum } = filters;
@@ -55,12 +57,14 @@ export function TemperamentsSection({ publicDatasetProfile }: { publicDatasetPro
   const [result, setResult] = useState<{ key: string; data: TuningSystemList } | null>(null);
   const list = result?.key === requestKey ? result.data : null;
   const [error, setError] = useState<string | null>(null);
-  const pageSize = 6;
+  const pageSize = TEMPERAMENT_PAGE_SIZE;
   useEffect(() => {
     setError(null);
     if (rangeIssue) return;
     const request = new AbortController();
-    fetchTemperaments({
+    const defaultSelection = offset === 0 && sort === "catalogue" && match === "all"
+      && ![queryValue, queryScope, groupKey, precision, commentary, commentaryQuery, minimum, maximum].some(Boolean);
+    loadCataloguePage("temperaments", releaseContext, defaultSelection, request.signal, () => fetchTemperaments({
       mode: "surface",
       query: queryValue,
       queryScope,
@@ -75,7 +79,7 @@ export function TemperamentsSection({ publicDatasetProfile }: { publicDatasetPro
       minOccurrences: minimum === "" ? undefined : Number(minimum),
       maxOccurrences: maximum === "" ? undefined : Number(maximum),
       signal: request.signal,
-    })
+    }))
       .then((data) => {
         if (!request.signal.aborted) {
           setResult({ key: requestKey, data });
@@ -85,7 +89,7 @@ export function TemperamentsSection({ publicDatasetProfile }: { publicDatasetPro
         if (!request.signal.aborted) setError(err.message);
       });
     return () => request.abort();
-  }, [commentary, commentaryQuery, groupKey, match, maximum, minimum, offset, precision, queryScope, queryValue, rangeIssue, requestKey, sort]);
+  }, [commentary, commentaryQuery, groupKey, match, maximum, minimum, offset, precision, queryScope, queryValue, rangeIssue, releaseContext, requestKey, sort]);
   useEffect(() => {
     const onBack = () => {
       setFilters(readTemperamentCatalogueFilters());

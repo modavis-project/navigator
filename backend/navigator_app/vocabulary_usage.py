@@ -42,6 +42,8 @@ FAMILY_DESCRIPTIONS = {
 }
 METHOD = 'Case and whitespace normalize lookup keys only. Original labels, punctuation, pitches and source accounts remain distinct evidence. Text matches do not establish synonymy or physical identity.'
 PAGE = 30
+USAGE_ARGUMENTS = {'q', 'term', 'match', 'page', 'section', 'snapshot', 'sort', 'source',
+                   'dimension', 'bucket', 'organ_q', 'format', 'part'}
 
 
 def usage_capabilities(app, family):
@@ -57,8 +59,7 @@ def usage(work, family, args, export=False):
     declared = work.manifest.get('facets', {}).get('termKinds')
     if declared is not None and family not in declared:
         raise LookupError('Terminology collection is unavailable in this snapshot')
-    allowed = {'q', 'term', 'match', 'page', 'section', 'snapshot', 'sort', 'source', 'dimension', 'bucket', 'organ_q', 'format'}
-    args = query_arguments(args, allowed, pins={'snapshot'})
+    args = query_arguments(args, USAGE_ARGUMENTS, pins={'snapshot'})
     if args.get('format', 'json') not in ({'json', 'ro-crate'} if export else {'json'}):
         raise ValueError('Unsupported export format')
     require_snapshot(args, work.manifest['core']['sha256'])
@@ -70,6 +71,12 @@ def usage(work, family, args, export=False):
     sort = args.get('sort', 'frequency')
     if sort not in {'frequency','alphabetical'}:raise ValueError('Invalid wording order')
     term = args.get('term')
+    part = args.get('part')
+    if part is not None:
+        if export or term is None or part not in {'records', 'summary'}:
+            raise ValueError('Choose a term before requesting records or summary separately')
+        if part == 'summary' and ('page' in args or 'section' in args):
+            raise ValueError('A term summary applies to all pages and both views')
     if term is not None and not norm(term):
         raise ValueError('A nonempty term is required')
     if term is not None and args.get('q'):
@@ -106,13 +113,20 @@ def usage(work, family, args, export=False):
     offset = page * PAGE
     with work.connect(20 if export else 10) as c:
         if term is None:
-            total = c.execute('select count(distinct search) from term_occurrence where ' + where, values).fetchone()[0]
             order = 'count(*) desc,search' if sort == 'frequency' else 'search'
             ordering_values = []
             if lookup:
                 order = 'case when search=? then 0 else 1 end,' + order
                 ordering_values = [norm(lookup)]
-            keys = list(c.execute('select search,count(*) occurrences from term_occurrence where ' + where + ' group by search order by ' + order + ' limit ? offset ?', values + ordering_values + [PAGE, offset]))
+            collection = ' from term_occurrence indexed by term_kind_name where ' + where
+            keys = list(c.execute(
+                'select search,count(*) occurrences,count(*) over () total' + collection
+                + ' group by search order by ' + order + ' limit ? offset ?',
+                values + ordering_values + [PAGE, offset],
+            ))
+            total = keys[0]['total'] if keys else 0
+            if not keys and offset:
+                total = c.execute('select count(distinct search)' + collection, values).fetchone()[0]
             items = []
             for key in keys:
                 row = c.execute('select label from term_occurrence where kind=? and search=?'+(' and source_key=?' if args.get('source') else '')+' order by id limit 1', [family,key['search']]+([args['source']] if args.get('source') else [])).fetchone()
@@ -120,59 +134,70 @@ def usage(work, family, args, export=False):
             candidates = [json.loads(r[0]) for r in c.execute('select payload from seed_concept order by id')] if work.manifest.get('terminologySeedSha256') else []
             candidates = [x for x in candidates if any(m['family'] == family for m in x['mappings'])]
             return {**binding, 'sort': sort, 'candidateConcepts': candidates, 'family': family, 'title': FAMILIES[family], 'group': FAMILY_GROUPS[family], 'description': FAMILY_DESCRIPTIONS[FAMILY_GROUPS[family]], 'query': args.get('q', ''), 'items': items, 'total': total, 'offset': offset, 'limit': PAGE, 'hasMore': offset + len(items) < total, 'countUnit': 'distinct case/spacing-normalized source wordings', 'method': METHOD, 'terminologySeedSha256': work.manifest.get('terminologySeedSha256')}
-        # Materialize matching rows once: repeated LIKE scans can choose a pitch
-        # index and exceed the budget on a cold VPS despite a small result set.
-        columns = ['id','kind','organ','source','source_key','description','label','search','pitch','division','country','year','date_kind','concept','source_path']
-        row_json = "json_object(" + ','.join("'"+k+"',"+k for k in columns) + ")"
-        page_limit = str(EXPORT_LIMIT) if export else str(PAGE)
+        filter_suffix = ' and source_key=?' if args.get('source') else ''
+        filter_values = [args['source']] if args.get('source') else []
+        if organ_query:
+            c.create_function('usage_normalize', 1, norm, deterministic=True)
+            filter_suffix += (' and (instr(usage_normalize(organ),?)>0 or exists '
+                              '(select 1 from research.organ o where o.id=term_rows.organ and instr(usage_normalize(o.label),?)>0))')
+            filter_values += [organ_query, organ_query]
+        selection = {'family': family, 'term': norm(term), 'match': match, 'source': args.get('source', '')}
+        if organ_query:
+            selection['organQuery'] = organ_query
+        if args.get('dimension'):
+            selection.update(dimension=args['dimension'], bucket=args['bucket'])
+        result = {
+            **binding,
+            'organQuery': args.get('organ_q', ''),
+            'family': family,
+            'title': FAMILIES[family],
+            'group': FAMILY_GROUPS[family],
+            'description': FAMILY_DESCRIPTIONS[FAMILY_GROUPS[family]],
+            'term': term,
+            'match': match,
+            'status': 'source_wording',
+            'canonicalConceptInferred': False,
+            'method': METHOD,
+            'href': href(term, match),
+            'selectionSha256': hashlib.sha256(canonical({'binding': binding, 'selection': selection}).encode()).hexdigest(),
+            'terminologySeedSha256': work.manifest.get('terminologySeedSha256'),
+        }
+        cohort = ' from term_occurrence as term_rows indexed by term_kind_name where ' + unscoped_where
+        no_matches = 'No recorded occurrences match this term and match mode'
+        if part != 'records':
+            counts, variants, mappings, sources = term_summary(
+                c, cohort, unscoped_values, filter_suffix, filter_values, href, result['terminologySeedSha256'],
+            )
+            if not counts['occurrences'] and not organ_query:
+                raise LookupError(no_matches)
+            if export and counts['occurrences'] > EXPORT_LIMIT:
+                raise OverflowError('This selection exceeds the 50,000-occurrence export budget. Choose exact wording or a source; no partial export was produced.')
+            result.update(counts=counts, variants=variants, variantsTruncated=len(variants) < counts['wordings'], mappings=mappings, sourceOptions=sources)
+            if part == 'summary':
+                return result
         if export:
             offset = 0
-            page_limit = '(case when (select count(*) from selected)>'+str(EXPORT_LIMIT)+' then 0 else '+str(EXPORT_LIMIT)+' end)'
+        page_query = cohort + filter_suffix
         if section == 'organs' and not export:
-            page_sql = "select json_group_array(json_object('organ',organ,'occurrences',occurrences)) from (select organ,count(*) occurrences from selected group by organ order by organ limit "+page_limit+" offset ?)"
+            page_sql = 'select organ,count(*) occurrences' + page_query + ' group by organ order by organ'
         else:
-            page_sql = 'select json_group_array('+row_json+') from (select * from selected order by search,id,source,description limit '+page_limit+' offset ?)'
-        selected_filters = ['source_key=?'] if args.get('source') else []
-        selected_values = [args['source']] if args.get('source') else []
-        if organ_query:
-            # Filter only the materialized term cohort, with literal Unicode
-            # substring matching. No corpus-wide index or data changes.
-            c.create_function('usage_normalize', 1, norm, deterministic=True)
-            selected_filters.append('(instr(usage_normalize(organ),?)>0 or exists(select 1 from research.organ o where o.id=matched.organ and instr(usage_normalize(o.label),?)>0))')
-            selected_values += [organ_query, organ_query]
-        sql = """with matched as materialized (
-            select * from term_occurrence indexed by term_kind_name where """+unscoped_where+"""),
-            selected as materialized (select * from matched"""+(' where '+' and '.join(selected_filters) if selected_filters else '')+""")
-            select
-            (select json_object('occurrences',count(*),'organs',count(distinct organ),'sourceRecords',count(distinct source),'accounts',count(distinct description),'wordings',count(distinct label)) from selected),
-            (select json_group_array(json_object('label',label,'occurrences',occurrences)) from (select label,count(*) occurrences from selected group by label order by label limit 30)),
-            (select json_group_array(json_object('concept',concept,'occurrences',occurrences)) from (select concept,count(*) occurrences from selected group by concept order by concept)),
-            (select json_group_array(json_object('source_key',source_key,'occurrences',occurrences)) from (select source_key,count(*) occurrences from matched group by source_key order by source_key)),
-            ("""+page_sql+')'
-        result = c.execute(sql, unscoped_values+selected_values+[offset]).fetchone()
-        counts, variants, mapping_rows, sources, page_items = [json.loads(v) for v in result]
-        if not counts['occurrences'] and not organ_query:
-            raise LookupError('No recorded occurrences match this term and match mode')
-        if export and counts['occurrences'] > EXPORT_LIMIT:
-            raise OverflowError('This selection exceeds the 50,000-occurrence export budget. Choose exact wording or a source; no partial export was produced.')
-        for v in variants:v['href'] = href(v['label'])
-        mappings = []
-        for r in mapping_rows:
-            x = dict(r); code = r['concept']; concept = c.execute('select payload_json,scheme_code,concept_code from core.vocabulary_concept where concept_code=? or mdvs_id=?', (code, code)).fetchone() if code else None
-            seed = c.execute('select payload from seed_concept where id=?', (code,)).fetchone() if code and work.manifest.get('terminologySeedSha256') else None
-            x.update(status='controlled' if concept else 'candidate' if seed else 'unmapped', definition=json.loads(concept[0]) if concept else json.loads(seed[0]) if seed else None, href='/vocab/'+quote(concept[1],safe='')+'/concepts/'+quote(concept[2],safe='') if concept else '/vocab/registry?'+urlencode({'concept':code,'snapshot':work.manifest['terminologySeedSha256']}) if seed else None)
-            mappings.append(x)
+            columns = 'id,kind,organ,source,source_key,description,label,search,pitch,division,country,year,date_kind,concept,source_path'
+            page_sql = 'select ' + columns + page_query + ' order by search,id,source,description'
+        page_limit = EXPORT_LIMIT if export else PAGE
+        # The extra row answers whether there is a next page without counting every match.
+        sql_limit = page_limit + 1 if part == 'records' else page_limit
+        page_values = unscoped_values + filter_values
+        page_items = [dict(row) for row in c.execute(page_sql + ' limit ? offset ?', page_values + [sql_limit, offset])]
+        if part == 'records' and not page_items and not organ_query:
+            if not offset or not c.execute('select 1' + page_query + ' limit 1', page_values).fetchone():
+                raise LookupError(no_matches)
+        has_more = len(page_items) > page_limit
+        items = page_items[:page_limit]
         if section == 'organs' and not export:
-            rows = page_items
-            items = []
-            for r in rows:
+            for r in items:
                 label = c.execute('select label from research.organ where id=?', (r['organ'],)).fetchone()
-                items.append({**dict(r), 'label': label[0] if label else r['organ'], 'href': organ_url(r['organ'])})
-            total = counts['organs']
+                r.update(label=label[0] if label else r['organ'], href=organ_url(r['organ']))
         else:
-            total = counts['occurrences']
-            if export:offset = 0
-            items = page_items
             for x in items:
                 label = c.execute('select label from research.organ where id=?', (x['organ'],)).fetchone()
                 x['organLabel'] = label[0] if label else x['organ']; x['organHref'] = organ_url(x['organ'])
@@ -183,8 +208,40 @@ def usage(work, family, args, export=False):
                 x['evidenceTarget'] = 'event' if family=='activities' else 'source_account' if x['description'] else 'source_record'
                 member = c.execute('select source_url,source_revision_sha256,native_identifier from core.source_membership where source_record_id=?', (x['source'],)).fetchone()
                 x['sourceEvidence'] = dict(member) if member else None
-        selection = {'family':family,'term':norm(term),'match':match,'source':args.get('source',''),**({'organQuery':organ_query} if organ_query else {}),**({k:args[k] for k in ('dimension','bucket')} if args.get('dimension') else {})}
-        return {**binding,'organQuery':args.get('organ_q',''),'sourceOptions':sources,'family':family,'title':FAMILIES[family],'group':FAMILY_GROUPS[family],'description':FAMILY_DESCRIPTIONS[FAMILY_GROUPS[family]],'term':term,'match':match,'status':'source_wording','canonicalConceptInferred':False,'method':METHOD,'counts':counts,'variants':variants,'variantsTruncated':len(variants)<counts['wordings'],'mappings':mappings,'items':items,'section':section,'total':total,'offset':offset,'limit':EXPORT_LIMIT if export else PAGE,'hasMore':False if export else offset+len(items)<total,'completeSelection':export,'href':href(term,match),'selectionSha256':hashlib.sha256(canonical({'binding':binding,'selection':selection}).encode()).hexdigest(),'terminologySeedSha256':work.manifest.get('terminologySeedSha256')}
+        result.update(items=items, section=section, offset=offset, limit=page_limit, hasMore=has_more, completeSelection=export)
+        if part != 'records':
+            result['total'] = counts['organs' if section == 'organs' and not export else 'occurrences']
+            result['hasMore'] = not export and offset + len(items) < result['total']
+        return result
+
+
+def term_summary(connection, cohort, cohort_values, filter_suffix, filter_values, href, seed_digest):
+    # Aggregate the term's narrow projection once. The unfiltered cohort also supplies
+    # source choices so an existing source or organ filter cannot hide other choices.
+    common = 'with matched as materialized (select organ,source,description,label,concept,source_key' + cohort + ')'
+    selected = 'matched'
+    if filter_suffix:
+        common += ', selected as materialized (select * from matched as term_rows where ' + filter_suffix.removeprefix(' and ') + ')'
+        selected = 'selected'
+    sql = f'''{common}
+        select (select json_object('occurrences',count(*),'organs',count(distinct organ),
+                    'sourceRecords',count(distinct source),'accounts',count(distinct description),
+                    'wordings',count(distinct label)) from {selected}),
+               (select json_group_array(json_object('label',label,'occurrences',occurrences))
+                from (select label,count(*) occurrences from {selected} group by label order by label limit 30)),
+               (select json_group_array(json_object('concept',concept,'occurrences',occurrences))
+                from (select concept,count(*) occurrences from {selected} group by concept order by concept)),
+               (select json_group_array(json_object('source_key',source_key,'occurrences',occurrences))
+                from (select source_key,count(*) occurrences from matched group by source_key order by source_key))'''
+    counts, variants, mappings, sources = [json.loads(value) for value in connection.execute(sql, cohort_values + filter_values).fetchone()]
+    for variant in variants:
+        variant['href'] = href(variant['label'])
+    for mapping in mappings:
+        code = mapping['concept']
+        concept = connection.execute('select payload_json,scheme_code,concept_code from core.vocabulary_concept where concept_code=? or mdvs_id=?', (code, code)).fetchone() if code else None
+        seed = connection.execute('select payload from seed_concept where id=?', (code,)).fetchone() if code and seed_digest else None
+        mapping.update(status='controlled' if concept else 'candidate' if seed else 'unmapped', definition=json.loads(concept[0]) if concept else json.loads(seed[0]) if seed else None, href='/vocab/'+quote(concept[1],safe='')+'/concepts/'+quote(concept[2],safe='') if concept else '/vocab/registry?'+urlencode({'concept':code,'snapshot':seed_digest}) if seed else None)
+    return counts, variants, mappings, sources
 
 
 def register_vocabulary_usage(app):
@@ -197,7 +254,7 @@ def register_vocabulary_usage(app):
     @vocabulary_endpoint
     def route(family):
         work = workbench_resource(app)
-        args = query_arguments(request.args, {'q','term','match','page','section','snapshot','sort','source','dimension','bucket','organ_q','format'}, pins={'snapshot'})
+        args = query_arguments(request.args, USAGE_ARGUMENTS, pins={'snapshot'})
         export = request.path.endswith('/export')
         if args.get('format') == 'ro-crate' and not app.extensions.get('research_package_export'):
             raise ValueError('Research package export is unavailable; use JSON')

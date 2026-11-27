@@ -239,6 +239,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         self._event_search_terms = EventSearchTerms()
         self._snapshot_manifest_signature = None
         self._snapshot_binding_cache = None
+        self._snapshot_table_counts: dict[str, int] = {}
 
     def snapshot_binding(self) -> dict[str, Any]:
         """Public identities only; a manifest change requires a fresh runtime."""
@@ -264,7 +265,8 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             self._snapshot_manifest_signature = signature
         metadata = getattr(self, "_metadata_cache", None) or {}
         core_sha = (manifest.get("sourcePublicCore") or {}).get("sha256")
-        if core_sha and metadata.get("public_core_sqlite_sha256") and core_sha != metadata["public_core_sqlite_sha256"]:
+        imported_core_sha = metadata.get("public_core_sqlite_sha256")
+        if core_sha and imported_core_sha and core_sha != imported_core_sha:
             raise SnapshotBindingChanged("The public manifest differs from the imported database snapshot")
         binding = {"sourceReleaseVersion": self.source_release_version,
                    "publicCoreSha256": core_sha or metadata.get("public_core_sqlite_sha256"),
@@ -272,8 +274,17 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                    "identifierLedgerSha256": getattr(self.settings, "identifier_ledger_sha256", None),
                    "uriPolicyVersion": self.policy.policy_version}
         if path:
+            counts = manifest.get("tableCounts")
+            if core_sha and core_sha == imported_core_sha and isinstance(counts, dict):
+                self._snapshot_table_counts = {name: count for name, count in counts.items()
+                                               if type(count) is int and 0 <= count <= (2**53 - 1)}
             self._snapshot_binding_cache = dict(binding)
         return binding
+
+    def public_manifest_table_counts(self) -> dict[str, int]:
+        """Return exact export row counts only for the verified imported core."""
+        self.snapshot_binding()
+        return dict(getattr(self, "_snapshot_table_counts", {}))
 
     @property
     def source_release_version(self) -> str:
@@ -1012,7 +1023,12 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
     @snapshot_cached
     def explore(self, *, query: str = "", limit: int = 8, **_: Any) -> dict[str, Any]:
         organs = self.list_organs(query=query or None, limit=limit, include_facets=False)
-        mapped = self.list_organs(query=query or None, location_state="coordinates", limit=min(limit, 12))
+        map_limit = min(limit, 12)
+        mapped = [item for item in organs["items"] if item["locationReadiness"]["state"] == "coordinates"][:map_limit]
+        if len(mapped) < map_limit and len(organs["items"]) < organs["total"]:
+            mapped = self.list_organs(
+                query=query or None, location_state="coordinates", limit=map_limit, include_facets=False,
+            )["items"]
         context = self.discovery_context()
         return {
             "query": query,
@@ -1030,7 +1046,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "recentOrgans": organs["items"],
             "mapItems": [
                 {key: item.get(key) for key in ("id", "mdvsId", "title", "location", "coordinates", "certainty")}
-                for item in mapped["items"]
+                for item in mapped
             ],
             "georeferencingItems": [],
             "georeferencingQueue": {"limit": 0, "offset": 0, "visible": 0, "total": 0, "hasMore": False},
@@ -1049,21 +1065,31 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         return search_entities(self, query=query, limit=limit, kinds=KINDS if kinds is None else kinds)
 
     @snapshot_cached
-    def get_public_area(self, identifier: str, *, child_offset: int = 0, organ_offset: int = 0):
-        return self.public_areas.detail(identifier, child_offset=child_offset, organ_offset=organ_offset)
+    def get_public_area(self, identifier: str, *, child_offset: int = 0, organ_offset: int = 0, include_map: bool = True):
+        return self.public_areas.detail(
+            identifier, child_offset=child_offset, organ_offset=organ_offset, include_map=include_map,
+        )
 
     def _resolve_organ_mdvs_id(self, organ_id: str) -> tuple[str, str | None] | None:
-        value = str(organ_id or "").strip()
+        return self._resolve_entity_mdvs_id("organ", organ_id)
+
+    def _resolve_entity_mdvs_id(self, table: str, identifier: str) -> tuple[str, str | None] | None:
+        value = str(identifier or "").strip()
+        if not value:
+            return None
+        # Tokens and full IDs can both use the unique indexes on entity IDs.
+        candidates = [value] if value.startswith("MDVS:ENTY:") else [value, f"MDVS:ENTY:{value}"]
         with connect(self.settings) as conn:
             row = conn.execute(
-                f"select mdvs_id from {SCHEMA}.organ where mdvs_id=%(value)s or replace(mdvs_id, 'MDVS:ENTY:', '')=%(value)s",
-                {"value": value},
+                f"select mdvs_id from {SCHEMA}.{table} where mdvs_id=any(%s) order by mdvs_id=%s desc limit 1",
+                (candidates, value),
             ).fetchone()
             if row:
                 return str(row["mdvs_id"]), None
             alias = conn.execute(
-                f"select canonical_mdvs_id from {SCHEMA}.organ_alias where alias_mdvs_id=%(value)s or replace(alias_mdvs_id, 'MDVS:ENTY:', '')=%(value)s",
-                {"value": value},
+                f"""select canonical_mdvs_id from {SCHEMA}.{table}_alias where alias_mdvs_id=any(%s)
+                    order by alias_mdvs_id=%s desc limit 1""",
+                (candidates, value),
             ).fetchone()
         return (str(alias["canonical_mdvs_id"]), value) if alias else None
 
@@ -1162,7 +1188,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             for row in rows
         ]
 
-    def get_organ_surface(self, organ_id: str) -> dict[str, Any] | None:
+    def get_organ_surface(self, organ_id: str, *, overview: bool = False) -> dict[str, Any] | None:
         resolved = self._resolve_organ_mdvs_id(organ_id)
         if not resolved:
             return None
@@ -1176,7 +1202,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         sources = self._organ_sources(mdvs_id)
         builders = self._organ_builders(mdvs_id)
         places = self._organ_places(mdvs_id)
-        history = self.get_organ_history_bundle(mdvs_id) or {}
+        history = self._organ_history(mdvs_id, overview=overview)
         citation = self.get_organ_citation(mdvs_id)
         related = [*builders, *places]
         primary_builder = builders[0] if builders else None
@@ -1217,7 +1243,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                 "related": f"/api/organs/{quote(mdvs_id, safe='')}/related",
                 "contributions": f"/api/organs/{quote(mdvs_id, safe='')}/contributions",
             },
-            "loadedSections": {"specification": False, "history": True, "media": False, "related": True, "contributions": True},
+            "loadedSections": {"specification": False, "history": not overview, "media": False, "related": True, "contributions": True},
             "publicProfile": {
                 "summary": "",
                 "sections": [
@@ -1760,15 +1786,20 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         resolved = self._resolve_organ_mdvs_id(organ_id)
         if not resolved:
             return None
-        mdvs_id = resolved[0]
+        return self._organ_history(resolved[0])
+
+    def _organ_history(self, mdvs_id: str, *, overview: bool = False) -> dict[str, Any]:
+        columns = "event_id, date_values_json, controlled_event_type, source_event_type, source_only, source_key" if overview else "*"
         with connect(self.settings) as conn:
             rows = conn.execute(
-                f"""select * from {SCHEMA}.documented_event where organ_mdvs_id=%(id)s
+                f"""select {columns} from {SCHEMA}.documented_event where organ_mdvs_id=%(id)s
                     order by event_id""",
                 {"id": mdvs_id},
             ).fetchall()
-        rows.sort(key=lambda row: (min(_year_values(row["date_values_json"]), default=9999), row["event_id"]))
-        timeline = [self._event_summary(row) for row in self._event_context(rows)]
+        timeline = []
+        if not overview:
+            rows.sort(key=lambda row: (min(_year_values(row["date_values_json"]), default=9999), row["event_id"]))
+            timeline = [self._event_summary(row) for row in self._event_context(rows)]
         years = [year for row in rows for year in _year_values(row["date_values_json"])]
         # Earlier versioned representations retain their published count semantics.
         legacy_counts = self.policy.release_version in {"1.5", "1.5.1"}
@@ -1794,7 +1825,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "guidance": "These are documented source assertions and do not imply an undocumented present condition.",
         }
         return {"timeline": timeline, "activities": timeline, "documentedStateSummary": summary,
-                "specificationDescriptions": self.get_organ_specification_descriptions(organ_id)}
+                "specificationDescriptions": self.get_organ_specification_descriptions(mdvs_id)}
 
     def get_organ_related_bundle(self, organ_id: str) -> dict[str, Any] | None:
         resolved = self._resolve_organ_mdvs_id(organ_id)
@@ -2917,19 +2948,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         }
 
     def _resolve_actor_mdvs_id(self, actor_id: str) -> tuple[str, str | None] | None:
-        value = str(actor_id or "").strip()
-        with connect(self.settings) as conn:
-            row = conn.execute(
-                f"select mdvs_id from {SCHEMA}.actor where mdvs_id=%(value)s or replace(mdvs_id,'MDVS:ENTY:','')=%(value)s",
-                {"value": value},
-            ).fetchone()
-            if row:
-                return str(row["mdvs_id"]), None
-            alias = conn.execute(
-                f"select canonical_mdvs_id from {SCHEMA}.actor_alias where alias_mdvs_id=%(value)s or replace(alias_mdvs_id,'MDVS:ENTY:','')=%(value)s",
-                {"value": value},
-            ).fetchone()
-        return (str(alias["canonical_mdvs_id"]), value) if alias else None
+        return self._resolve_entity_mdvs_id("actor", actor_id)
 
     def get_actor(self, actor_id: str, *, summary: bool = False) -> dict[str, Any] | None:
         resolved = self._resolve_actor_mdvs_id(actor_id)

@@ -4,25 +4,9 @@ import { IdentifierCopy } from "./publicExperience";
 import { LoadingContent } from "./LoadingContent";
 import { EntityExportPanel, EntityPageTabs, EntityTabPanel, useEntityPageTab } from "./entityExport";
 import type { EntityExportManifest } from "./api";
-import { publicGetJson } from "./api";
+import { useRecord } from "./usePublicRecord";
 import { useUiLocale } from "./uiLocale";
 import { vocabularyReferenceLinks } from "./vocabularyReferenceLinks";
-
-export function useRecord<T>(path: string | null) {
-  const [data, setData] = useState<T | null>(null);
-  const [error, setError] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    setData(null); setError("");
-    if (!path) return;
-    const controller = new AbortController();
-    publicGetJson<T>(path, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setData(value); })
-      .catch(error => { if (!controller.signal.aborted) setError(String(error.message)); });
-    return () => controller.abort();
-  }, [path, attempt]);
-  return { data, error, retry: () => { setError(""); setAttempt(value => value + 1); } };
-}
 
 function RecordLoadFailure({ kind, error, onRetry }: { kind: "place" | "source"; error: string; onRetry: () => void }) {
   const ref = useRef<HTMLElement>(null);

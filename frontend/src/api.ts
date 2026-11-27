@@ -6791,9 +6791,11 @@ export async function fetchEvents(params: { query?: string; subject?: string; ty
   return getJson(`/api/events?${search.toString()}`, { signal });
 }
 
-export async function fetchReleaseContext(): Promise<ReleaseContext> {
-  // Revalidate the instance before reusing any data from a prior visit.
-  const context = await getJson<ReleaseContext>("/api/release-context", { signal: AbortSignal.timeout(15_000), cache: "no-cache" });
+export const RELEASE_CONTEXT_TIMEOUT_MS = 15_000;
+
+export async function fetchReleaseContext(signal = AbortSignal.timeout(RELEASE_CONTEXT_TIMEOUT_MS)): Promise<ReleaseContext> {
+  const context = await getJson<ReleaseContext>("/api/release-context", { signal, cache: "no-cache" });
+  signal.throwIfAborted();
   jsonRequestCache.setPublicSnapshot(context.readSnapshot);
   return context;
 }
@@ -6867,8 +6869,8 @@ export async function fetchOrganFacets(params: OrganFilters = {}, signal?: Abort
   };
 }
 
-export async function fetchOrgan(id: string): Promise<OrganDetail> {
-  const data = await getJson<{ organ: OrganDetail }>(`/api/organs/${encodeURIComponent(id)}`);
+export async function fetchOrgan(id: string, overview = false): Promise<OrganDetail> {
+  const data = await getJson<{ organ: OrganDetail }>(`/api/organs/${encodeURIComponent(id)}${overview ? "?view=overview" : ""}`);
   return data.organ;
 }
 
@@ -7447,7 +7449,7 @@ export async function fetchDigitalScores(params: {
   sort?: string;
   limit?: number;
   offset?: number;
-}): Promise<DigitalScoreList> {
+}, signal?: AbortSignal): Promise<DigitalScoreList> {
   const search = new URLSearchParams({ mode: params.mode, limit: String(params.limit ?? 40) });
   if (params.offset) search.set("offset", String(params.offset));
   if (params.query) search.set("q", params.query);
@@ -7465,7 +7467,7 @@ export async function fetchDigitalScores(params: {
   if (params.evidenceStrength) search.set("evidence_strength", params.evidenceStrength);
   if (params.analysisStatus) search.set("analysis_status", params.analysisStatus);
   if (params.sort) search.set("sort", params.sort);
-  return getJson(`/api/scores?${search.toString()}`);
+  return getJson(`/api/scores?${search.toString()}`, { signal });
 }
 
 export async function fetchDigitalScore(id: string, mode: ViewMode): Promise<DigitalScoreDetail> {
@@ -7601,7 +7603,7 @@ export async function fetchLiterature(params: {
   sort?: string;
   limit?: number;
   offset?: number;
-}): Promise<LiteratureList> {
+}, signal?: AbortSignal): Promise<LiteratureList> {
   const search = new URLSearchParams({ mode: params.mode, limit: String(params.limit ?? 40) });
   if (params.offset) search.set("offset", String(params.offset));
   if (params.query) search.set("q", params.query);
@@ -7620,7 +7622,7 @@ export async function fetchLiterature(params: {
   if (params.parserStatus) search.set("parser_status", params.parserStatus);
   if (params.hasExternalId !== undefined) search.set("has_external_id", String(params.hasExternalId));
   if (params.sort) search.set("sort", params.sort);
-  return getJson(`/api/literature?${search.toString()}`);
+  return getJson(`/api/literature?${search.toString()}`, { signal });
 }
 
 export async function fetchLiteratureDetail(id: string, mode: ViewMode): Promise<LiteratureDetail> {

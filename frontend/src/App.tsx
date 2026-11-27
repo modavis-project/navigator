@@ -1,5 +1,5 @@
 import { EmptyState, Metric, Pill, SectionHead } from "./catalogPresentation";
-import { EVENT_PAGE_SIZE, loadCataloguePage, ORGAN_PAGE_SIZE, PERSON_PAGE_SIZE } from "./catalogueFirstPage";
+import { EVENT_PAGE_SIZE, LITERATURE_PAGE_SIZE, loadCataloguePage, ORGAN_PAGE_SIZE, PERSON_PAGE_SIZE, SCORE_PAGE_SIZE } from "./catalogueFirstPage";
 import { formatDateTime, formatFieldValue, formatInteger, friendlyLabel } from "./formatting";
 import { positiveRouteInt } from "./routeParameters";
 import { temperamentOrganHref } from "./temperamentOccurrences";
@@ -223,6 +223,7 @@ import {
   fetchEventResearch,
   fetchEvents,
   fetchReleaseContext,
+  RELEASE_CONTEXT_TIMEOUT_MS,
   fetchIdentifierResolution,
   fetchRouteAliasResolution,
   fetchOrgan,
@@ -358,10 +359,10 @@ const OmaroCard = lazy(() => import("./omaro").then(module => ({ default: module
 const OmaroExplorer = lazy(() => import("./omaro").then(module => ({ default: module.OmaroExplorer })));
 const ActorResearchPanel = lazy(() => import("./organologicalResearch").then(module => ({ default: module.ActorResearchPanel })));
 const ResourcePage = lazy(() => import("./resourceView").then(module => ({ default: module.ResourcePage })));
-const PublicPlacePage = lazy(() => import("./publicRecords").then(module => ({ default: module.PublicPlacePage })));
-const PublicSourcePage = lazy(() => import("./publicRecords").then(module => ({ default: module.PublicSourcePage })));
-const PublicAreaPage = lazy(() => import("./publicAreas").then(module => ({ default: module.PublicAreaPage })));
-const AreaLookup = lazy(() => import("./publicAreas").then(module => ({ default: module.AreaLookup })));
+const PublicPlacePage = lazy(() => import("./publicRecordPages").then(module => ({ default: module.PublicPlacePage })));
+const PublicSourcePage = lazy(() => import("./publicRecordPages").then(module => ({ default: module.PublicSourcePage })));
+const PublicAreaPage = lazy(() => import("./publicRecordPages").then(module => ({ default: module.PublicAreaPage })));
+const AreaLookup = lazy(() => import("./publicRecordPages").then(module => ({ default: module.AreaLookup })));
 const OrganSpecificationDescriptions = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.OrganSpecificationDescriptions })));
 const DescriptionHistory = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.DescriptionHistory })));
 const SourceReportedTotals = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.SourceReportedTotals })));
@@ -370,9 +371,9 @@ const PipeworkEvidencePanel = lazy(() => import("./PipeworkEvidencePanel").then(
 const PipePositionBrowser = lazy(() => import("./PipePositionBrowser").then(module => ({ default: module.PipePositionBrowser })));
 const PipePositionDetailPage = lazy(() => import("./PipePositionDetailPage").then(module => ({ default: module.PipePositionDetailPage })));
 const PodExplorer = lazy(() => import("./PodExplorer").then(module => ({ default: module.PodExplorer })));
-const DocumentationArea = lazy(() => import("./documentation").then((module) => ({ default: module.DocumentationArea })));
-const ReleaseGuideArea = lazy(() => import("./releaseGuide").then((module) => ({ default: module.ReleaseGuideArea })));
-const ApiGuideArea = lazy(() => import("./publicApiGuide").then((module) => ({ default: module.PublicApiGuide })));
+const DocumentationArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.DocumentationArea })));
+const ReleaseGuideArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.ReleaseGuideArea })));
+const ApiGuideArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.PublicApiGuide })));
 const InternalDocumentationArea = lazy(() => import("./internalDocumentation").then((module) => ({ default: module.InternalDocumentationArea })));
 const UseCasesArea = lazy(() => import("./useCases").then((module) => ({ default: module.UseCasesArea })));
 const VirtualInstrumentsArea = lazy(() => import("./virtualInstruments").then((module) => ({ default: module.VirtualInstrumentsArea })));
@@ -3231,15 +3232,16 @@ function rememberSidebarPreference(collapsed: boolean): void {
   catch { /* Navigation remains usable when this browser disables local storage. */ }
 }
 
-export function App() {
+export function App({ initialReleaseContext = null }: { initialReleaseContext?: ReleaseContext | null } = {}) {
   useDialogAccessibility();
   const { t, formatNumber } = useUiLocale();
   const initialStoredActorId = initialActorId();
   const [auth, setAuth] = useState<AuthSession>({ authenticated: false, account: null });
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [releaseContext, setReleaseContext] = useState<ReleaseContext | null>(null);
-  const [releaseContextResolved, setReleaseContextResolved] = useState(false);
+  const [releaseContext, setReleaseContext] = useState(initialReleaseContext);
+  const releaseContextResolved = releaseContext !== null;
+  const releaseReadKey = releaseContext?.readSnapshot ?? releaseContext?.releaseVersion;
   const [releaseContextError, setReleaseContextError] = useState(false);
   const [releaseContextAttempt, setReleaseContextAttempt] = useState(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -3298,21 +3300,24 @@ export function App() {
   const [organFacetsRequested, setOrganFacetsRequested] = useState(false);
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    const deadline = window.setTimeout(() => controller.abort(), RELEASE_CONTEXT_TIMEOUT_MS);
     setReleaseContextError(false);
-    setReleaseContextResolved(false);
-    fetchReleaseContext()
+    fetchReleaseContext(controller.signal)
       .then((value) => {
         if (!active) return;
-        setReleaseContext(value);
-        setReleaseContextResolved(true);
+        setReleaseContext(current => JSON.stringify(current) === JSON.stringify(value) ? current : value);
       })
       .catch(() => {
-        if (!active) return;
-        setReleaseContext(null);
-        setReleaseContextError(true);
-      });
-    return () => { active = false; };
-  }, [releaseContextAttempt]);
+        if (active && !initialReleaseContext) setReleaseContextError(true);
+      })
+      .finally(() => window.clearTimeout(deadline));
+    return () => {
+      active = false;
+      window.clearTimeout(deadline);
+      controller.abort();
+    };
+  }, [initialReleaseContext, releaseContextAttempt]);
   const [entitySearchResult, setEntitySearchResult] = useState<{
     key: string;
     data: EntitySearchResponse | null;
@@ -3325,6 +3330,7 @@ export function App() {
   const [candidatePeople, setCandidatePeople] = useState<CandidateEntityGroupResponse | null>(null);
   const [candidateInstitutions, setCandidateInstitutions] = useState<CandidateEntityGroupResponse | null>(null);
   const [explore, setExplore] = useState<ExploreResponse | null>(null);
+  const [organExamples, setOrganExamples] = useState<{ items: OrganCard[]; builders?: OrganFacets["builders"] } | null>(null);
   const [datasetCounts, setDatasetCounts] = useState<ExploreResponse["globalCounts"] | null>(null);
   useEffect(() => {
     if (!publicDatasetProfile) return;
@@ -3334,7 +3340,7 @@ export function App() {
       .then(result => { if (!controller.signal.aborted) setDatasetCounts(result.globalCounts ?? null); })
       .catch(() => { /* Missing global statistics must not block access to records. */ });
     return () => controller.abort();
-  }, [publicDatasetProfile, releaseContext?.releaseVersion]);
+  }, [publicDatasetProfile, releaseReadKey]);
   const [catalogReadModel, setCatalogReadModel] = useState<CatalogReadModelStatus | null>(null);
   const [catalogReadModelRefresh, setCatalogReadModelRefresh] = useState<CatalogReadModelRefreshState>({ loading: false });
   const [adminOperationsState, setAdminOperationsState] = useState<AdminOperationsState>({ loading: false });
@@ -3522,7 +3528,7 @@ export function App() {
     || (discoveryLanding && !discoveryQueryPending && (!publicDiscoverySearch || discoveryPreviewOpen))
   );
   const entitySearchRequestKey = releaseContextResolved && hasDiscoverySearch && !discoveryQueryPending
-    ? stableRequestKey({ query: discoveryQuery, release: releaseContext?.releaseVersion, attempt: entitySearchAttempt })
+    ? stableRequestKey({ query: discoveryQuery, release: releaseReadKey, attempt: entitySearchAttempt })
     : "";
   const scopedEntitySearch = entitySearchResult?.key === entitySearchRequestKey ? entitySearchResult : null;
   const entitySearchLoading = hasDiscoverySearch && !scopedEntitySearch;
@@ -3533,7 +3539,7 @@ export function App() {
   const defaultOrganSelection = !query && !hasOrganFilters && organOffset === 0 && organSort === "stops";
   const defaultPersonSelection = !query && !Object.values(personFilters).some(Boolean);
   const shouldFetchOrganFacets = releaseContextResolved && (
-    (discoveryLanding && (publicDatasetProfile || !discoveryQueryPending))
+    (discoveryLanding && !publicDatasetProfile && !discoveryQueryPending)
     || (shouldFetchOrgans && (!publicDatasetProfile || organFacetsRequested || hasOrganFilters))
     || (activeSection === "map" && !publicDatasetProfile)
   );
@@ -3542,13 +3548,15 @@ export function App() {
   const facetFilters = publicDatasetProfile || discoveryLanding ? undefined : organFilters;
   const exploreRequestKey = useMemo(() => shouldFetchExplore ? stableRequestKey({
     query: exploreQuery,
+    release: releaseReadKey,
+    publicDatasetProfile,
     includeGeoreferencing,
     georeferencingLimit: includeGeoreferencing ? georeferencingQueueLimit : undefined,
     georeferencingOffset: includeGeoreferencing ? georeferencingQueueOffset : undefined,
     georeferencingPriority: includeGeoreferencing ? georeferencingQueueFilters.priorityLabel : undefined,
     georeferencingStatus: includeGeoreferencing ? georeferencingQueueFilters.status : undefined,
     georeferencingCountry: includeGeoreferencing ? georeferencingQueueFilters.country : undefined,
-  }) : "", [exploreQuery, georeferencingQueueFilters, georeferencingQueueLimit, georeferencingQueueOffset, includeGeoreferencing, shouldFetchExplore]);
+  }) : "", [exploreQuery, georeferencingQueueFilters, georeferencingQueueLimit, georeferencingQueueOffset, includeGeoreferencing, publicDatasetProfile, releaseReadKey, shouldFetchExplore]);
   const exploreError = exploreFailure?.key === exploreRequestKey ? exploreFailure.message : null;
   const organRequestKey = useMemo(() => stableRequestKey({
     snapshot: releaseContext?.readSnapshot,
@@ -3589,7 +3597,7 @@ export function App() {
         cancelled = true;
       };
     }
-    if (lastExploreRequestKey.current === exploreRequestKey && explore) {
+    if (lastExploreRequestKey.current === exploreRequestKey) {
       setExploreLoading(false);
       return () => {
         cancelled = true;
@@ -3598,23 +3606,32 @@ export function App() {
     const controller = new AbortController();
     setExploreLoading(true);
     setExploreFailure(null);
-    fetchExplore({
-      query: exploreQuery,
-      limit: 8,
-      includeGeoreferencing,
-      georeferencingLimit: includeGeoreferencing ? georeferencingQueueLimit : undefined,
-      georeferencingOffset: includeGeoreferencing ? georeferencingQueueOffset : undefined,
-      georeferencingPriority: includeGeoreferencing ? georeferencingQueueFilters.priorityLabel : undefined,
-      georeferencingStatus: includeGeoreferencing ? georeferencingQueueFilters.status : undefined,
-      georeferencingCountry: includeGeoreferencing ? georeferencingQueueFilters.country : undefined
-    }, controller.signal)
-      .then((exploreData) => {
+    const read = async () => {
+      if (publicDatasetProfile) {
+        const data = await loadCataloguePage("organs", releaseContext, !exploreQuery, controller.signal, () =>
+          fetchOrgans({ query: exploreQuery, limit: 6, includeFacets: false, sort: "stops" }, controller.signal));
         if (cancelled) return;
         lastExploreRequestKey.current = exploreRequestKey;
-        setExplore(exploreData);
-        if (exploreData.globalCounts) setDatasetCounts(exploreData.globalCounts);
-        setOrganTotal(exploreData.counts.organs);
-      })
+        setOrganExamples({ items: data.items.slice(0, 6), builders: data.exploreBuilders });
+        return;
+      }
+      const data = await fetchExplore({
+        query: exploreQuery,
+        limit: 8,
+        includeGeoreferencing,
+        georeferencingLimit: includeGeoreferencing ? georeferencingQueueLimit : undefined,
+        georeferencingOffset: includeGeoreferencing ? georeferencingQueueOffset : undefined,
+        georeferencingPriority: includeGeoreferencing ? georeferencingQueueFilters.priorityLabel : undefined,
+        georeferencingStatus: includeGeoreferencing ? georeferencingQueueFilters.status : undefined,
+        georeferencingCountry: includeGeoreferencing ? georeferencingQueueFilters.country : undefined,
+      }, controller.signal);
+      if (cancelled) return;
+      lastExploreRequestKey.current = exploreRequestKey;
+      setExplore(data);
+      if (data.globalCounts) setDatasetCounts(data.globalCounts);
+      setOrganTotal(data.counts.organs);
+    };
+    read()
       .catch((err: Error) => {
         if (!cancelled) setExploreFailure({ key: exploreRequestKey, message: err.message });
       })
@@ -3625,7 +3642,7 @@ export function App() {
       cancelled = true;
       controller.abort();
     };
-  }, [explore, exploreQuery, exploreRequestKey, includeGeoreferencing, shouldFetchExplore, georeferencingQueueFilters, georeferencingQueueLimit, georeferencingQueueOffset, catalogReadAttempt]);
+  }, [exploreQuery, exploreRequestKey, includeGeoreferencing, publicDatasetProfile, releaseContext, shouldFetchExplore, georeferencingQueueFilters, georeferencingQueueLimit, georeferencingQueueOffset, catalogReadAttempt]);
 
   useEffect(() => {
     let cancelled = false;
@@ -4405,7 +4422,7 @@ export function App() {
       }
       const returnPath = currentCatalogReturnPath();
       if (returnPath) setCatalogReturnPath(returnPath);
-      const organ = await fetchOrgan(id);
+      const organ = await fetchOrgan(id, publicDatasetProfile);
       if (generation !== organNavigationGeneration.current) return;
       const surfaceOrgan = { ...organ, loadedSections: {} };
       setSelectedOrgan(surfaceOrgan);
@@ -4625,6 +4642,7 @@ export function App() {
       return <Suspense fallback={<LoadingContent kind="article" label={t("shell.loadingApplications", "Loading related applications…", "Verwandte Anwendungen werden geladen …")} />}><RelatedApplications /></Suspense>;
     }
     if (activeSection === "explore") {
+      const scopedExamples = lastExploreRequestKey.current === exploreRequestKey ? organExamples : null;
       return (
         <ExploreSection
           active
@@ -4635,6 +4653,8 @@ export function App() {
           error={publicDiscoverySearch ? null : exploreError}
           organOpenError={scopedDiscoveryOrganFailure?.message ?? null}
           explore={explore}
+          organExamples={scopedExamples?.items}
+          builderExamples={scopedExamples?.builders}
           datasetCounts={datasetCounts}
           loading={shouldFetchExplore && !exploreError && (exploreLoading || lastExploreRequestKey.current !== exploreRequestKey)}
           organFacets={lastFacetRequestKey.current === facetRequestKey ? organFacets : null}
@@ -4826,16 +4846,16 @@ export function App() {
       );
     }
     if (activeSection === "literature") {
-      return <LiteratureSection />;
+      return <LiteratureSection releaseContext={releaseContext} />;
     }
     if (activeSection === "scores") {
-      return <DigitalScoresSection />;
+      return <DigitalScoresSection releaseContext={releaseContext} />;
     }
     if (activeSection === "iconography") {
       return <IconographySection />;
     }
     if (activeSection === "temperaments") {
-      return <Suspense fallback={<LoadingContent kind="article" label={t("shell.loadingTuningSystems", "Loading tuning systems…", "Stimmungssysteme werden geladen …")} />}><TemperamentsSection publicDatasetProfile={publicDatasetProfile} /></Suspense>;
+      return <Suspense fallback={<LoadingContent kind="article" label={t("shell.loadingTuningSystems", "Loading tuning systems…", "Stimmungssysteme werden geladen …")} />}><TemperamentsSection publicDatasetProfile={publicDatasetProfile} releaseContext={releaseContext} /></Suspense>;
     }
     if (activeSection === "models") {
       return <Suspense fallback={<LoadingContent kind="article" label="Loading models…" />}><PublicModelsPage /></Suspense>;
@@ -4946,7 +4966,7 @@ export function App() {
     if (activeSection === "vmi") {
       return (
         <Suspense fallback={<LoadingContent kind="article" label="Loading the virtual instrument catalog…" />}>
-          <VirtualInstrumentsArea activeReleaseVersion={releaseContext?.releaseVersion} baselineReleaseVersion={releaseContext?.baselineRelease} publicProjection={publicDatasetProfile} />
+          <VirtualInstrumentsArea activeReleaseVersion={releaseContext?.releaseVersion} baselineReleaseVersion={releaseContext?.baselineRelease} publicProjection={publicDatasetProfile} releaseContext={releaseContext} />
         </Suspense>
       );
     }
@@ -5344,7 +5364,7 @@ export function App() {
               >Scope &amp; limitations</a>
             </aside>
           )}
-          <RouteBoundary resetKey={`${activeSection}:${window.location.pathname}${window.location.search}:${selectedOrgan?.id || ""}:${activeTab}`} label={currentSurfaceLabel}>
+          <RouteBoundary key={releaseReadKey} resetKey={`${activeSection}:${window.location.pathname}${window.location.search}:${selectedOrgan?.id || ""}:${activeTab}`} label={currentSurfaceLabel}>
           <Suspense fallback={<LoadingContent kind="article" label={t("shell.loadingPage", "Loading page…", "Seite wird geladen …")} />}>
           {publicVocabRoute && (
             <PublicVocabularyRoutePage
@@ -5561,6 +5581,8 @@ function ExploreSection({
   error,
   organOpenError,
   explore,
+  organExamples = null,
+  builderExamples,
   datasetCounts,
   loading,
   organFacets,
@@ -5588,6 +5610,8 @@ function ExploreSection({
   error: string | null;
   organOpenError: string | null;
   explore: ExploreResponse | null;
+  organExamples?: OrganCard[] | null;
+  builderExamples?: OrganFacets["builders"];
   datasetCounts: ExploreResponse["globalCounts"] | null;
   loading: boolean;
   organFacets: OrganFacets | null;
@@ -5611,6 +5635,10 @@ function ExploreSection({
   const hasQuery = Boolean(query.trim());
   const optionalSearchPreview = publicDatasetProfile && hasQuery;
   const scopedExplore = explore?.query.trim() === query.trim() ? explore : null;
+  const examples = publicDatasetProfile ? organExamples : scopedExplore?.featuredOrgans;
+  const mapExamples = publicDatasetProfile
+    ? examples?.filter(organ => organ.coordinates && organ.locationReadiness?.state === "coordinates")
+    : scopedExplore?.mapItems;
   const suggestions = buildEntitySearchSuggestions(entitySearch);
   const mediaAvailable = !capabilities || capabilities.includes("media");
   const mappedCount = (organFacets?.locationStates ?? [])
@@ -5624,15 +5652,15 @@ function ExploreSection({
             <h3>{hasQuery ? t("explore.matching", "Matching organ records", "Passende Orgeldatensätze") : publicDatasetProfile ? t("explore.examples", "Catalog examples", "Beispiele aus dem Katalog") : "Recent catalog additions"}</h3>
             <span>{hasQuery ? t("explore.matchingSubset", "A selection from the current search", "Eine Auswahl aus der aktuellen Suche") : publicDatasetProfile ? t("explore.publicExamples", "Selected records from the public dataset", "Ausgewählte Einträge aus dem öffentlichen Datensatz") : "Recently added records from the current source corpus"}</span>
           </div>
-          {loading && !scopedExplore ? <LoadingContent kind="cards" className="featured-grid" count={4} label={optionalSearchPreview
+          {loading && !examples ? <LoadingContent kind="cards" className="featured-grid" count={4} label={optionalSearchPreview
             ? t("explore.preview.loading", "Loading the organ and map preview…", "Vorschau mit Orgeln und Karte wird geladen …")
             : t("explore.loading", "Loading organ catalog...", "Orgelkatalog wird geladen …")} /> : <div className="featured-grid" aria-busy={loading}>
-            {(scopedExplore?.featuredOrgans ?? []).map((organ) => <OrganCardButton key={organ.id} organ={organ} onOpen={onOpenOrgan} />)}
+            {(examples ?? []).map((organ) => <OrganCardButton key={organ.id} organ={organ} onOpen={onOpenOrgan} />)}
           </div>}
         </section>
-        {scopedExplore && (scopedExplore.mapItems.length > 0 || optionalSearchPreview) && (
+        {mapExamples && (mapExamples.length > 0 || publicDatasetProfile) && (
           <Suspense fallback={<LoadingContent kind="article" label={t("explore.mapLoading", "Loading the map preview…", "Kartenvorschau wird geladen …")} />}>
-            <ExploreMapPreview items={scopedExplore.mapItems} href={mapSearchHref(query, publicDatasetProfile)} recordHref={organPublicUrl} />
+            <ExploreMapPreview items={mapExamples} href={mapSearchHref(query, publicDatasetProfile)} recordHref={organPublicUrl} />
           </Suspense>
         )}
       </div>
@@ -5694,10 +5722,12 @@ function ExploreSection({
       <details className="discovery-browse" open={!hasQuery}><summary>{t("explore.collections", "Browse the collections", "Sammlungen durchsuchen")} <span>{t("explore.collectionHint", "Start with a place, builder or resource", "Mit einem Ort, Orgelbauer oder Material beginnen")}</span></summary>
       <PublicEntityGateway
         facets={organFacets}
+        builderExamples={builderExamples}
+        datasetCounts={publicDatasetProfile ? datasetCounts : null}
         includeMedia={mediaAvailable}
         publicDatasetProfile={publicDatasetProfile}
         loading={loading}
-        organTotal={optionalSearchPreview ? datasetCounts?.organs ?? null : scopedExplore?.counts.organs ?? null}
+        organTotal={publicDatasetProfile ? datasetCounts?.organs ?? null : scopedExplore?.counts.organs ?? null}
         queryActive={hasQuery && !optionalSearchPreview}
         georeferencingBacklog={scopedExplore?.counts.georeferencingBacklog ?? 0}
         onApplyOrganFilters={onApplyOrganFilters}
@@ -5722,6 +5752,8 @@ function ExploreSection({
 
 function PublicEntityGateway({
   facets,
+  builderExamples,
+  datasetCounts,
   publicDatasetProfile = false,
   georeferencingBacklog,
   includeMedia,
@@ -5733,6 +5765,8 @@ function PublicEntityGateway({
   onQueryChange,
 }: {
   facets: OrganFacets | null;
+  builderExamples?: OrganFacets["builders"];
+  datasetCounts?: ExploreResponse["globalCounts"] | null;
   publicDatasetProfile?: boolean;
   georeferencingBacklog: number;
   includeMedia: boolean;
@@ -5745,18 +5779,19 @@ function PublicEntityGateway({
 }) {
   const { t } = useUiLocale();
   const topCountries = (facets?.countries ?? []).slice(0, 4);
-  const topBuilders = (facets?.builders ?? []).filter((item) => item.builder && item.builder !== "Builder unknown").slice(0, 4);
+  const topBuilders = (builderExamples ?? facets?.builders ?? []).filter((item) => item.builder && item.builder !== "Builder unknown").slice(0, 4);
   const topBuildings = (facets?.institutions ?? [])
     .filter((item) => item.institution && !/^(institution|building) unknown$/i.test(item.institution))
     .slice(0, 4);
-  const locatedCount = (facets?.locationStates ?? [])
+  const locatedCount = datasetCounts?.mapped ?? (facets?.locationStates ?? [])
     .filter((item) => ["coordinates", "fallback_coordinates"].includes(item.state))
     .reduce((total, item) => total + item.count, 0);
   const availableMedia = facets?.mediaStates.find((item) => item.state === "with_media")
     ?? facets?.mediaStates.find((item) => item.state === "available")
     ?? facets?.mediaStates.find((item) => item.state === "has_media")
     ?? facets?.mediaStates.find((item) => item.state === "media");
-  const mediaCount = availableMedia?.count ?? 0;
+  const mediaCount = datasetCounts?.withMedia ?? availableMedia?.count ?? 0;
+  const mediaState = publicDatasetProfile ? "with_media" : availableMedia?.state;
   type GatewayChip = { label: string; onAction: () => void; href?: string };
   const recordCount = (count: number) => t("explore.gateway.recordCount", "{count, plural, one {# organ record} other {# organ records}}", "{count, plural, one {# Orgeldatensatz} other {# Orgeldatensätze}}", { count });
   const matchingRecordCount = (count: number) => t("explore.gateway.matches", "{count, plural, one {# matching organ record} other {# matching organ records}}", "{count, plural, one {# passender Orgeldatensatz} other {# passende Orgeldatensätze}}", { count });
@@ -5775,7 +5810,7 @@ function PublicEntityGateway({
       href: "/organs",
       onAction: () => onOpenSection("organs"),
       chips: [
-        includeMedia && mediaCount > 0 && availableMedia ? { label: t("explore.gateway.media", "{count, number} with media", "{count, number} mit Medien", { count: mediaCount }), onAction: () => onApplyOrganFilters({ mediaState: availableMedia.state }) } : null,
+        includeMedia && mediaCount > 0 && mediaState ? { label: t("explore.gateway.media", "{count, number} with media", "{count, number} mit Medien", { count: mediaCount }), onAction: () => onApplyOrganFilters({ mediaState }) } : null,
         locatedCount > 0 ? { label: t("explore.gateway.mapped", "{count, number} mapped", "{count, number} kartiert", { count: locatedCount }), onAction: () => onOpenSection("map") } : null,
       ].filter((chip): chip is GatewayChip => Boolean(chip)),
     },
@@ -7213,7 +7248,7 @@ function EvidenceRoutePage({ actor, backToPeople, onBack, route, publicProjectio
       {route.kind === "identifier" && <IdentifierResolverPage identifier={route.id} />}
       {route.kind === "friendly_alias" && <FriendlyAliasResolverPage aliasKind={route.aliasKind} slug={route.slug} />}
       {route.kind === "resource" && <ResourcePage />}
-      {route.kind === "area" && <PublicAreaPage id={route.id} />}
+      {route.kind === "area" && <PublicAreaPage key={route.id} id={route.id} />}
       {route.kind === "source" && (publicProjection ? <PublicSourcePage id={route.id} /> : <SourceEvidenceDossierPage sourceRecordId={route.id} />)}
       {route.kind === "file" && <FileEvidenceDossierPage fileId={route.id} />}
       {route.kind === "score" && <DigitalScoreDetailPage actor={actor} scoreId={route.id} />}
@@ -10609,7 +10644,7 @@ function literatureScanFilter(value: string | null): string {
   return "";
 }
 
-function LiteratureSection() {
+function LiteratureSection({ releaseContext }: { releaseContext: ReleaseContext | null }) {
   const { t, formatNumber } = useUiLocale();
   const [queryValue, setQueryValue] = useState(initialQuery);
   const initialLiteratureParams = new URLSearchParams(window.location.search);
@@ -10628,7 +10663,7 @@ function LiteratureSection() {
   const [literatureList, setLiteratureList] = useState<LiteratureList | null>(null);
   const [status, setStatus] = useState<LiteratureStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const pageSize = 20;
+  const pageSize = LITERATURE_PAGE_SIZE;
 
   useEffect(() => {
     let cancelled = false;
@@ -10645,9 +10680,12 @@ function LiteratureSection() {
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
     setError(null);
-    fetchLiterature({
+    const defaultSelection = offset === 0 && sort === "newest"
+      && ![queryValue, yearFrom, yearTo, collection, publicationType, author,
+        venue, volume, containerType, confidence, digitized].some(Boolean);
+    loadCataloguePage("literature", releaseContext, defaultSelection, request.signal, () => fetchLiterature({
       mode: "surface",
       query: queryValue,
       yearFrom: yearFrom || undefined,
@@ -10663,17 +10701,15 @@ function LiteratureSection() {
       sort,
       limit: pageSize,
       offset,
-    })
+    }, request.signal))
       .then((data) => {
-        if (!cancelled) setLiteratureList(data);
+        if (!request.signal.aborted) setLiteratureList(data);
       })
       .catch((err: Error) => {
-        if (!cancelled) setError(err.message);
+        if (!request.signal.aborted) setError(err.message);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [author, collection, confidence, containerType, digitized, offset, publicationType, queryValue, sort, venue, volume, yearFrom, yearTo]);
+    return () => request.abort();
+  }, [author, collection, confidence, containerType, digitized, offset, publicationType, queryValue, releaseContext, sort, venue, volume, yearFrom, yearTo]);
 
   useEffect(() => {
     setOffset(0);
@@ -11697,7 +11733,7 @@ function scoreCatalogueFilters(params: URLSearchParams) {
   };
 }
 
-function DigitalScoresSection() {
+function DigitalScoresSection({ releaseContext }: { releaseContext: ReleaseContext | null }) {
   const { t, formatNumber } = useUiLocale();
   const [filters, setFilters] = useState(() => scoreCatalogueFilters(new URLSearchParams(window.location.search)));
   const { queryValue, collection, format, evidenceStrength, analysisStatus, sort, offset } = filters;
@@ -11706,10 +11742,12 @@ function DigitalScoresSection() {
   const facets = result?.data.facets;
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    let cancelled = false;
+    const request = new AbortController();
+    const defaultSelection = offset === 0 && sort === "analyzed" && evidenceStrength === "strong"
+      && ![queryValue, collection, format, analysisStatus].some(Boolean);
     setError(null);
-    const timer = window.setTimeout(() => {
-      fetchDigitalScores({
+    const read = () => {
+      loadCataloguePage("scores", releaseContext, defaultSelection, request.signal, () => fetchDigitalScores({
         mode: "surface",
         query: queryValue,
         collection: collection || undefined,
@@ -11717,11 +11755,11 @@ function DigitalScoresSection() {
         evidenceStrength: evidenceStrength || undefined,
         analysisStatus: analysisStatus || undefined,
         sort,
-        limit: 36,
+        limit: SCORE_PAGE_SIZE,
         offset,
-      })
+      }, request.signal))
         .then((data) => {
-          if (cancelled) return;
+          if (request.signal.aborted) return;
           setResult({ filters, data });
           const url = new URL(window.location.href);
           if (!/^\/scores\/?$/.test(url.pathname)) return;
@@ -11735,14 +11773,16 @@ function DigitalScoresSection() {
           if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
         })
         .catch((err: Error) => {
-          if (!cancelled) setError(err.message);
+          if (!request.signal.aborted) setError(err.message);
         });
-    }, 180);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
     };
-  }, [analysisStatus, collection, evidenceStrength, filters, format, offset, queryValue, sort]);
+    const timer = queryValue.trim() ? window.setTimeout(read, 180) : undefined;
+    if (timer === undefined) read();
+    return () => {
+      window.clearTimeout(timer);
+      request.abort();
+    };
+  }, [analysisStatus, collection, evidenceStrength, filters, format, offset, queryValue, releaseContext, sort]);
   useEffect(() => {
     const restore = () => setFilters(scoreCatalogueFilters(new URLSearchParams(window.location.search)));
     window.addEventListener("popstate", restore);
@@ -24746,6 +24786,7 @@ function appendPublicMapCatalogFilters(url: URL, filters: PublicMapCatalogFilter
 
 const NAVIGATOR_GEOLIBRE_BASEMAP_STYLE = "/basemap/assets-v2/style.json";
 const MapRegions = lazy(() => import("./mapRegions"));
+const MapViewerStatus = lazy(() => import("./map-viewer-status"));
 
 function fitGeoLibreBounds(frame: HTMLIFrameElement | null, value: unknown, requestId: string, fitSinglePoint = true): void {
   if (!Array.isArray(value) || value.length !== 4 || !value.every(Number.isFinite)) return;
@@ -25624,21 +25665,6 @@ function GeoLibreMap({
   const effectiveMapError = runtimeAvailable === false
     ? t("map.unavailableRetry", "The map is temporarily unavailable. Please reload this page to try again.", "Die Karte ist vorübergehend nicht verfügbar. Laden Sie die Seite für einen erneuten Versuch neu.")
     : mapError;
-  const mapTotals = [
-    !eventMode && pointCount != null && t("map.count.sites", "{count, plural, one {# site} other {# sites}}", "{count, plural, one {# Standort} other {# Standorte}}", { count: pointCount }),
-    !eventMode && !restrictedLayer && exactPointCount != null && t("map.count.positions", "{count, plural, one {# organ occurrence at a recorded position} other {# organ occurrences at recorded positions}}", "{count, plural, one {# Orgelnachweis mit Standortkoordinaten} other {# Orgelnachweise mit Standortkoordinaten}}", { count: exactPointCount }),
-    !eventMode && !restrictedLayer && fallbackPointCount != null && t("map.count.localities", "{count, plural, one {# organ occurrence at an approximate locality} other {# organ occurrences at approximate localities}}", "{count, plural, one {# Orgelnachweis mit ungefährer Ortsangabe} other {# Orgelnachweise mit ungefährer Ortsangabe}}", { count: fallbackPointCount }),
-    (simulationMode || eventMode) && movementCount != null && (simulationMode
-      ? t("map.count.simulations", "{count, plural, one {# simulated relocation} other {# simulated relocations}}", "{count, plural, one {# simulierte Verlegung} other {# simulierte Verlegungen}}", { count: movementCount })
-      : t("map.count.relocations", "{count, plural, one {# documented relocation} other {# documented relocations}}", "{count, plural, one {# dokumentierte Verlegung} other {# dokumentierte Verlegungen}}", { count: movementCount })),
-  ].filter(Boolean);
-  const status = effectiveMapError
-    ? t("map.status.error", "Map unavailable: {message}", "Karte nicht verfügbar: {message}", { message: effectiveMapError })
-    : mapUpdating
-      ? t("map.status.updating", "Updating the map…", "Karte wird aktualisiert …")
-      : runtimeReady
-      ? [t("map.ready", "Map ready", "Karte bereit"), ...mapTotals].join(" · ")
-      : t("map.status.loading", "Loading the map…", "Karte wird geladen …");
   const selectedSiteTotal = siteGroupMembers?.total
     ?? (
       typeof selectedSiteGroupProperties?.entityCount === "number"
@@ -26016,26 +26042,6 @@ function GeoLibreMap({
             tabIndex={runtimeReady ? 0 : -1}
           />
         )}
-        {!runtimeReady && (
-          <div
-            className="geolibre-map-loading"
-            role={effectiveMapError ? "alert" : "status"}
-            aria-live={effectiveMapError ? "assertive" : "polite"}
-          >
-            <span className="geolibre-map-loading-icon" aria-hidden="true">
-              {effectiveMapError ? <AlertCircle size={24} /> : <MapIcon size={24} />}
-            </span>
-            <div className="geolibre-map-loading-message">
-              <strong>{effectiveMapError ? t("map.error", "Map could not be prepared", "Karte konnte nicht geladen werden") : t("map.loadingTitle", "Preparing the MODAVIS map", "MODAVIS-Karte wird vorbereitet")}</strong>
-              <small>
-                {effectiveMapError
-                  ? effectiveMapError
-                  : t("map.loadingDetails", "Loading the basemap and organ locations…", "Grundkarte und Orgelstandorte werden geladen …")}
-              </small>
-              {!effectiveMapError && <LoadingContent />}
-            </div>
-          </div>
-        )}
         {!simulationMode && !eventMode && !restrictedLayer && selectedSiteGroupId && (
           <aside
             id="map-site-group-details"
@@ -26197,18 +26203,17 @@ function GeoLibreMap({
             )}
           </aside>
         )}
-        <div className="geolibre-map-status" role={runtimeReady ? "status" : undefined} aria-hidden={!runtimeReady} aria-label={status}>
-          <span className="full">{status}</span>
-          <span className="compact" aria-hidden="true">
-            {effectiveMapError
-              ? "Map unavailable"
-              : mapUpdating
-                ? t("map.status.updating", "Updating the map…", "Karte wird aktualisiert …")
-                : runtimeReady
-                ? (publicProjection ? t("map.ready", "Map ready", "Karte bereit") : `GeoLibre ${runtimeVersion} ready`)
-                : t("map.loadingStatus", "Loading map…", "Karte wird geladen …")}
-          </span>
-        </div>
+        <Suspense fallback={null}>
+          <MapViewerStatus key={frameUrl} frameRef={frameRef} mapVisible={runtimeReady} projectUrl={standaloneWorldMap ? projectUrl : undefined}
+            error={effectiveMapError} updating={mapUpdating} simulated={simulationMode}
+            counts={{
+              sites: eventMode ? null : pointCount,
+              positions: eventMode || restrictedLayer ? null : exactPointCount,
+              localities: eventMode || restrictedLayer ? null : fallbackPointCount,
+              movements: simulationMode || eventMode ? movementCount : null,
+            }}
+            runtimeVersion={publicProjection ? undefined : runtimeVersion} />
+        </Suspense>
       </div>
       {runtimeReady && <small className="muted"><a href="/basemap/assets-v2/NOTICE.txt">{t("map.credits", "Basemap credits", "Quellen der Grundkarte")}</a></small>}
     </div>

@@ -150,14 +150,15 @@ function find(node, predicate) {
 test("exact wording preserves the recorded spelling when the form hydrates a lowercase link", () => {
   const exports = {};
   const query = "?term=principal&organ_q=Leipzig";
-  const data = { publicCoreSha256: "core", title: "Stops", counts: { occurrences: 1, organs: 1, sourceRecords: 1, wordings: 1, accounts: 1 }, sourceOptions: [], mappings: [], variants: [{ label: "Principal", occurrences: 1 }], items: [], total: 1, offset: 0, limit: 30, match: "exact", capabilities: { distributions: false } };
-  const cells = [query, "", 0, { url: "/api/vocab/catalogue", data: { collections } }, 0, { url: "/api/vocab/usage/stops?term=principal&organ_q=Leipzig", data }];
+  const data = { publicCoreSha256: "core", selectionSha256: "selection", title: "Stops", items: [{ label: "Principal", organLabel: "Leipzig" }], section: "occurrences", offset: 0, limit: 30, match: "exact", capabilities: { distributions: false } };
+  const summary = { selectionSha256: "selection", counts: { occurrences: 1, organs: 1, sourceRecords: 1, wordings: 1, accounts: 1 }, sourceOptions: [], mappings: [], variants: [{ label: "Principal", occurrences: 1 }] };
+  const cells = [query, "", "", 0, { url: "/api/vocab/usage/stops?term=principal&organ_q=Leipzig&part=records", data }, 0, undefined, 0, undefined];
   let cursor = 0;
   const react = { ...require("react"), useState(initial) { const slot = cursor++; if (!(slot in cells)) cells[slot] = typeof initial === "function" ? initial() : initial; return [cells[slot], value => { cells[slot] = value; }]; }, useEffect() {}, useRef: value => ({ current: value }) };
   let locale = "en";
   const presentation = {
-    en: createIntl({ locale: "en-GB" }),
-    de: createIntl({ locale: "de-DE" }),
+    en: createIntl({ locale: "en-GB", onError: () => {} }),
+    de: createIntl({ locale: "de-DE", onError: () => {} }),
   };
   const uiLocale = { useUiLocale: () => ({
     formatNumber: presentation[locale].formatNumber,
@@ -166,10 +167,15 @@ test("exact wording preserves the recorded spelling when the form hydrates a low
   runInNewContext(source("vocabularyHub"), { exports, URL, URLSearchParams, location: browserLocation, require: id => id === "react" ? react : id === "./uiLocale" ? uiLocale : id.endsWith(".css") ? {} : id.startsWith("./") ? load(id.slice(2)) : require(id) });
   const before = exports.VocabularyUsage({ family: "stops" });
   assert.equal(find(before, node => node.type === "h1").props.children, "Principal");
+  assert.ok(find(before, node => node.type === exports.UsageOccurrence));
+  assert.equal(find(before, node => node.props?.className === "vh-stats"), undefined);
   const firstForm = find(before, node => node.type === "form" && node.props["aria-label"] === "Search related organs");
   assert.ok(firstForm);
   cells[0] = `${query}&snapshot=core`; cursor = 0;
+  cells[2] = "/api/vocab/usage/stops?organ_q=Leipzig&part=summary&snapshot=core&term=principal";
+  cells[8] = { url: cells[2], data: summary };
   const after = exports.VocabularyUsage({ family: "stops" });
+  assert.ok(find(after, node => node.props?.className === "vh-stats"));
   const secondForm = find(after, node => node.type === "form" && node.props["aria-label"] === "Search related organs");
   assert.ok(secondForm);
   assert.equal(secondForm.key, firstForm.key);

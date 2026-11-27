@@ -81,7 +81,8 @@ Der optionale Header `X-Request-Timeout-Ms` erwartet eine positive ganze Zahl in
 | `/api/health/ready` | Prüft die Betriebsbereitschaft der öffentlichen Instanz. HTTP 503 weist auf fehlende Pflichtfunktionen hin. |
 | `/api/health/capabilities` | Status der einzelnen Funktionen, Verfügbarkeit der Downloads und weitere Angaben zur Betriebsbereitschaft. |
 | `/api/release-context` | Datensatzversion, Umfang der öffentlichen Daten und Anwendungsfunktionen. |
-| `/api/pod/capabilities` | Verfügbarkeit öffentlicher Sammlungen und deren Zähleinheiten. Das Objekt `dataAccess` nennt GraphQL, Exporttypen, Profile und das versionsgebundene Verzeichnis der Downloadpakete. |
+| `/api/pod/capabilities` | Verfügbarkeit öffentlicher Sammlungen und deren Zähleinheiten. Das Objekt `dataAccess` nennt GraphQL, Exporttypen, Profile und das versionsgebundene Verzeichnis der Downloadpakete. Mit `include_place_kinds=0` entfallen die Auswahlwerte für den Filter nach Ortsart. |
+| `/api/pod/place-kinds` | Ortsarten, nach denen sich das Ortsverzeichnis unter `/api/pod/places` filtern lässt. |
 | `/api/discovery/context` | Umfang und Bestandszahlen, die der nach Relevanz geordneten Suche zugrunde liegen. |
 | `/api/uri-policy` | Regeln für kanonische URIs, Bereitstellungsadressen und Datensatzversionen. |
 | `/api/workbench/context` | Geprüfter Datenstand der Recherche, Filterwerte, Exportgrenze und Verfügbarkeit von Recherchepaketen. |

@@ -1,0 +1,112 @@
+.geolibre-map-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background:
+    radial-gradient(circle at 20% 28%, rgba(107, 133, 128, 0.13), transparent 34%),
+    radial-gradient(circle at 74% 65%, rgba(112, 100, 83, 0.09), transparent 31%),
+    linear-gradient(145deg, #f1f3ef, #e4e9e4);
+  color: #244f52;
+  padding: 24px;
+}
+
+.geolibre-map-loading::before,
+.geolibre-map-loading::after {
+  position: absolute;
+  content: "";
+  border: 1px solid rgba(36, 79, 82, 0.1);
+  border-radius: 50%;
+}
+
+.geolibre-map-loading::before {
+  width: min(58vw, 620px);
+  aspect-ratio: 1.7;
+  transform: rotate(-8deg);
+}
+
+.geolibre-map-loading::after {
+  width: min(35vw, 380px);
+  aspect-ratio: 1.2;
+  transform: translate(22%, -12%) rotate(16deg);
+}
+
+.geolibre-map-loading > * {
+  position: relative;
+  z-index: 1;
+}
+
+.geolibre-map-loading-message {
+  display: grid;
+  gap: 3px;
+  max-width: 420px;
+}
+
+.geolibre-map-loading strong {
+  font-size: 0.95rem;
+}
+
+.geolibre-map-loading small {
+  color: #5f6e69;
+  line-height: 1.45;
+}
+
+.geolibre-map-loading-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border: 1px solid rgba(36, 79, 82, 0.2);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 8px 24px rgba(35, 44, 42, 0.09);
+}
+
+.geolibre-map-shell.has-error .geolibre-map-loading-icon {
+  color: #9b4d45;
+}
+
+.geolibre-map-status {
+  position: absolute;
+  z-index: 2;
+  right: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
+  border: 1px solid rgba(36, 79, 82, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 253, 250, 0.94);
+  color: #244f52;
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 6px 10px;
+  pointer-events: none;
+}
+
+.geolibre-map-status .compact {
+  display: none;
+}
+
+.map-marker-retry {
+  margin-inline-start: 0.5rem;
+  pointer-events: auto;
+}
+
+@media (max-width: 700px) {
+  .geolibre-map-status {
+    right: 8px;
+    bottom: 8px;
+    padding: 5px 9px;
+  }
+
+  .geolibre-map-status .full {
+    display: none;
+  }
+
+  .geolibre-map-status .compact {
+    display: inline;
+  }
+}

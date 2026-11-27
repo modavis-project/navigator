@@ -5,6 +5,7 @@ import {accountComparisonUrl, bindWorkspaceDataset, createReferenceWorkspace, cr
 import {resolveVocabularyWorkspaceView, vocabularyEvidenceHref} from './vocabularyWorkspace';
 import {useUiLocale, type UiLocale, type UiText} from './uiLocale';
 import {workbenchResultCount} from './workbenchLabels';
+import {publicGetJson} from './api';
 import './researchWorkspace.css';
 
 type Binding = {publicCoreSha256: string; occurrenceAssessmentSha256?: string; sourceReleaseVersion?: string};
@@ -191,8 +192,7 @@ export function ResearchWorkspace({mobileAnchor = null}: {mobileAnchor?: HTMLEle
     let disposed = false;
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000);
     const snapshotUnavailable = message('snapshot.unavailable', 'A verified research snapshot is unavailable.', 'Ein geprüfter Datenstand für die Recherche ist nicht verfügbar.');
-    fetch('/api/workbench/context', {signal: controller.signal, cache: 'no-store'})
-      .then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || 'A verified research snapshot is unavailable.'); return data; })
+    publicGetJson<Binding>('/api/workbench/context', controller.signal)
       .then(data => { if (!disposed) { setBinding(data); setBindingError(null); } })
       .catch(error => {
         if (disposed) return;

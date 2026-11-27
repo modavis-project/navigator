@@ -77,7 +77,8 @@ The optional `X-Request-Timeout-Ms` header accepts a positive integer in millise
 | `/api/health/ready` | Public runtime readiness, with HTTP 503 if required capabilities are unavailable. |
 | `/api/health/capabilities` | Per-capability status, distribution availability and related readiness information. |
 | `/api/release-context` | Dataset version, public scope and application capabilities. |
-| `/api/pod/capabilities` | Public collection availability and count units. Its `dataAccess` object advertises GraphQL, export kinds, profiles and the versioned distribution manifest. |
+| `/api/pod/capabilities` | Public collection availability and count units. Its `dataAccess` object advertises GraphQL, export kinds, profiles and the versioned distribution manifest. Use `include_place_kinds=0` to omit place filter choices. |
+| `/api/pod/place-kinds` | Place kinds available as filters for `/api/pod/places`. |
 | `/api/discovery/context` | Scope and corpus counts used in ranked discovery. |
 | `/api/uri-policy` | Canonical URI, delivery origin and release policy. |
 | `/api/workbench/context` | Current verified research bindings, facets, export limit and research package availability. |

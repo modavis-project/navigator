@@ -28,12 +28,16 @@ function load(options={}) {
   const window={location,addEventListener(type,listener){if(!listeners.has(type))listeners.set(type,new Set());listeners.get(type).add(listener);},removeEventListener(type,listener){listeners.get(type)?.delete(listener);},dispatchEvent(event){for(const listener of listeners.get(event.type)||[])listener(event);return !event.defaultPrevented;}};
   const storage={getItem(key){return store.get(key)??null;},setItem(key,value){if(options.writeFails)throw new Error('Storage unavailable');store.set(key,value);}};
   const modules=new Map();
-  const scope={URL,URLSearchParams,Blob,AbortController,DOMException,Error,CustomEvent,window,document,location,localStorage:storage,setTimeout,clearTimeout,requestAnimationFrame:callback=>callback(),
-    fetch:async()=>options.pod===false?{ok:false,json:async()=>({error:'POD binding unavailable'})}:{ok:true,json:async()=>({publicCoreSha256:options.podCore||core,occurrenceAssessmentSha256:assessment})}};
+  const scope={URL,URLSearchParams,Blob,AbortController,DOMException,Error,CustomEvent,window,document,location,localStorage:storage,setTimeout,clearTimeout,requestAnimationFrame:callback=>callback()};
+  const api={publicGetJson:async path=>{
+    assert.equal(path,'/api/workbench/context');
+    if(options.pod===false)throw new Error('POD binding unavailable');
+    return {publicCoreSha256:options.podCore||core,occurrenceAssessmentSha256:assessment};
+  }};
   function module(name){
     if(modules.has(name))return modules.get(name);
     const exports={};modules.set(name,exports);
-    vm.runInNewContext(compile(name),{...scope,exports,require:id=>id==='react'?mockReact:id==='./uiLocale'?{useUiLocale:()=>testUiLocale(options.locale)}:id==='./api'?{publicGetJson:()=>{throw new Error('Unexpected API read');}}:id.endsWith('.css')?{}:id.startsWith('./')?module(id.slice(2)):require(id)});
+    vm.runInNewContext(compile(name),{...scope,exports,require:id=>id==='react'?mockReact:id==='./uiLocale'?{useUiLocale:()=>testUiLocale(options.locale)}:id==='./api'?api:id.endsWith('.css')?{}:id.startsWith('./')?module(id.slice(2)):require(id)});
     if(name==='vocabularyWorkspace'&&options.resolve)exports.resolveVocabularyWorkspaceView=options.resolve;
     return exports;
   }

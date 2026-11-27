@@ -8,6 +8,7 @@ const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
 const api = await readFile(new URL("../src/api.ts", import.meta.url), "utf8");
 const catalogue = await readFile(new URL("../src/catalogueFirstPage.ts", import.meta.url), "utf8");
 const requestCache = await readFile(new URL("../src/requestCache.ts", import.meta.url), "utf8");
+const releaseBootstrap = await readFile(new URL("../src/releaseBootstrap.ts", import.meta.url), "utf8");
 const surfaces = await readFile(new URL("../src/surfaces.ts", import.meta.url), "utf8");
 const releaseGuide = await readFile(new URL("../src/releaseGuide.tsx", import.meta.url), "utf8");
 const temperaments = await readFile(new URL("../src/Temperaments.tsx", import.meta.url), "utf8");
@@ -40,6 +41,33 @@ test("instance discovery revalidates a previous deployment's browser cache", asy
   assert.equal(requests[1].options.headers["X-MODAVIS-POD-Snapshot"], current.readSnapshot);
 });
 
+test("the startup HTML accepts only complete active public release metadata", () => {
+  const runtime = { exports: {} };
+  vm.runInNewContext(ts.transpileModule(releaseBootstrap, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, runtime);
+  const context = {
+    dataProfile: "pod-1.5-public", releaseState: "public_release_active", publicationAuthorized: true,
+    releaseVersion: "1.6.0", publicationLabel: "Public dataset", readOnly: true,
+    readSnapshot: "a".repeat(64), guideUrl: "/about/release", documentationUrl: "",
+    documentationPolicy: "See the dataset record.", title: "About the data", summary: "Browse records.",
+    changeFocus: "Explore areas.", capabilities: ["map"], limitations: [], countDefinitions: [],
+  };
+  const read = value => runtime.exports.readReleaseBootstrap({
+    getElementById: id => {
+      assert.equal(id, "navigator-release-bootstrap");
+      return { matches: () => true, textContent: JSON.stringify({ version: 1, context: value }) };
+    },
+  });
+  assert.equal(read(context).readSnapshot, context.readSnapshot);
+  for (const badContext of [
+    { ...context, readSnapshot: "unknown" }, { ...context, publicationAuthorized: false },
+    { ...context, capabilities: ["authentication"] }, { ...context, countDefinitions: undefined },
+  ]) {
+    assert.equal(read(badContext), null);
+  }
+});
+
 test("release context carries the public data profile and capability contract", () => {
   assert.match(api, /dataProfile\?: string/);
   assert.match(api, /capabilities\?: string\[\]/);
@@ -62,25 +90,41 @@ function catalogueLoader(path, fetch) {
 }
 
 const firstPageCases = [
+  { page: "organs", path: "/", limit: 50 },
   { page: "organs", path: "/organs", limit: 50 },
   { page: "people", path: "/persons", limit: 18 },
   { page: "events", path: "/events", limit: 12 },
+  { page: "scores", path: "/scores", limit: 36 },
+  { page: "literature", path: "/literature", limit: 20 },
+  { page: "temperaments", path: "/temperaments", limit: 6 },
+  { page: "virtual-instruments", path: "/virtual-instruments", limit: 12 },
 ];
 
 function firstPagePacket(page, limit) {
+  const view = {
+    people: { page: {}, counts: {}, filters: {},
+      facets: { sources: [], publicationStates: [], roles: [], entityClasses: [], sortOptions: [] } },
+    scores: { mode: "surface", sort: "analyzed", facets: { collections: [], formats: [], evidence: [], analysis: [] },
+      items: [{ scoreId: "score", evidenceStrength: "strong", collection: {}, formats: [] }] },
+    literature: { mode: "surface", sort: "newest",
+      facets: { collections: [], publicationTypes: [], containerTypes: [], confidences: [], authors: [], venues: [] },
+      items: [{ literatureId: "publication", source: {}, authors: [] }] },
+    temperaments: { mode: "surface", facets: { groups: [], precision: [], commentary: [] },
+      items: [{ id: "temperament", precision: {}, commentary: {}, toneOrder: [], centValues: [] }] },
+    "virtual-instruments": { counts: {}, reviewQueues: [],
+      facets: { producers: [], platforms: [], accessCategories: [], countries: [], granularities: [], sortOptions: [] },
+      items: [{ id: "instrument", relationships: { organDecision: {} }, platforms: {}, localAvailability: {}, availability: {}, physicalInstrument: {} }] },
+  };
   return {
     version: 1, catalogueSnapshot: snapshot, page,
     response: {
       offset: 0, limit, total: 1, items: [{ id: "example" }],
-      ...(page === "people" ? {
-        page: {}, counts: {}, filters: {},
-        facets: { sources: [], publicationStates: [], roles: [], entityClasses: [], sortOptions: [] },
-      } : {}),
+      ...view[page],
     },
   };
 }
 
-test("all three public default catalogues reuse the exact snapshot first page", async () => {
+test("public default catalogues reuse the exact snapshot first page", async () => {
   for (const { page, path, limit } of firstPageCases) {
     const packet = firstPagePacket(page, limit);
     const requests = [];
@@ -103,6 +147,8 @@ test("all three public default catalogues reuse the exact snapshot first page", 
 
 test("filtered, paginated, record, and restricted views use their own live requests", async () => {
   for (const [page, path, release, isDefault] of [
+    ["organs", "/?q=Hamburg+Winterhude", publicRelease, true],
+    ["organs", "/applications", publicRelease, true],
     ["organs", "/organs?offset=50", publicRelease, true],
     ["organs", "/organs?virtual_instrument=yes", publicRelease, true],
     ["organs", "/organs", publicRelease, false],
@@ -112,9 +158,27 @@ test("filtered, paginated, record, and restricted views use their own live reque
     ["events", "/events?type=transfer&route=both", publicRelease, true],
     ["events", "/events", { ...publicRelease, readOnly: false }, true],
     ["events", "/events", { ...publicRelease, capabilities: ["authentication"] }, true],
+    ["scores", "/scores?offset=36", publicRelease, true],
+    ["scores", "/scores?evidence_strength=all", publicRelease, true],
+    ["literature", "/literature?year_from=1800", publicRelease, true],
+    ["temperaments", "/temperaments?sort=occurrences_desc", publicRelease, true],
+    ["virtual-instruments", "/virtual-instruments?country=Germany", publicRelease, true],
   ]) {
     const load = catalogueLoader(path, () => assert.fail("A nondefault view must not acquire a first page"));
     assert.equal(await load(page, release, isDefault, new AbortController().signal, async () => "live"), "live");
+  }
+});
+
+test("score preloads reject a different scope or malformed card data", async () => {
+  const packet = firstPagePacket("scores", 36);
+  for (const item of [
+    { ...packet.response.items[0], evidenceStrength: "candidate" },
+    { ...packet.response.items[0], formats: null },
+  ]) {
+    const load = catalogueLoader("/scores", () => Response.json({
+      ...packet, response: { ...packet.response, items: [item] },
+    }));
+    assert.equal(await load("scores", publicRelease, true, new AbortController().signal, async () => "live"), "live");
   }
 });
 
@@ -129,6 +193,17 @@ test("invalid or missing catalogue assets fall back to the live first page", asy
   ]) {
     const load = catalogueLoader("/organs", async () => response);
     assert.equal(await load("organs", publicRelease, true, new AbortController().signal, async () => "live"), "live");
+  }
+});
+
+test("Explore accepts validated optional builder shortcuts with the organ first page", async () => {
+  const packet = firstPagePacket("organs", 50);
+  for (const exploreBuilders of [[{ builder: "A workshop", count: 14 }], [{ builder: "Invalid", count: -1 }]]) {
+    const load = catalogueLoader("/", () => Response.json({ ...packet, exploreBuilders }));
+    const result = await load("organs", publicRelease, true, new AbortController().signal,
+      () => assert.fail("Optional builder metadata must not block valid organ rows"));
+    const expected = exploreBuilders[0].count > 0 ? { ...packet.response, exploreBuilders } : packet.response;
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), expected);
   }
 });
 

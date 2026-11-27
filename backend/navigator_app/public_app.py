@@ -14,12 +14,15 @@ import re
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
+from time import monotonic
 from typing import Any
 from urllib.parse import quote, unquote, urlencode
 from xml.sax.saxutils import escape as xml_escape
 
 from flask import Flask, Response, jsonify, make_response, request, send_file
+from psycopg import Error as PostgresError
 
+from .db import query_deadline
 from .identity_ledger import IdentityLedgerError
 from .config import Settings
 from .dataset_distributions import (
@@ -53,7 +56,7 @@ from .map_tiles import (
     public_map_density_version,
     public_map_tile_bounds,
 )
-from .public_areas import AREA_MAP_CONTRACT, LOOKUP_LIMIT, area_map_view, area_page_offsets, validate_lookup
+from .public_areas import AREA_MAP_CONTRACT, LOOKUP_LIMIT, area_detail_options, area_map_view, validate_lookup
 from .pipework import (
     build_pipe_position_detail_record,
     build_register_pipe_position_page,
@@ -334,6 +337,11 @@ def create_public_app(
     binding = repo.snapshot_binding() if hasattr(repo, "snapshot_binding") else {}
     read_snapshot = public_read_snapshot(binding, settings)
     initial_catalogue_snapshot = catalogue_snapshot(binding)
+    if initial_catalogue_snapshot and not settings.historical_release_mode and isinstance(repo, PublicReleaseRepository):
+        try:
+            repo.public_areas.warm_index()
+        except (PostgresError, TimeoutError) as exc:
+            app.logger.warning("Administrative area index warm-up deferred (%s)", type(exc).__name__)
     if dataset_catalog and dataset_catalog.supports(settings.uri_release_version):
         source_release = settings.public_source_release_version or settings.uri_release_version
         if dataset_catalog.manifest.get("sourceReleaseVersion", settings.uri_release_version) != source_release:
@@ -506,7 +514,7 @@ def create_public_app(
         return None
 
     from .public_query_cache import BoundedQueryCache
-    map_tile_cache = BoundedQueryCache(max_entries=256, max_bytes=16 * 1024 * 1024, ttl=60)
+    map_tile_cache = BoundedQueryCache(max_entries=256, max_bytes=16 * 1024 * 1024, ttl=900)
 
     def cached_public_map_tile(
         zoom: int,
@@ -516,24 +524,40 @@ def create_public_app(
         catalog_filters: tuple[tuple[str, str | None], ...],
         *,
         density_version: str | None = None,
-    ) -> bytes:
+    ) -> tuple[bytes, str, float]:
+        started = monotonic()
+        bounds = public_map_tile_bounds(zoom, tile_x, tile_y)
         binding = repo.snapshot_binding() if hasattr(repo, "snapshot_binding") else {}
         key = json.dumps([binding, zoom, tile_x, tile_y, coordinate_scope, catalog_filters, density_version], sort_keys=True)
-        cached = map_tile_cache.get(key)
-        if cached is not None:
-            return cached
-        bounds = public_map_tile_bounds(zoom, tile_x, tile_y)
-        rows = repo.public_map_tile_features(
-            zoom=zoom,
-            tile_x=tile_x,
-            tile_y=tile_y,
-            coordinate_scope=coordinate_scope,
-            density_version=density_version,
-            **dict(catalog_filters),
-        )
-        body = encode_public_map_tile(rows, bounds=bounds)
-        map_tile_cache.put(key, body)
-        return body
+
+        def render():
+            rows = repo.public_map_tile_features(
+                zoom=zoom,
+                tile_x=tile_x,
+                tile_y=tile_y,
+                coordinate_scope=coordinate_scope,
+                density_version=density_version,
+                **dict(catalog_filters),
+            )
+            return encode_public_map_tile(rows, bounds=bounds)
+
+        if request.headers.get("X-Request-Timeout-Ms"):
+            # A caller with a shorter budget must never lead a shared render.
+            cached = map_tile_cache.get(key)
+            body, state = (cached, "hit") if cached is not None else (render(), "uncached")
+        else:
+            deadline = query_deadline.get()
+            timeout = max(0, deadline - monotonic()) if deadline is not None else None
+            body, state = map_tile_cache.get_or_create(key, render, timeout=timeout)
+        return body, state, (monotonic() - started) * 1000
+
+    def public_map_tile_response(tile: tuple[bytes, str, float], *, versioned: bool):
+        body, state, duration = tile
+        response = Response(body, content_type="application/vnd.mapbox-vector-tile")
+        response.headers["Cache-Control"] = "public, max-age=86400, immutable" if versioned else "public, max-age=300"
+        response.headers.add("Server-Timing", f'navigator-tile;dur={duration:.1f};desc="{state}"')
+        response.set_etag(hashlib.sha256(body).hexdigest())
+        return response.make_conditional(request)
 
     @app.after_request
     def public_headers(response: Response) -> Response:
@@ -678,7 +702,8 @@ def create_public_app(
 
     @app.get("/api/organs/<path:organ_id>")
     def organ_detail(organ_id: str):
-        organ = repo.get_organ_surface(organ_id)
+        organ = (repo.get_organ_surface(organ_id, overview=True) if request.args.get("view") == "overview"
+                 else repo.get_organ_surface(organ_id))
         return (jsonify({"organ": organ}), 200) if organ else (jsonify({"error": "organ_not_found"}), 404)
 
     @app.get("/api/organs/<path:organ_id>/citation")
@@ -826,10 +851,10 @@ def create_public_app(
     @app.get("/api/areas/<identifier>")
     def public_area(identifier: str):
         try:
-            offsets = area_page_offsets(request.args)
+            options = area_detail_options(request.args)
         except ValueError as exc:
             return jsonify({"error": "invalid_area_query", "message": str(exc)}), 400
-        value = repo.get_public_area(identifier, **offsets)
+        value = repo.get_public_area(identifier, **options)
         return (jsonify(value), 200) if value else (jsonify({"error": "area_not_found"}), 404)
 
     def area_map_payload(area, precision):
@@ -911,13 +936,10 @@ def create_public_app(
             return jsonify({"error": "area_not_found"}), 404
         try:
             scope = parse_coordinate_scope(request.args.get("precision"))
-            body = cached_public_map_tile(zoom, tile_x, tile_y, scope, (("area_identifier", area.identifier),))
+            tile = cached_public_map_tile(zoom, tile_x, tile_y, scope, (("area_identifier", area.identifier),))
         except ValueError as exc:
             return jsonify({"error": "invalid_map_tile", "detail": str(exc)}), 400
-        response = Response(body, content_type="application/vnd.mapbox-vector-tile")
-        response.headers["Cache-Control"] = "public, max-age=86400, immutable"
-        response.set_etag(hashlib.sha256(body).hexdigest())
-        return response.make_conditional(request)
+        return public_map_tile_response(tile, versioned=True)
 
     @app.get("/api/areas/<identifier>/map/sites/<path:site_group_id>")
     def public_area_map_site(identifier: str, site_group_id: str):
@@ -1301,9 +1323,11 @@ def create_public_app(
         version = request.args.get("release")
         if version and version != settings.uri_release_version:
             return jsonify({"error": "dataset_release_not_found"}), 404
+        if "snapshot" in request.args and request.args.get("snapshot") != read_snapshot:
+            return jsonify({"error": "dataset_snapshot_not_found"}), 404
         try:
             scope = parse_coordinate_scope(request.args.get("precision"))
-            body = cached_public_map_tile(
+            tile = cached_public_map_tile(
                 zoom,
                 tile_x,
                 tile_y,
@@ -1313,10 +1337,7 @@ def create_public_app(
             )
         except ValueError as exc:
             return jsonify({"error": "invalid_map_tile", "detail": str(exc)}), 400
-        response = Response(body, content_type="application/vnd.mapbox-vector-tile")
-        response.headers["Cache-Control"] = "public, max-age=86400, immutable" if version else "public, max-age=300"
-        response.set_etag(hashlib.sha256(body).hexdigest())
-        return response.make_conditional(request)
+        return public_map_tile_response(tile, versioned=bool(version))
 
     @app.get("/api/map/summary.json")
     def map_summary():
@@ -1426,6 +1447,8 @@ def create_public_app(
             return jsonify({"error": "invalid_map_filter", "detail": str(exc)}), 400
         if request.args.get("release") != settings.uri_release_version:
             return jsonify({"error": "dataset_release_not_found"}), 404
+        if "snapshot" in request.args and request.args.get("snapshot") != read_snapshot:
+            return jsonify({"error": "dataset_snapshot_not_found"}), 404
         catalog_filters = _catalog_filters()
         project = public_tiled_geolibre_project(
             exact_tile_url=world_tile_url("exact", catalog_filters, counted=True),
@@ -1435,13 +1458,15 @@ def create_public_app(
         )
         scheme = "https" if request.headers.get("X-Forwarded-Proto") == "https" else request.scheme
         viewport_basemap = request.args.get("basemap_detail") == "viewport-v1"
+        combined_tile_url = None
+        if (scope == "all" or viewport_basemap) and request.args.get("source_layout") == "combined":
+            combined_tile_url = world_tile_url("all", catalog_filters, counted=True)
+            if read_snapshot and not any(catalog_filters.values()):
+                combined_tile_url += f"&snapshot={read_snapshot}"
         response = jsonify(public_map_marker_style(
             project=project, origin=f"{scheme}://{request.host}",
             site_markers_only=request.args.get("layout") == "sites",
-            combined_tile_url=(
-                world_tile_url("all", catalog_filters, counted=True)
-                if (scope == "all" or viewport_basemap) and request.args.get("source_layout") == "combined" else None
-            ),
+            combined_tile_url=combined_tile_url,
             viewport_basemap=viewport_basemap,
         ))
         response.headers["Cache-Control"] = "private, max-age=86400, immutable"
@@ -1498,7 +1523,8 @@ def create_public_app(
                 # Small selections need visible markers even when spread
                 # across a continent or on opposite sides of the world.
                 layout = "&layout=sites" if bounds is not None and summary["groupCount"] <= 500 else ""
-                style_options["basemap_style_url"] = f"{PUBLIC_MAP_MARKER_STYLE}?{query}&style={PUBLIC_MAP_STYLE_VERSION}{layout}"
+                snapshot = f"&snapshot={read_snapshot}" if read_snapshot else ""
+                style_options["basemap_style_url"] = f"{PUBLIC_MAP_MARKER_STYLE}?{query}&style={PUBLIC_MAP_STYLE_VERSION}{layout}{snapshot}"
             project = public_tiled_geolibre_project(
                 exact_tile_url=world_tile_url("exact", catalog_filters, counted=counted),
                 fallback_tile_url=world_tile_url("fallback", catalog_filters, counted=counted),

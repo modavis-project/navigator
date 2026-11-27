@@ -20,6 +20,55 @@ function load(name, dependencies = {}, globals = {}) {
 }
 const model = load('PodExplorerModel.ts');
 
+test('the default organ selection reuses the matching prepared catalogue and retains its exact total', async () => {
+  const snapshot = 'a'.repeat(64);
+  const items = Array.from({length:50}, (_, index) => ({id:`organ-${index+1}`}));
+  const live = {items:[{id:'live'}],total:1,limit:12,offset:0};
+  function reader({packetSnapshot=snapshot, fail=false} = {}) {
+    const calls = [];
+    const prepared = load('catalogueFirstPage.ts', {}, {AbortSignal, fetch:async path => {
+      calls.push(path);
+      if (fail) throw new Error('Unavailable packet');
+      return {ok:true, headers:{get:()=>'application/json'}, json:async ()=>({
+        version:1, page:'organs', catalogueSnapshot:packetSnapshot, response:{items,total:215769,limit:50,offset:0},
+      })};
+    }});
+    const api = load('PodExplorerApi.ts', {'./catalogueFirstPage':prepared, './api':{publicGetJson:async path => {
+      calls.push(path);
+      return live;
+    }}});
+    return {read:api.readPodCollectionPage, calls};
+  }
+  const signal = new AbortController().signal;
+  const context = {dataProfile:'pod-1.5-public', readOnly:true, catalogueSnapshot:snapshot};
+  const path = model.explorerQuery('').url;
+  assert.equal(path, '/api/organs?limit=12&offset=0');
+  for (const query of ['', '?collection=organs', '?collection=organs&offset=0']) {
+    const current = reader();
+    const response = await current.read(model.explorerQuery(query).url, context, signal);
+    assert.equal(response.total, 215769);
+    assert.equal(response.limit, 12);
+    assert.equal(response.offset, 0);
+    assert.deepEqual(response.items, items.slice(0, 12));
+    assert.deepEqual(current.calls, ['/catalogue-first-page/v1/organs.json']);
+  }
+  for (const options of [{packetSnapshot:'b'.repeat(64)}, {fail:true}]) {
+    const current = reader(options);
+    assert.equal(await current.read(path, context, signal), live);
+    assert.deepEqual(current.calls, ['/catalogue-first-page/v1/organs.json', path]);
+  }
+  for (const [selection, binding] of [
+    ['', null], ['', {...context, catalogueSnapshot:undefined}], ['', {...context, readOnly:false}],
+    ['?collection=organs&q=Chapel', context], ['?collection=organs&source=orgbase', context],
+    ['?collection=organs&offset=12', context], ['?collection=sources', context],
+  ]) {
+    const current = reader();
+    const selectionPath = model.explorerQuery(selection).url;
+    assert.equal(await current.read(selectionPath, binding, signal), live);
+    assert.deepEqual(current.calls, [selectionPath]);
+  }
+});
+
 test('collection requests retain supported filters and explicit pagination', () => {
   const selection = model.explorerQuery('?collection=scores&q=Bach&format=pdf&analysis_status=available&offset=12');
   assert.equal(selection.family, 'scores');
@@ -81,6 +130,7 @@ const access = {graphqlAvailable:true,graphqlEndpoint:'/api/graphql',entityKinds
 const catalog = {release:'fixture',snapshot:'a'.repeat(64),families:[family],sources:[],exclusions:[],countScope:'Exact retained rows',dataAccess:access};
 function renderExplorer(response, search='?collection=organs&q=Chapel', availableCatalog=catalog) {
   const mock = {usePodRead:url=>({data:url==='/api/pod/capabilities?include_place_kinds=0'?availableCatalog:url?response:undefined,retry(){}})};
+  mock.usePodCollectionRead = mock.usePodRead;
   const component=load('PodExplorer.tsx', {'./PodExplorerModel':model,'./PodExplorerApi':mock,'./PodExplorerAccess':{PodExplorerAccess:()=>null}}, {location:{search}}).PodExplorer;
   return renderToStaticMarkup(createElement(component));
 }

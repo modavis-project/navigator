@@ -103,6 +103,25 @@ async function readFirstPage(page: Catalogue, snapshot: string): Promise<unknown
   }
 }
 
+export async function readPreparedCataloguePage<T extends Catalogue>(
+  page: T,
+  context: ReleaseContext | null,
+  signal: AbortSignal,
+): Promise<CatalogueResponses[T] | null> {
+  const snapshot = context?.catalogueSnapshot;
+  if (context?.dataProfile !== "pod-1.5-public" || !context.readOnly
+      || context.capabilities?.includes("authentication")
+      || typeof snapshot !== "string" || !/^[a-f0-9]{64}$/.test(snapshot)) return null;
+  let entry = firstPages.get(page);
+  if (entry?.snapshot !== snapshot) {
+    entry = { snapshot, promise: readFirstPage(page, snapshot) };
+    firstPages.set(page, entry);
+  }
+  const initial = await entry.promise as CatalogueResponses[T] | null;
+  signal.throwIfAborted();
+  return initial;
+}
+
 export async function loadCataloguePage<T extends Catalogue>(
   page: T,
   context: ReleaseContext | null,
@@ -110,20 +129,10 @@ export async function loadCataloguePage<T extends Catalogue>(
   signal: AbortSignal,
   load: () => Promise<CatalogueResponses[T]>,
 ): Promise<CatalogueResponses[T]> {
-  const snapshot = context?.catalogueSnapshot;
   const path = window.location.pathname.replace(/\/+$/, "");
   const catalogueRoute = path === catalogues[page].path || (page === "organs" && path === "");
-  if (defaultSelection && catalogueRoute && !window.location.search
-      && context?.dataProfile === "pod-1.5-public" && context.readOnly
-      && !context.capabilities?.includes("authentication")
-      && typeof snapshot === "string" && /^[a-f0-9]{64}$/.test(snapshot)) {
-    let entry = firstPages.get(page);
-    if (entry?.snapshot !== snapshot) {
-      entry = { snapshot, promise: readFirstPage(page, snapshot) };
-      firstPages.set(page, entry);
-    }
-    const initial = await entry.promise as CatalogueResponses[T] | null;
-    signal.throwIfAborted();
+  if (defaultSelection && catalogueRoute && !window.location.search) {
+    const initial = await readPreparedCataloguePage(page, context, signal);
     if (initial) return initial;
   }
   signal.throwIfAborted();

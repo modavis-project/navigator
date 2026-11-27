@@ -2,15 +2,15 @@ import {useEffect, useState} from 'react';
 import {LoadingContent} from './LoadingContent';
 import {ArrowLeft, ArrowRight, BookmarkPlus, Database, Search, SlidersHorizontal} from 'lucide-react';
 import {collectionCard, collectionWorkspaceItem, collectionFullUrl, collections, explorerQuery} from './PodExplorerModel';
-import {usePodRead} from './PodExplorerApi';
+import {usePodCollectionRead, usePodRead} from './PodExplorerApi';
+import type {ReleaseContext} from './api';
 import {useUiLocale} from './uiLocale';
 import {PodExplorerAccess, type Access} from './PodExplorerAccess';
 import './PodExplorer.css';
 
 type Family = {id:string;title:string;description:string;count:number|null;unit:string|null;available:boolean;url:string;api:string;boundary:string};
 type Catalog = {release:string;snapshot:string|null;families:Family[];sources:{source_key:string;source_record_count:number;canonical_organ_count:number}[];exclusions:{category:string;rationale:string}[];countScope:string;dataAccess:Access};
-type Page = {items:Record<string,any>[];total:number;limit:number;offset:number};
-type CollectionPage = ReturnType<typeof usePodRead<Page>>;
+type CollectionPage = ReturnType<typeof usePodCollectionRead>;
 const familyGerman: Record<string, readonly [string, string, string, string]> = {
   "organs": ["Orgeln","Orgeldatensätze","Finden Sie eine Orgel und lesen Sie die einzeln zugeordneten Quellenbeschreibungen.","Der Datenbestand deckt die vertretenen Quellen ab."],
   "actors": ["Personen und Organisationen","Verzeichniseinträge","Erkunden Sie identifizierte Akteure und noch nicht zugeordnete Quellennennungen.","Das Verzeichnis enthält auch Quellennennungen. Mehrere Einträge können dieselbe Person betreffen."],
@@ -160,7 +160,7 @@ function GuidedCollection({family, access}: {family:Family;access:Access}) {
   </div>;
 }
 
-export function PodExplorer() {
+export function PodExplorer({releaseContext = null}: {releaseContext?:ReleaseContext | null} = {}) {
   const {locale, t, formatNumber} = useUiLocale();
   const title = t('pod.title', 'Explore the POD', 'Den POD erkunden');
   const catalog=usePodRead<Catalog>('/api/pod/capabilities?include_place_kinds=0');
@@ -182,7 +182,7 @@ export function PodExplorer() {
   })||[];
   const family=families.find(item=>item.id===selection?.family);
   const resultUrl=family?.available===false?null:selection?.url||null;
-  const result=usePodRead<Page>(resultUrl);
+  const result=usePodCollectionRead(resultUrl,releaseContext);
   const collectionLabel=t('pod.catalog.selected', "Selected collection", "Ausgewählte Sammlung");
   return <section className="pod-explorer" aria-label={title}>
     <header className="pod-header"><div><p className="eyebrow"><Database size={14} aria-hidden="true"/> Pipe Organ Dataset</p><h1>{title}</h1></div>

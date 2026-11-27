@@ -4637,7 +4637,7 @@ export function App({ initialReleaseContext = null }: { initialReleaseContext?: 
     });
   };
   const catalogSection = (() => {
-    if (activeSection === "pod-explorer") return <Suspense fallback={<LoadingContent kind="article" label="Loading the POD explorer…" />}><PodExplorer /></Suspense>;
+    if (activeSection === "pod-explorer") return <Suspense fallback={<LoadingContent kind="article" label="Loading the POD explorer…" />}><PodExplorer releaseContext={releaseContext} /></Suspense>;
     if (activeSection === "explore" && /^\/applications(?:\/|$)/.test(window.location.pathname)) {
       return <Suspense fallback={<LoadingContent kind="article" label={t("shell.loadingApplications", "Loading related applications…", "Verwandte Anwendungen werden geladen …")} />}><RelatedApplications /></Suspense>;
     }

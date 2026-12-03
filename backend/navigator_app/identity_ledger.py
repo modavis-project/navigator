@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+from contextlib import closing, contextmanager
 from functools import lru_cache
-import hashlib
 import json
 from pathlib import Path
 import sqlite3
 from typing import Any
 
+from .db import constrain_sqlite_reads, query_deadline
+from .identity_lookup import LEDGER_CONTRACT, immutable_uri, lookup_matches, lookup_path, sha256_file
 from .uri_policy import UriPolicy, decorate_resolution, parse_identifier, validate_alias_slug
 
 
-LEDGER_CONTRACT = "modavis.identity.ledger/v1"
+LEDGER_READ_BUDGET_SECONDS = 2.0
 
 
 class IdentityLedgerError(RuntimeError):
@@ -35,19 +37,31 @@ class IdentityLedgerResolver:
             raise IdentityLedgerError("a separate source release requires URI policy v2")
         if not self.path.is_file():
             raise IdentityLedgerError(f"identity ledger does not exist: {self.path}")
+        ledger_sha256 = None
         if expected_sha256:
             expected = str(expected_sha256).strip().lower()
             if len(expected) != 64 or any(character not in "0123456789abcdef" for character in expected):
                 raise IdentityLedgerError("configured identity ledger SHA-256 is invalid")
-            if _sha256_file(self.path) != expected:
+            ledger_sha256 = sha256_file(self.path)
+            if ledger_sha256 != expected:
                 raise IdentityLedgerError("configured identity ledger SHA-256 does not match")
         self._verify_contract()
+        self.lookup = None
+        index = lookup_path(self.path)
+        if index.is_file() and lookup_matches(index, ledger_sha256 or sha256_file(self.path)):
+            self.lookup = index
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(f"file:{self.path}?mode=ro&immutable=1", uri=True)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA query_only = ON")
-        return connection
+    @contextmanager
+    def _connect(self):
+        with closing(sqlite3.connect(immutable_uri(self.path), uri=True)) as connection:
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA query_only = ON")
+            deadline = constrain_sqlite_reads(connection, LEDGER_READ_BUDGET_SECONDS)
+            token = query_deadline.set(deadline)
+            try:
+                yield connection
+            finally:
+                query_deadline.reset(token)
 
     def _verify_contract(self) -> None:
         with self._connect() as connection:
@@ -103,13 +117,37 @@ class IdentityLedgerResolver:
                 values[key] = json.loads(values[key])
         return values
 
+    def _identifier_row(self, connection: sqlite3.Connection, requested: str) -> sqlite3.Row | None:
+        if self.lookup is not None:
+            try:
+                with closing(sqlite3.connect(immutable_uri(self.lookup), uri=True)) as lookup:
+                    constrain_sqlite_reads(lookup)
+                    match = lookup.execute(
+                        "SELECT identifier_value, ambiguous FROM identifier_lookup WHERE identifier_value = ?",
+                        (requested,),
+                    ).fetchone()
+            except sqlite3.DatabaseError as error:
+                if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_INTERRUPT:
+                    raise
+            else:
+                if match is None:
+                    return None
+                if not match[1]:
+                    row = connection.execute(
+                        "SELECT * FROM identifier WHERE identifier_value = ?", (match[0],),
+                    ).fetchone()
+                    if row is not None:
+                        return row
+        # Preserve the ledger's selection when identifiers differ only in case,
+        # or when the optional index is unavailable.
+        return connection.execute(
+            "SELECT * FROM identifier WHERE identifier_value = ? COLLATE NOCASE", (requested,),
+        ).fetchone()
+
     def resolve(self, identifier: str) -> dict[str, Any] | None:
         requested = str(identifier or "").strip()
         with self._connect() as connection:
-            row = connection.execute(
-                "SELECT * FROM identifier WHERE identifier_value = ? COLLATE NOCASE",
-                (requested,),
-            ).fetchone()
+            row = self._identifier_row(connection, requested)
             if row is None:
                 row = connection.execute(
                     """
@@ -269,11 +307,3 @@ def resolve_from_optional_ledger(
     return cached_ledger_resolver(
         str(Path(path).expanduser().resolve()), policy, expected_sha256
     ).resolve(identifier)
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()

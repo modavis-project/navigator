@@ -333,7 +333,7 @@ def create_public_app(
     with transient_read_connections():
         readiness = dict(repo.assert_ready())
     from .catalogue_first_page import catalogue_snapshot
-    from .public_read_cache import public_read_snapshot, register_public_read_cache
+    from .public_read_cache import public_read_snapshot, register_public_read_cache, register_shared_startup_cache
     binding = repo.snapshot_binding() if hasattr(repo, "snapshot_binding") else {}
     read_snapshot = public_read_snapshot(binding, settings)
     initial_catalogue_snapshot = catalogue_snapshot(binding)
@@ -589,6 +589,8 @@ def create_public_app(
                     response.headers["Content-Encoding"] = "gzip"
         return response
 
+    if settings.uri_publication_state == "active" and not settings.historical_release_mode:
+        register_shared_startup_cache(app, read_snapshot)
     register_public_read_cache(app, read_snapshot)
 
     @app.get("/api/health/live")

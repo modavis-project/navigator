@@ -17,7 +17,13 @@ from navigator_app.capability_health import register_capability_health
 from navigator_app.config import Settings
 from navigator_app.public_query_cache import BoundedQueryCache, snapshot_cached
 from navigator_app.public_query_identity import SnapshotBindingChanged, semantic_query_identity
-from navigator_app.public_read_cache import SNAPSHOT_HEADER, public_read_snapshot, register_public_read_cache
+from navigator_app.public_read_cache import (
+    SNAPSHOT_HEADER,
+    STARTUP_CONTEXT_BYPASS_HEADERS,
+    public_read_snapshot,
+    register_public_read_cache,
+    register_shared_startup_cache,
+)
 from navigator_app.public_repository import PublicReleaseRepository
 from navigator_app.request_reliability import register_request_reliability
 
@@ -459,6 +465,40 @@ def test_shared_cache_excludes_private_and_free_text_reads():
     assert client.get("/api/organs?mode=depth").headers["Cache-Control"] == "no-store"
     assert client.get("/api/organs?q=Oxford").json != client.get("/api/organs?q=Oxford").json
     assert client.get("/api/organs").json == {"read": 1}
+
+
+def test_shared_startup_cache_opts_in_only_for_small_anonymous_bound_contexts():
+    app = Flask(__name__)
+    register_shared_startup_cache(app, "current")
+    register_public_read_cache(app, "current")
+
+    @app.get("/api/discovery/context")
+    def discovery_context():
+        return jsonify(globalCounts={"organs": 25})
+
+    @app.get("/api/workbench/context")
+    def workbench_context():
+        response = jsonify(available=True)
+        response.set_cookie("session", "example")
+        return response
+
+    app.add_url_rule("/api/release-context", "release_context", lambda: jsonify(value="x" * 32768))
+    app.add_url_rule("/api/status", "status", lambda: jsonify(available=True))
+
+    client = app.test_client(use_cookies=False)
+    path = "/api/discovery/context"
+    response = client.get(path)
+    assert response.headers["X-Accel-Expires"] == "30"
+    assert response.headers["Cache-Control"] == "private, no-cache"
+    assert response.headers[SNAPSHOT_HEADER] == "current"
+    assert client.head(path).headers["X-Accel-Expires"] == "30"
+
+    for header in STARTUP_CONTEXT_BYPASS_HEADERS:
+        assert "X-Accel-Expires" not in client.get(path, headers={header: "test"}).headers
+    conditional = client.get(path, headers={"If-None-Match": response.headers["ETag"]})
+    assert conditional.status_code == 304 and "X-Accel-Expires" not in conditional.headers
+    for bypassed in (path + "?ignored=1", "/api/workbench/context", "/api/release-context", "/api/status"):
+        assert "X-Accel-Expires" not in client.get(bypassed).headers
 
 
 def test_semantic_identity_is_key_order_stable_but_retains_all_operands():

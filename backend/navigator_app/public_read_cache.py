@@ -31,6 +31,14 @@ PUBLIC_READS = frozenset({
     "pod_sources", "pod_places", "pod_place_kinds", "pod_organ_resources",
 })
 SNAPSHOT_MAX_AGE = 86400
+STARTUP_CONTEXT_PATHS = frozenset({
+    "/api/release-context", "/api/discovery/context", "/api/workbench/context",
+})
+STARTUP_CONTEXT_MAX_AGE = 30
+STARTUP_CONTEXT_BYPASS_HEADERS = (
+    *CREDENTIAL_HEADERS, SNAPSHOT_HEADER, "Accept-Profile", "Range",
+    "Origin", "X-Request-Timeout-Ms",
+)
 
 
 def public_read_snapshot(binding, settings):
@@ -49,6 +57,33 @@ def public_read_snapshot(binding, settings):
         digest.update(module.name.encode())
         digest.update(sha256(module.read_bytes()).digest())
     return digest.hexdigest()
+
+
+def register_shared_startup_cache(app, snapshot):
+    """Opt the unfiltered public startup documents into short shared caching."""
+    if not snapshot:
+        return
+
+    @app.after_request
+    def share_startup_context(response):
+        if (request.path not in STARTUP_CONTEXT_PATHS
+                or request.method not in {"GET", "HEAD"}
+                or response.status_code not in {200, 304}
+                or response.headers.get("Set-Cookie")
+                or response.cache_control.no_store):
+            return response
+        if request.path == "/api/discovery/context":
+            response.headers[SNAPSHOT_HEADER] = snapshot
+        if (response.status_code != 200 or response.mimetype != "application/json"
+                or response.is_streamed or response.content_length is None
+                or response.content_length > 32_768
+                or request.query_string
+                or any(name in request.headers for name in STARTUP_CONTEXT_BYPASS_HEADERS)):
+            return response
+        # Only the dedicated Navigator proxy cache consumes this opt-in.
+        # Existing browser cache controls still travel with the response.
+        response.headers["X-Accel-Expires"] = str(STARTUP_CONTEXT_MAX_AGE)
+        return response
 
 
 def register_public_read_cache(app, snapshot):

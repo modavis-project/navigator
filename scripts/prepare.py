@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import subprocess
+import sys
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +59,9 @@ def prepare(package, resources, output):
                 shutil.copyfileobj(source, dest, 1024*1024)
             if digest(target) != entry['decodedSha256']:
                 raise ValueError(f'Decoded bytes differ: {name}')
+            if name.endswith('-identifier-ledger.sqlite.gz'):
+                subprocess.run([sys.executable, ROOT/'backend/navigator_app/identity_lookup.py',
+                                target, entry['decodedSha256']], check=True)
         elif name.endswith('research-runtime.tar.gz'):
             unpack(src, artifacts)
         elif name.endswith('-ntriples.tar'):

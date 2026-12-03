@@ -65,6 +65,22 @@ Keep the Git tag, resource attachment, original POD downloads, generated runtime
 and `.env`. Use `pg_dump` or a stopped-volume backup for the database. Avoid
 `docker compose down -v` unless you deliberately intend to remove that database.
 
+### Identifier lookup index
+
+Runtime preparation builds an index for case-insensitive identifier resolution
+next to the verified ledger. For an existing installation, generate it in a
+staging directory using the ledger's configured SHA-256.
+
+```bash
+python3 backend/navigator_app/identity_lookup.py \
+  /path/to/ledger.sqlite "$NAVIGATOR_IDENTIFIER_LEDGER_SHA256" \
+  --output /path/to/staging/ledger.sqlite.lookup.sqlite
+```
+
+Mount the index read-only alongside the ledger at `<ledger-path>.lookup.sqlite`
+and restart the backend to activate it. The application uses the verified ledger
+directly when the index is missing or belongs to a different ledger.
+
 ## Public hosting
 
 Place a TLS reverse proxy in front of the loopback web port. Set

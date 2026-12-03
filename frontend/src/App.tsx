@@ -13512,6 +13512,50 @@ function StructuredNamePage({ id }: { id: string }) {
   );
 }
 
+function ActorIdentityDetails({ actor }: { actor: CanonicalActorDetail }) {
+  const { t } = useUiLocale();
+  const [open, setOpen] = useState(false);
+  const aliases = actor.identityAliases ?? [];
+  const release = actor.identityProjection?.releaseVersion;
+  const title = aliases.length === 1
+    ? t("actor.identity.titleSingle", "Legacy MODAVIS identifier retained", "Frühere MODAVIS-Kennung beibehalten")
+    : t("actor.identity.titlePlural", "Legacy MODAVIS identifiers retained", "Frühere MODAVIS-Kennungen beibehalten");
+  return (
+    <>
+      <button type="button" className="actor-identity-details-button" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <Info size={14} aria-hidden="true" />
+        {t("actor.identity.open", "Identifier history", "Frühere Kennungen")}
+      </button>
+      {open && <PublicModal title={title} onClose={() => setOpen(false)}>
+        <div className="actor-identity-details">
+          <p className="muted">{release
+            ? t("actor.identity.release", "Identity resolution in release {release}", "Identitätszuordnung in Version {release}", { release })
+            : t("actor.identity.releaseScoped", "Release-scoped identity resolution", "Versionsbezogene Identitätszuordnung")}</p>
+          <p>{t("actor.identity.explanation",
+            "This page combines only the legacy identities whose source-record, relationship, and related-entity evidence supports the retained canonical identity. Different or ambiguous authority identities remain separate.",
+            "Diese Seite führt frühere Kennungen zusammen, wenn Quelldatensätze, Beziehungen und Angaben zu verknüpften Entitäten dieselbe Identität belegen. Identitäten mit unterschiedlichen oder uneindeutigen Normdatenzuordnungen sind getrennt erfasst.")}</p>
+          <ul className="actor-identity-alias-list" aria-label={t("actor.identity.aliasList", "Retained legacy MODAVIS identifiers", "Beibehaltene frühere MODAVIS-Kennungen")}>
+            {aliases.map((alias) => (
+              <li key={alias.mdvsId}>
+                <a href={`/entity/${actor.category}/${encodeURIComponent(alias.mdvsId)}`}>{alias.mdvsId}</a>
+                <small>{t("actor.identity.sharedEvidence",
+                  "{count, plural, one {# shared evidence signature} other {# shared evidence signatures}}",
+                  "{count, plural, one {# gemeinsame Belegsignatur} other {# gemeinsame Belegsignaturen}}",
+                  { count: alias.sharedEvidenceCount })}</small>
+              </li>
+            ))}
+          </ul>
+          {actor.resolvedFromMdvsId && <p className="muted">{t("actor.identity.openedFrom",
+            "Opened from legacy identifier {id}.", "Über die frühere Kennung {id} aufgerufen.", { id: actor.resolvedFromMdvsId })}</p>}
+          <p className="actor-identity-count-scope">{t("actor.identity.countScope",
+            "Stored relationship rows include alias-retained evidence. Distinct connected entities group repeated rows by target. Compact previews show only displayed relationship summaries.",
+            "Die Zahl der gespeicherten Beziehungen schließt Belege zu früheren Kennungen ein. Bei der Zahl verknüpfter Entitäten wird jedes Ziel einmal gezählt. Kompakte Vorschauen berücksichtigen die angezeigten Beziehungsübersichten.")}</p>
+        </div>
+      </PublicModal>}
+    </>
+  );
+}
+
 function CanonicalActorPage({ category, id, staffMode }: { category: string; id: string; staffMode: boolean }) {
   const { t, formatNumber } = useUiLocale();
   const [actor, setActor] = useState<CanonicalActorDetail | null>(null);
@@ -13683,6 +13727,7 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
                 ? <span>{actor.kind === "source_backed_place" ? "Source place key" : "Source actor key"}</span>
                 : <ExplainedLabel label="MDVS ID" topic="mdvsId" onOpen={setInfoTopic} />}
               <IdentifierCopy id={actor.mdvsId || id} />
+              {Boolean(actor.identityAliases?.length) && <ActorIdentityDetails key={id} actor={actor} />}
             </div>
             <div><ExplainedLabel label="Type" topic="entityType" onOpen={setInfoTopic} /><strong>{sourceBacked && !["person", "organization"].includes(actor.entityTypeCode || actor.entityType) ? (actor.entityTypeLabel || "Source-mentioned actor") : <a href={`/vocab/modavis_entity_types/concepts/${encodeURIComponent(actor.entityTypeCode || actor.entityType)}`}>{actor.entityTypeLabel || friendlyLabel(actor.entityType)}</a>}</strong></div>
             {staffMode && <div><ExplainedLabel label="Promotion" topic="promotion" onOpen={setInfoTopic} /><strong>{friendlyLabel(actor.promotionState || actor.status || "promoted")}</strong></div>}
@@ -13734,31 +13779,6 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
               </div>
             </section>
           ))}
-          {(actor.identityAliases ?? []).length > 0 && (
-            <section className="canonical-resolution-banner" aria-label="Release identity resolution">
-              <div>
-                <span className="entity-state-chip entity-state-canonical">
-                  {actor.identityProjection?.releaseVersion
-                    ? `Release ${actor.identityProjection.releaseVersion} resolved identity`
-                    : "Release-scoped resolved identity"}
-                </span>
-                <h3>Legacy MODAVIS {actor.identityAliases?.length === 1 ? "identifier" : "identifiers"} retained</h3>
-                <p>
-                  This page combines only the legacy identities whose source-record, relationship, and related-entity evidence supports the retained canonical identity. Different or ambiguous authority identities remain separate.
-                </p>
-                <small>Count scope: stored relationship rows include alias-retained evidence; distinct connected entities group repeated rows by target; compact previews show only displayed relationship summaries.</small>
-                {actor.resolvedFromMdvsId && <small>Opened from legacy identifier {actor.resolvedFromMdvsId}.</small>}
-              </div>
-              <ul className="actor-identity-alias-list" aria-label="Retained legacy MODAVIS identifiers">
-                {(actor.identityAliases ?? []).map((alias) => (
-                  <li key={alias.mdvsId}>
-                    <a href={`/entity/${actor.category}/${encodeURIComponent(alias.mdvsId)}`}>{alias.mdvsId}</a>
-                    <small>{formatInteger(alias.sharedEvidenceCount)} shared evidence signature{alias.sharedEvidenceCount === 1 ? "" : "s"}</small>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
           {sourceBacked && actor.canonicalResolution?.canonicalUrl && (
             <section className="canonical-resolution-banner" aria-label={actor.kind === "source_backed_place" ? "Canonical place resolution" : "Canonical actor resolution"}>
               <div>

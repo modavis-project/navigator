@@ -9,9 +9,11 @@ from types import SimpleNamespace
 import pytest
 
 from navigator_app import db
+from navigator_app.config import Settings, load_settings
 from navigator_app.fixture_contract import AUTHORITY, RELEASE
 from navigator_app.identity_ledger import IdentityLedgerResolver
 from navigator_app.identity_lookup import build_lookup, lookup_path, sha256_file
+from navigator_app.public_repository import PublicReleaseRepository
 from navigator_app.uri_policy import UriPolicy
 from tools.fixture_support import FIXTURE, build_ledger
 
@@ -116,7 +118,7 @@ def test_stale_index_falls_back_to_the_immutable_ledger(tmp_path):
     assert sha256_file(supplied) == supplied_sha256
 
 
-def test_cli_builds_in_a_separate_staging_directory(tmp_path):
+def test_cli_builds_in_a_separate_staging_directory(tmp_path, monkeypatch):
     source = tmp_path / "ledger.sqlite"
     digest = make_ledger(source)
     staging = tmp_path / "staging"
@@ -128,8 +130,13 @@ def test_cli_builds_in_a_separate_staging_directory(tmp_path):
     assert output.is_file()
     assert not lookup_path(source).exists()
     assert sha256_file(source) == digest
-    output.rename(lookup_path(source))
-    assert IdentityLedgerResolver(source, policy=POLICY, expected_sha256=digest).lookup == lookup_path(source)
+    monkeypatch.setenv("NAVIGATOR_IDENTIFIER_LOOKUP_PATH", str(output))
+    assert load_settings().identifier_lookup_path == str(output)
+    settings = Settings(identifier_ledger_path=str(source), identifier_ledger_sha256=digest,
+                        identifier_lookup_path=str(output), uri_release_version=RELEASE)
+    resolver = PublicReleaseRepository(settings)._ledger()
+    assert resolver.lookup == output
+    assert resolver.resolve(ORGAN.lower())["identityMdvsId"] == ORGAN
 
 
 def test_corrupt_index_falls_back_before_and_after_startup(tmp_path):

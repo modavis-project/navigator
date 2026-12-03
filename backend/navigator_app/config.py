@@ -67,6 +67,7 @@ class Settings:
     ontology_base_url: str = "https://w3id.org/modavis/ontology/0.1.0"
     identifier_ledger_path: str | None = None
     identifier_ledger_sha256: str | None = DEFAULT_RELEASE_1_5_IDENTIFIER_LEDGER_SHA256
+    identifier_lookup_path: str | None = None
     uri_policy_key: str = "auto"
     uri_policy_version: str = "auto"
     public_source_release_version: str | None = None
@@ -188,6 +189,7 @@ def load_settings() -> Settings:
             os.getenv("NAVIGATOR_IDENTIFIER_LEDGER_SHA256")
             or DEFAULT_RELEASE_1_5_IDENTIFIER_LEDGER_SHA256
         ).strip().lower(),
+        identifier_lookup_path=os.getenv("NAVIGATOR_IDENTIFIER_LOOKUP_PATH") or None,
         uri_policy_key=(os.getenv("NAVIGATOR_URI_POLICY_KEY") or "auto").strip(),
         uri_policy_version=(os.getenv("NAVIGATOR_URI_POLICY_VERSION") or "auto").strip(),
         public_source_release_version=os.getenv("NAVIGATOR_PUBLIC_SOURCE_RELEASE_VERSION") or None,

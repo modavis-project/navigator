@@ -324,6 +324,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             self.policy,
             self.settings.identifier_ledger_sha256,
             ledger_release,
+            self.settings.identifier_lookup_path,
         )
 
     def assert_ready(self) -> dict[str, Any]:

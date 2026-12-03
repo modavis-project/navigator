@@ -29,6 +29,7 @@ class IdentityLedgerResolver:
         policy: UriPolicy,
         expected_sha256: str | None = None,
         source_release: str | None = None,
+        lookup_index: str | Path | None = None,
     ):
         self.path = Path(path).expanduser().resolve()
         self.policy = policy
@@ -47,7 +48,7 @@ class IdentityLedgerResolver:
                 raise IdentityLedgerError("configured identity ledger SHA-256 does not match")
         self._verify_contract()
         self.lookup = None
-        index = lookup_path(self.path)
+        index = Path(lookup_index).expanduser().resolve() if lookup_index else lookup_path(self.path)
         if index.is_file() and lookup_matches(index, ledger_sha256 or sha256_file(self.path)):
             self.lookup = index
 
@@ -290,9 +291,14 @@ class IdentityLedgerResolver:
 
 @lru_cache(maxsize=8)
 def cached_ledger_resolver(
-    path: str, policy: UriPolicy, expected_sha256: str | None = None, source_release: str | None = None
+    path: str,
+    policy: UriPolicy,
+    expected_sha256: str | None = None,
+    source_release: str | None = None,
+    lookup_index: str | None = None,
 ) -> IdentityLedgerResolver:
-    return IdentityLedgerResolver(path, policy=policy, expected_sha256=expected_sha256, source_release=source_release)
+    return IdentityLedgerResolver(path, policy=policy, expected_sha256=expected_sha256,
+                                  source_release=source_release, lookup_index=lookup_index)
 
 
 def resolve_from_optional_ledger(

@@ -77,9 +77,10 @@ python3 backend/navigator_app/identity_lookup.py \
   --output /path/to/staging/ledger.sqlite.lookup.sqlite
 ```
 
-Mount the index read-only alongside the ledger at `<ledger-path>.lookup.sqlite`
-and restart the backend to activate it. The application uses the verified ledger
-directly when the index is missing or belongs to a different ledger.
+Mount the index read-only at `<ledger-path>.lookup.sqlite` or set
+`NAVIGATOR_IDENTIFIER_LOOKUP_PATH` to a separate read-only mount. Restart the
+backend to activate it. The application uses the verified ledger directly when
+the index is missing or belongs to a different ledger.
 
 ## Public hosting
 

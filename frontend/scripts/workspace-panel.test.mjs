@@ -16,6 +16,7 @@ const compile = name => ts.transpileModule(readFileSync(new URL(`../src/${name}.
 
 function load(options={}) {
   const listeners = new Map(), store = new Map(options.saved ? [['modavis.research-workspace.v1',options.saved]] : []);
+  const contextReads = [];
   const slots=[],effects=[];let cursor=0;
   const mockReact={...React,
     useState(initial){const index=cursor++;if(!slots[index])slots[index]={value:typeof initial==='function'?initial():initial};return [slots[index].value,value=>{slots[index].value=typeof value==='function'?value(slots[index].value):value;}];},
@@ -29,8 +30,10 @@ function load(options={}) {
   const storage={getItem(key){return store.get(key)??null;},setItem(key,value){if(options.writeFails)throw new Error('Storage unavailable');store.set(key,value);}};
   const modules=new Map();
   const scope={URL,URLSearchParams,Blob,AbortController,DOMException,Error,CustomEvent,window,document,location,localStorage:storage,setTimeout,clearTimeout,requestAnimationFrame:callback=>callback()};
-  const api={publicGetJson:async path=>{
+  const api={publicGetJson:async (path,signal)=>{
     assert.equal(path,'/api/workbench/context');
+    contextReads.push(signal);
+    if(options.context) return options.context();
     if(options.pod===false)throw new Error('POD binding unavailable');
     return {publicCoreSha256:options.podCore||core,occurrenceAssessmentSha256:assessment};
   }};
@@ -45,10 +48,10 @@ function load(options={}) {
   const render=()=>{cursor=0;return panel.ResearchWorkspace();};
   const flush=()=>{for(const item of effects.splice(0)){item.cleanup?.();slots[item.index].cleanup=item.effect();}};
   const html=tree=>renderToStaticMarkup(tree);
-  async function mounted(){render();flush();await Promise.resolve();await Promise.resolve();await Promise.resolve();await new Promise(resolve=>setTimeout(resolve,0));render();flush();}
+  async function mounted(){render();flush();await new Promise(resolve=>setTimeout(resolve,0));render();flush();}
   function open(){window.dispatchEvent(new CustomEvent('modavis:workspace-open'));const tree=render();flush();return tree;}
   function unmount(){for(const item of slots)item?.cleanup?.();}
-  return {panel,model,scope,store,render,flush,mounted,open,unmount,html};
+  return {panel,model,scope,store,render,flush,mounted,open,unmount,html,contextReads};
 }
 const base=load(),panel=base.panel,model=base.model;
 const render=(Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
@@ -112,7 +115,32 @@ test('contextual save acknowledges persistence and preserves all six legacy item
     const originalData=JSON.parse(original);assert.deepEqual(JSON.parse(JSON.stringify(saved.records)),originalData.records);assert.deepEqual(JSON.parse(JSON.stringify(saved.accounts)),originalData.accounts);assert.deepEqual(JSON.parse(JSON.stringify(saved.views.slice(0,2))),originalData.views);
     assert.equal(saved.views[2].binding.snapshot,reference);assert.equal(local.store.get(local.model.WORKSPACE_BACKUP_KEY),original);
     assert.doesNotMatch(local.html(local.render()),/role="dialog"/);
-    const open=local.html(local.open());assert.match(open,/separately pinned vocabulary references can still be reopened/i);assert.match(open,/Pipe-organ instrument type/);
+    assert.equal(local.contextReads.length,0);
+    local.open();await local.mounted();
+    const open=local.html(local.render());assert.match(open,/separately pinned vocabulary references can still be reopened/i);assert.match(open,/Pipe-organ instrument type/);
+    assert.equal(local.contextReads.length,1);
+  }finally{local.unmount();}
+});
+
+test('opening the workspace and keeping the first POD record share one verified context read',async()=>{
+  let resolve;
+  const local=load({context:()=>new Promise(accept=>{resolve=accept;})});
+  try{
+    await local.mounted();
+    assert.equal(local.contextReads.length,0);
+    local.open();
+    local.scope.window.dispatchEvent(new local.scope.CustomEvent('modavis:workspace-add',{detail:{
+      kind:'organ',id:'MDVS:ENTY:TEST-0001-A',title:'New organ',url:'/organs/TEST-0001-A',
+    }}));
+    assert.equal(local.contextReads.length,1);
+    assert.equal(local.store.has(local.model.WORKSPACE_KEY),false);
+    resolve({publicCoreSha256:core,occurrenceAssessmentSha256:assessment});
+    await local.mounted();
+    const saved=local.model.parseWorkspace(local.store.get(local.model.WORKSPACE_KEY));
+    assert.equal(saved.snapshot,core);
+    assert.equal(saved.assessment,assessment);
+    assert.equal(saved.records[0].title,'New organ');
+    assert.equal(local.contextReads.length,1);
   }finally{local.unmount();}
 });
 
@@ -200,6 +228,7 @@ test('the German workspace localizes controls, notices and independent reference
   try {
     await local.mounted();
     assert.match(local.html(local.open()), /Research workspace/);
+    await local.mounted();
     options.locale = 'de';
     const german = local.html(local.render());
     assert.match(german, /Recherche-Arbeitsbereich schließen/);

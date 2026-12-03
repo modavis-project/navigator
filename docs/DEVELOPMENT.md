@@ -108,10 +108,15 @@ copies using the same verified response.
   --read-snapshot "$NAVIGATOR_CANDIDATE_READ_SNAPSHOT" --dist frontend/dist
 ```
 
-The public shell can then start using the paired release while the live
-metadata request is pending. The live API remains available to unsealed builds.
-Seal fresh output whenever the paired reader changes. Publish the shell and
-reader together. Nginx revalidates the shell on navigation.
+The paired release and exact whole-dataset counts in the shell replace the
+initial metadata requests. The sealer verifies the discovery response's
+`X-MODAVIS-POD-Snapshot` against the reader's `readSnapshot`. Older readers
+without the response header produce a release-only bootstrap, and unsealed
+builds load both documents from the API. Workbench context is fetched when the
+workbench or workspace is used so its independent bindings stay current.
+Seal fresh output whenever the paired reader changes and deploy the shell and
+reader together. Nginx revalidates the shell on navigation, and Navigator
+rechecks release context when a long-lived tab returns to the foreground.
 
 Capture the default map's low-zoom vector tiles from the same reader for the
 frontend deployment package:

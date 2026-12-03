@@ -6,6 +6,7 @@ Only temporary files and unprivileged loopback listeners are used.
 """
 
 import contextlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -78,11 +79,17 @@ class DNSHandler(socketserver.BaseRequestHandler):
 
 class Backend(BaseHTTPRequestHandler):
     def do_GET(self):
-        payload = json.dumps({"path": self.path, "headers": dict(self.headers)}).encode()
+        payload = json.dumps({
+            "path": self.path, "headers": dict(self.headers), "request": self.client_address[1],
+        }).encode()
         status = self.server.readiness if self.path == "/api/health/ready" else 200
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(payload)))
+        if self.path in {"/api/release-context", "/api/discovery/context"}:
+            self.send_header("X-Accel-Expires", "30")
+            self.send_header("Cache-Control", "private, no-cache")
+            self.send_header("Vary", "Cookie, Authorization, X-MODAVIS-POD-Snapshot")
         self.end_headers()
         self.wfile.write(payload)
 
@@ -156,7 +163,7 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
         req = Request(f"http://127.0.0.1:{frontend_port}{path}",
                       headers={"X-Forwarded-Proto": "https", **(headers or {})}, method=method)
         try:
-            return opener.open(req, timeout=2)
+            return opener.open(req, timeout=5)
         except HTTPError as response:
             return response
 
@@ -174,7 +181,30 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
             result = subprocess.run(["sh", "-c", health_command], capture_output=True, timeout=15)
             assert (result.returncode == 0) == expected
 
-    backend = ThreadingHTTPServer(("127.0.0.1", 0), Backend)
+    held_route = "/api/workbench/fixture-held"
+    held_reads = threading.Semaphore(0)
+    finish_reads = threading.Event()
+    live_tile = overview_url.replace(snapshot, "b" * 64)
+    hold_tiles = threading.Event()
+    held_tiles = threading.Semaphore(0)
+    finish_tiles = threading.Event()
+
+    class HeldReadBackend(Backend):
+        def do_GET(self):
+            if self.path == held_route:
+                held_reads.release()
+                if not finish_reads.wait(timeout=4):
+                    self.send_error(504)
+                    return
+            if self.path == live_tile and hold_tiles.is_set():
+                held_tiles.release()
+                if not finish_tiles.wait(timeout=4):
+                    self.send_error(504)
+                    return
+            super().do_GET()
+
+    backend = ThreadingHTTPServer(("127.0.0.1", 0), HeldReadBackend)
+    backend.socket.listen(32)
     backend.readiness = 200
     with running(backend), running(DNS(("127.0.0.1", 0), DNSHandler)) as dns:
         # Bind the frontend, DNS and cache to the disposable fixture.
@@ -184,11 +214,15 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
         source = source.replace("navigator-backend:8506", f"navigator-backend:{backend.server_port}")
         source = source.replace("/usr/share/nginx/html", str(html))
         source = source.replace("/var/cache/nginx/navigator-basemap", str(tmp_path / "basemap-cache"))
-        # With a one-minute refill, the expensive-route burst is deterministic
-        # even when the requests below run on a slow CI worker.
-        original_rate = "zone=navigator_expensive:1m rate=12r/s;"
+        source = source.replace("/var/cache/nginx/navigator-context", str(tmp_path / "context-cache"))
+        # A slow per-route refill and a small in-flight limit make it possible
+        # to exercise both admission boundaries with few fixture requests.
+        original_rate = "zone=navigator_expensive_by_route:1m rate=8r/s;"
         assert original_rate in source
-        source = source.replace(original_rate, "zone=navigator_expensive:1m rate=1r/m;")
+        source = source.replace(original_rate, "zone=navigator_expensive_by_route:1m rate=1r/m;")
+        original_conn = "limit_conn navigator_expensive_by_route_inflight 8;"
+        assert original_conn in source
+        source = source.replace(original_conn, "limit_conn navigator_expensive_by_route_inflight 2;")
         image_certificate_bundle = Path("/etc/ssl/certs/ca-certificates.crt")
         if not image_certificate_bundle.is_file():
             native_certificate_bundle = ssl.get_default_verify_paths().cafile
@@ -203,6 +237,8 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
         test_user = "user root;\n" if os.geteuid() == 0 else ""
         config.write_text(test_user + "daemon off;\nworker_processes 1;\nerror_log stderr warn;\npid nginx.pid;\n"
                           "events { worker_connections 64; }\nhttp { access_log off;\n"
+                          "client_body_temp_path client-body;\nproxy_temp_path proxy;\n"
+                          "fastcgi_temp_path fastcgi;\nuwsgi_temp_path uwsgi;\nscgi_temp_path scgi;\n"
                           "proxy_connect_timeout 250ms;\n" + source + "\n}\n")
         log = (tmp_path / "nginx.log").open("w+")
         process = subprocess.Popen([nginx, "-p", str(tmp_path) + "/", "-c", str(config)], stdout=log, stderr=log)
@@ -247,6 +283,27 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
             dns.address = "127.0.0.1"
             eventually(lambda: request("/api/health/ready")[0] == 200)
             healthy(True)
+
+            for path in ("/api/release-context", "/api/discovery/context"):
+                with open_response(path) as first:
+                    body = first.read()
+                    assert first.headers["X-Navigator-Context-Cache"] == "MISS"
+                    assert first.headers["Cache-Control"] == "private, no-cache"
+                with open_response(path) as second:
+                    assert second.headers["X-Navigator-Context-Cache"] == "HIT"
+                    assert second.read() == body
+            for headers in (
+                {"Authorization": "Bearer example"}, {"Accept-Profile": "test"},
+                {"X-MODAVIS-POD-Snapshot": snapshot}, {"Cache-Control": "no-cache"},
+            ):
+                with open_response("/api/discovery/context", headers=headers) as response:
+                    assert response.headers["X-Navigator-Context-Cache"] == "BYPASS"
+            for path, state in (
+                ("/api/discovery/context?snapshot=fixture", "BYPASS"),
+                ("/api/workbench/context", "MISS"), ("/api/workbench/context", "MISS"),
+            ):
+                with open_response(path) as response:
+                    assert response.headers["X-Navigator-Context-Cache"] == state
 
             paths = [
                 "/api/echo/a%20b?q=a%2Fb&limit=1&same=one&same=two&empty=",
@@ -310,20 +367,54 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
             with open_response("/api/organs", headers={"User-Agent": "Claude-SearchBot"}, method="HEAD") as response:
                 assert response.status == 403 and response.read() == b""
 
-            for attempt in range(22):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                held = [pool.submit(request, held_route) for _ in range(2)]
+                try:
+                    assert held_reads.acquire(timeout=2)
+                    assert held_reads.acquire(timeout=2)
+                    assert request(held_route)[0] == 429
+                    assert request("/api/entities/search?q=fixture")[0] == 200
+                finally:
+                    finish_reads.set()
+                assert [future.result()[0] for future in held] == [200, 200]
+
+            resolvers = ("/api/id/fixture", "/api/aliases/people/fixture",
+                         "/resolve/entity/fixture", "/api/public/resources")
+            for attempt in range(18):
                 with open_response(
-                    "/api/id/fixture",
+                    resolvers[attempt % len(resolvers)],
                     headers={"X-Forwarded-For": f"192.0.2.{attempt + 1}", "User-Agent": "ResearchClient/1.0"},
                 ) as response:
-                    if attempt < 21:
-                        assert response.status == 200
-                    else:
-                        assert response.status == 429
+                    if response.status == 429:
+                        assert attempt > 0
                         assert int(response.headers["Retry-After"]) > 0
                         assert json.load(response)["dataset"] == zenodo
+                        break
+                    assert response.status == 200
+            else:
+                pytest.fail("The resolution aliases must share one rate budget")
+            for alias in resolvers:
+                assert request(alias)[0] == 429
             assert request("/api/health/ready")[0] == 200
             assert request("/api/discovery/context")[0] == 200
-            assert request(overview_url) == (200, tile_content)
+            # Let the shared bucket refill. A full viewport can request
+            # sixteen live tiles in parallel, even with stricter limits
+            # on concurrent map summaries and other costly route families.
+            time.sleep(2)
+            hold_tiles.set()
+            with ThreadPoolExecutor(max_workers=16) as pool:
+                tiles = [pool.submit(request, live_tile) for _ in range(16)]
+                try:
+                    assert all(held_tiles.acquire(timeout=2) for _ in tiles)
+                    status, body = request(live_tile)
+                    assert status == 429
+                    assert json.loads(body)["dataset"] == zenodo
+                    assert request(overview_url) == (200, tile_content)
+                    assert request("/api/map/marker-style.json")[0] == 200
+                    assert request("/api/health/live")[0] == 200
+                finally:
+                    finish_tiles.set()
+                assert [future.result()[0] for future in tiles] == [200] * len(tiles)
         except Exception:
             log.flush()
             log.seek(0)

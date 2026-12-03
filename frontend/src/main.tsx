@@ -13,8 +13,8 @@ import "./publicDesign.css";
 const Release11EvidencePage = lazy(() => import("./Release11EvidencePage").then(module => ({ default: module.Release11EvidencePage })));
 const evidenceRoute = window.location.pathname.replace(/\/+$/, "") === "/release-1-1/evidence";
 const germanPreview = (import.meta.env.DEV || import.meta.env.MODE === "german-review") && !evidenceRoute;
-const initialReleaseContext = evidenceRoute ? null : readReleaseBootstrap(document);
-if (initialReleaseContext) jsonRequestCache.setPublicSnapshot(initialReleaseContext.readSnapshot);
+const releaseBootstrap = evidenceRoute ? null : readReleaseBootstrap(document);
+if (releaseBootstrap) jsonRequestCache.setPublicSnapshot(releaseBootstrap.context.readSnapshot);
 
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
@@ -22,7 +22,7 @@ createRoot(document.getElementById("root")!).render(
       <RouteBoundary root>
         {evidenceRoute
           ? <Suspense fallback={<LoadingContent kind="article" label="Loading release evidence…" />}><Release11EvidencePage /></Suspense>
-          : <App initialReleaseContext={initialReleaseContext} />}
+          : <App releaseBootstrap={releaseBootstrap} />}
       </RouteBoundary>
     </UiLocaleProvider>
   </React.StrictMode>

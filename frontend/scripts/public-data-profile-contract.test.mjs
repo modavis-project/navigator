@@ -53,18 +53,26 @@ test("the startup HTML accepts only complete active public release metadata", ()
     documentationPolicy: "See the dataset record.", title: "About the data", summary: "Browse records.",
     changeFocus: "Explore areas.", capabilities: ["map"], limitations: [], countDefinitions: [],
   };
-  const read = value => runtime.exports.readReleaseBootstrap({
+  const read = body => runtime.exports.readReleaseBootstrap({
     getElementById: id => {
       assert.equal(id, "navigator-release-bootstrap");
-      return { matches: () => true, textContent: JSON.stringify({ version: 1, context: value }) };
+      return { matches: () => true, textContent: JSON.stringify(body) };
     },
   });
-  assert.equal(read(context).readSnapshot, context.readSnapshot);
+  const legacy = { version: 1, context };
+  assert.equal(read(legacy).context.readSnapshot, context.readSnapshot);
+  assert.equal(read(legacy).globalCounts, undefined);
+  const globalCounts = { organs: 20, sourceEvidence: 30, withMedia: 10, mapped: 15 };
+  const current = { version: 2, context, globalCounts };
+  assert.deepEqual(JSON.parse(JSON.stringify(read(current))), { context, globalCounts });
   for (const badContext of [
     { ...context, readSnapshot: "unknown" }, { ...context, publicationAuthorized: false },
     { ...context, capabilities: ["authentication"] }, { ...context, countDefinitions: undefined },
   ]) {
-    assert.equal(read(badContext), null);
+    assert.equal(read({ ...current, context: badContext }), null);
+  }
+  for (const badCounts of [undefined, { ...globalCounts, mapped: -1 }, { ...globalCounts, organs: "20" }]) {
+    assert.equal(read({ ...current, globalCounts: badCounts }), null);
   }
 });
 

@@ -28,6 +28,7 @@ CONTEXT = {
     "limitations": [],
     "countDefinitions": [],
 }
+COUNTS = {"organs": 20, "sourceEvidence": 30, "withMedia": 10, "mapped": 15}
 
 
 @pytest.fixture
@@ -40,9 +41,12 @@ def reader():
                 self.send_header("Location", "/unexpected")
                 self.end_headers()
                 return
-            payload = json.dumps(self.server.context).encode()
+            discovery = self.path == "/api/discovery/context"
+            payload = json.dumps(self.server.discovery if discovery else self.server.context).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
+            if discovery and self.server.discovery_snapshot is not None:
+                self.send_header("X-MODAVIS-POD-Snapshot", self.server.discovery_snapshot)
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
@@ -54,6 +58,8 @@ def reader():
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         server.redirect = False
         server.context = CONTEXT.copy()
+        server.discovery = {"globalCounts": COUNTS, "globalCountsScope": "whole_dataset"}
+        server.discovery_snapshot = CONTEXT["readSnapshot"]
         server.seen = seen
         server.origin = f"http://127.0.0.1:{server.server_port}"
         thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
@@ -75,16 +81,39 @@ def build(tmp_path, name):
 def test_seals_independent_shells_with_one_verified_script_safe_payload(tmp_path, reader):
     first, second = (build(tmp_path, name) for name in ("a", "b"))
     seal(reader.origin, CONTEXT["releaseVersion"], CONTEXT["readSnapshot"], [first, second])
-    assert reader.seen == [("/api/release-context", "application/json", None)]
+    assert reader.seen == [(route, "application/json", None) for route in ("/api/release-context", "/api/discovery/context")]
 
     html = (first / "index.html").read_bytes()
     assert html == (second / "index.html").read_bytes()
     assert html.count(b"</script>") == 1
     start = f'<script type="application/json" id="{BOOTSTRAP_ID}">'.encode()
     payload = html.split(start, 1)[1].split(b"</script>", 1)[0]
-    assert json.loads(payload) == {"version": 1, "context": CONTEXT}
+    assert json.loads(payload) == {"version": 2, "context": CONTEXT, "globalCounts": COUNTS}
     assert b"<" not in payload
     assert html.replace(start + payload + b"</script>\n", b"").decode() == HTML
+
+
+def test_unbound_discovery_allows_only_the_legacy_release_bootstrap(tmp_path, reader):
+    dist = build(tmp_path, "dist")
+    reader.discovery_snapshot = None
+    seal(reader.origin, CONTEXT["releaseVersion"], CONTEXT["readSnapshot"], [dist])
+    html = (dist / "index.html").read_text(encoding="utf-8")
+    assert '"version":1' in html
+    assert '"globalCounts"' not in html
+
+
+@pytest.mark.parametrize("snapshot,discovery", [
+    ("f" * 64, {"globalCounts": COUNTS, "globalCountsScope": "whole_dataset"}),
+    (CONTEXT["readSnapshot"], {"globalCounts": {**COUNTS, "organs": True}, "globalCountsScope": "whole_dataset"}),
+    (CONTEXT["readSnapshot"], {"globalCounts": COUNTS, "globalCountsScope": "filtered"}),
+])
+def test_discovery_must_bind_exact_whole_dataset_counts(tmp_path, reader, snapshot, discovery):
+    dist = build(tmp_path, "dist")
+    reader.discovery_snapshot = snapshot
+    reader.discovery = discovery
+    with pytest.raises(ValueError, match="invalid public dataset counts"):
+        seal(reader.origin, CONTEXT["releaseVersion"], CONTEXT["readSnapshot"], [dist])
+    assert (dist / "index.html").read_text(encoding="utf-8") == HTML
 
 
 @pytest.mark.parametrize("change", [

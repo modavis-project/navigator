@@ -55,26 +55,39 @@ publishing a newer POD release. Disallowing crawling can reduce discovery of
 individual Navigator records in search engines.
 
 The web proxy rejects requests from recognized crawler user agents with HTTP 403
-and a direct dataset link. User agents are self-reported. The proxy also applies
-shared, header-independent budgets to dynamic routes, including REST,
-GraphQL, data representations and the local resolver. It admits 50 dynamic
-requests per second with a burst of 45. Costly searches, identifier lookups,
-area, research and export requests share a narrower budget of 12 per second,
-with a burst of 20 and at most 16 concurrent requests. Excess requests receive
-HTTP 429 with `Retry-After` and the bulk-download link. Static assets and local
-liveness and readiness probes have empty budget keys. The identifier and
-linked-data hosts have separate proxy policies.
+and a direct dataset link. User agents are self-reported. The proxy applies a
+shared, header-independent budget of 50 dynamic requests per second with a
+burst of 45. Costly requests share a narrower budget of 12 per second, with a
+burst of 20 and at most 16 concurrent requests. Separate buckets for search,
+maps and areas, research, exports and identifier resolution each permit 8 per
+second with a burst of 16 and up to 8 concurrent requests. Resolution aliases
+and equivalent API routes use the same bucket. Live tiles use the shared
+expensive budget so a MapLibre viewport can load up to 16 tiles in parallel.
+The lightweight world marker style uses the general dynamic budget. Area
+styles and map projects can compute summaries and use the expensive map
+budget. Excess requests receive HTTP 429
+with `Retry-After` and the bulk-download link. Static assets, served baked
+overview tiles and local liveness and readiness probes use no budget. A missing
+baked tile goes through the live map limits. The identifier and linked-data
+hosts have separate proxy policies.
 
 At the public edge, apply an additional per-client budget so one address
 cannot readily use the shared allowance. The Nginx Proxy Manager examples in
 [`frontend/ingress`](../frontend/ingress) permit 8 dynamic requests per second
-per client with a burst of 24. Copy the two snippets to the proxy's persistent
+per client with a burst of 24. Each costly route family has a per-client budget
+of 3 per second with a burst of 12 and up to 6 concurrent requests. Live tile
+requests use the general per-client budget and the web origin's shared
+expensive budget. Copy the two snippets to the proxy's persistent
 `/data/nginx/custom/` directory, include `npm-http.conf` from the existing
 `http_top.conf`, and include `npm-navigator.conf` in the Advanced configuration
 for the Navigator virtual host. Validate the rendered configuration with
 `nginx -t` before reload. The rate key uses the peer address after trusted
-ingress processing. Compare 429 rates, route latency and backend CPU during
-ordinary browsing before tightening the initial limits. Nginx's
+ingress processing. Apply the server snippet to Navigator's virtual host only,
+keep the web origin private, and calibrate trusted proxy networks at the public
+edge. Overview API requests use the general ingress budget. The web origin
+exempts confirmed baked tile hits from its budgets. Compare 429 rates,
+route latency and backend CPU during ordinary browsing before tightening the
+initial limits. Nginx's
 `limit_req_dry_run` and `limit_conn_dry_run` can observe the effect of
 tighter values during an isolated rollout.
 

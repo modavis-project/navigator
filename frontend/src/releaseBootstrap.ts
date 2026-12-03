@@ -1,4 +1,13 @@
-import type { ReleaseContext } from "./api";
+import type { DiscoveryContext, ReleaseContext } from "./api";
+
+type GlobalCounts = DiscoveryContext["globalCounts"];
+const countFields = ["organs", "sourceEvidence", "withMedia", "mapped"] as const;
+export const RELEASE_CONTEXT_REVALIDATE_MS = 5 * 60 * 1000;
+
+export type ReleaseBootstrap = {
+  context: ReleaseContext;
+  globalCounts?: GlobalCounts;
+};
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -26,12 +35,24 @@ function publicContext(value: unknown): value is ReleaseContext {
       record(item) && typeof item.label === "string" && typeof item.definition === "string");
 }
 
-export function readReleaseBootstrap(document: Document): ReleaseContext | null {
+function wholeDatasetCounts(value: unknown): value is GlobalCounts {
+  return record(value) && countFields.every(key => {
+    const count = value[key];
+    return typeof count === "number" && Number.isSafeInteger(count) && count >= 0;
+  });
+}
+
+export function readReleaseBootstrap(document: Document): ReleaseBootstrap | null {
   const element = document.getElementById("navigator-release-bootstrap");
   if (!element?.matches('script[type="application/json"]')) return null;
   try {
     const body: unknown = JSON.parse(element.textContent ?? "");
-    return record(body) && body.version === 1 && publicContext(body.context) ? body.context : null;
+    if (!record(body) || !publicContext(body.context)) return null;
+    if (body.version === 1) return { context: body.context };
+    if (body.version === 2 && wholeDatasetCounts(body.globalCounts)) {
+      return { context: body.context, globalCounts: body.globalCounts };
+    }
+    return null;
   } catch {
     return null;
   }

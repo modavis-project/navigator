@@ -8,6 +8,7 @@ import { ResearchWorkspace } from "./ResearchWorkspacePanel";
 import { RouteBoundary } from "./RouteBoundary";
 import { LoadingContent, UpdatingContent } from "./LoadingContent";
 import { jsonRequestCache } from "./requestCache";
+import { RELEASE_CONTEXT_REVALIDATE_MS, type ReleaseBootstrap } from "./releaseBootstrap";
 import { fetchDiscoveryContext } from "./api";
 import { PageFaq } from "./PageFaq";
 import { ActorRelationshipPages, useActorCollection } from "./actorCollections";
@@ -3232,13 +3233,14 @@ function rememberSidebarPreference(collapsed: boolean): void {
   catch { /* Navigation remains usable when this browser disables local storage. */ }
 }
 
-export function App({ initialReleaseContext = null }: { initialReleaseContext?: ReleaseContext | null } = {}) {
+export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBootstrap | null } = {}) {
   useDialogAccessibility();
   const { t, formatNumber } = useUiLocale();
   const initialStoredActorId = initialActorId();
   const [auth, setAuth] = useState<AuthSession>({ authenticated: false, account: null });
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const initialReleaseContext = releaseBootstrap?.context ?? null;
   const [releaseContext, setReleaseContext] = useState(initialReleaseContext);
   const releaseContextResolved = releaseContext !== null;
   const releaseReadKey = releaseContext?.readSnapshot ?? releaseContext?.releaseVersion;
@@ -3300,24 +3302,43 @@ export function App({ initialReleaseContext = null }: { initialReleaseContext?: 
   const [organFacetsRequested, setOrganFacetsRequested] = useState(false);
   useEffect(() => {
     let active = true;
-    const controller = new AbortController();
-    const deadline = window.setTimeout(() => controller.abort(), RELEASE_CONTEXT_TIMEOUT_MS);
-    setReleaseContextError(false);
-    fetchReleaseContext(controller.signal)
-      .then((value) => {
-        if (!active) return;
-        setReleaseContext(current => JSON.stringify(current) === JSON.stringify(value) ? current : value);
-      })
-      .catch(() => {
-        if (active && !initialReleaseContext) setReleaseContextError(true);
-      })
-      .finally(() => window.clearTimeout(deadline));
+    let request: AbortController | null = null;
+    let lastValidation = Date.now();
+    function validateRelease() {
+      if (request) return;
+      lastValidation = Date.now();
+      const controller = new AbortController();
+      request = controller;
+      const deadline = window.setTimeout(() => controller.abort(), RELEASE_CONTEXT_TIMEOUT_MS);
+      setReleaseContextError(false);
+      fetchReleaseContext(controller.signal)
+        .then(value => {
+          if (active) setReleaseContext(current => JSON.stringify(current) === JSON.stringify(value) ? current : value);
+        })
+        .catch(() => {
+          if (active && !initialReleaseContext) setReleaseContextError(true);
+        })
+        .finally(() => {
+          window.clearTimeout(deadline);
+          request = null;
+        });
+    }
+    function revisit() {
+      if (document.visibilityState === "visible" && Date.now() - lastValidation >= RELEASE_CONTEXT_REVALIDATE_MS) {
+        validateRelease();
+      }
+    }
+    // The shell revalidates on navigation; an older open tab can outlive it.
+    if (!releaseBootstrap?.globalCounts || releaseContextAttempt) validateRelease();
+    document.addEventListener("visibilitychange", revisit);
+    window.addEventListener("pageshow", revisit);
     return () => {
       active = false;
-      window.clearTimeout(deadline);
-      controller.abort();
+      request?.abort();
+      document.removeEventListener("visibilitychange", revisit);
+      window.removeEventListener("pageshow", revisit);
     };
-  }, [initialReleaseContext, releaseContextAttempt]);
+  }, [initialReleaseContext, releaseBootstrap, releaseContextAttempt]);
   const [entitySearchResult, setEntitySearchResult] = useState<{
     key: string;
     data: EntitySearchResponse | null;
@@ -3331,16 +3352,22 @@ export function App({ initialReleaseContext = null }: { initialReleaseContext?: 
   const [candidateInstitutions, setCandidateInstitutions] = useState<CandidateEntityGroupResponse | null>(null);
   const [explore, setExplore] = useState<ExploreResponse | null>(null);
   const [organExamples, setOrganExamples] = useState<{ items: OrganCard[]; builders?: OrganFacets["builders"] } | null>(null);
-  const [datasetCounts, setDatasetCounts] = useState<ExploreResponse["globalCounts"] | null>(null);
+  const sealedDatasetCounts = releaseContext?.readSnapshot === initialReleaseContext?.readSnapshot
+    ? releaseBootstrap?.globalCounts : undefined;
+  const [datasetCounts, setDatasetCounts] = useState<ExploreResponse["globalCounts"] | null>(sealedDatasetCounts ?? null);
   useEffect(() => {
     if (!publicDatasetProfile) return;
+    if (sealedDatasetCounts) {
+      setDatasetCounts(sealedDatasetCounts);
+      return;
+    }
     const controller = new AbortController();
     setDatasetCounts(null);
     fetchDiscoveryContext(controller.signal)
       .then(result => { if (!controller.signal.aborted) setDatasetCounts(result.globalCounts ?? null); })
       .catch(() => { /* Missing global statistics must not block access to records. */ });
     return () => controller.abort();
-  }, [publicDatasetProfile, releaseReadKey]);
+  }, [publicDatasetProfile, releaseReadKey, sealedDatasetCounts]);
   const [catalogReadModel, setCatalogReadModel] = useState<CatalogReadModelStatus | null>(null);
   const [catalogReadModelRefresh, setCatalogReadModelRefresh] = useState<CatalogReadModelRefreshState>({ loading: false });
   const [adminOperationsState, setAdminOperationsState] = useState<AdminOperationsState>({ loading: false });
@@ -5567,7 +5594,7 @@ export function App({ initialReleaseContext = null }: { initialReleaseContext?: 
           </RouteBoundary>
         </section>
       </main>
-      {publicDatasetProfile && <RouteBoundary label="your research workspace"><ResearchWorkspace mobileAnchor={mobileWorkspaceAnchor} /></RouteBoundary>}
+      {publicDatasetProfile && <RouteBoundary label="your research workspace"><ResearchWorkspace mobileAnchor={mobileWorkspaceAnchor} releaseReadKey={releaseReadKey} /></RouteBoundary>}
     </>
   );
 }

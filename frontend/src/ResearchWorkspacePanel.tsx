@@ -8,7 +8,10 @@ import {workbenchResultCount} from './workbenchLabels';
 import {publicGetJson} from './api';
 import './researchWorkspace.css';
 
-type Binding = {publicCoreSha256: string; occurrenceAssessmentSha256?: string; sourceReleaseVersion?: string};
+type Binding = {publicCoreSha256: string; occurrenceAssessmentSha256?: string};
+type VerifiedBinding = {value: Binding; releaseReadKey?: string; checkedAt: number};
+type BindingRequest = {controller: AbortController; releaseReadKey?: string; promise: Promise<Binding>};
+const BINDING_REUSE_MS = 60_000;
 type ViewSaveResult = {saved: true; persisted: boolean; message: string};
 type ViewSaveRequest = {view: NewWorkspaceView; resolve: (result: ViewSaveResult) => void; reject: (error: Error) => void};
 type WorkspaceNotice = [...Parameters<UiText>, englishDiagnostic?: string];
@@ -128,21 +131,23 @@ function WorkspaceTabs({tab,counts,onChange}: {tab:'views'|'records'|'accounts';
   return <nav className="rw-tabs" aria-label={t('workspace.tabs.label', 'Retained workspace items', 'Gespeicherte Einträge im Arbeitsbereich')}>{(['views','records','accounts'] as const).map(name=><button type="button" key={name} aria-pressed={tab===name} aria-controls={tab===name?'rw-'+name:undefined} onClick={()=>onChange(name)}><span>{t(`workspace.tabs.${name}`, labels[name][0], labels[name][1])}</span><b>{formatNumber(counts[name])}</b></button>)}</nav>;
 }
 
-export function ResearchWorkspace({mobileAnchor = null}: {mobileAnchor?: HTMLElement | null} = {}) {
+export function ResearchWorkspace({mobileAnchor = null, releaseReadKey}: {mobileAnchor?: HTMLElement | null; releaseReadKey?: string} = {}) {
   const {t, locale, formatNumber} = useUiLocale();
   const presentation = {t, locale};
   const translator = useRef(presentation);
   translator.current = presentation;
   const [state, setState] = useState<ResearchWorkspaceState | null>(null);
-  const [binding, setBinding] = useState<Binding | null>(null);
+  const [checkedBinding, setCheckedBinding] = useState<VerifiedBinding | null>(null);
+  const binding = checkedBinding?.releaseReadKey === releaseReadKey ? checkedBinding?.value : undefined;
   const [undo, setUndo] = useState<ResearchWorkspaceState | null>(null);
   const [open, setOpen] = useState(false), [notice, setNotice] = useState<WorkspaceNotice | null>(null), [bindingError, setBindingError] = useState<WorkspaceNotice | null>(null);
   const [saving, setSaving] = useState(false), [memoryOnly, setMemoryOnly] = useState(false);
   const memoryOnlyRef = useRef(false), unreadableRef = useRef(false), saveRequest = useRef<AbortController | null>(null);
   const [tab, setTab] = useState<'views' | 'records' | 'accounts'>('views');
   const closeRef = useRef<HTMLButtonElement>(null), dialogRef = useRef<HTMLDivElement>(null), importRef = useRef<HTMLInputElement>(null), previousFocus = useRef<HTMLElement | null>(null);
-  const stateRef = useRef(state), bindingRef = useRef(binding), bindingErrorRef = useRef(bindingError);
-  stateRef.current = state; bindingRef.current = binding; bindingErrorRef.current = bindingError;
+  const stateRef = useRef(state), bindingRef = useRef<VerifiedBinding | null>(null);
+  const bindingRequest = useRef<BindingRequest | null>(null), activeReleaseKey = useRef(releaseReadKey);
+  stateRef.current = state; activeReleaseKey.current = releaseReadKey;
   const matching = !!(state?.snapshot && binding && state.snapshot === binding.publicCoreSha256 && state.assessment === binding.occurrenceAssessmentSha256);
 
   function persist(value: ResearchWorkspaceState): boolean {
@@ -156,12 +161,60 @@ export function ResearchWorkspace({mobileAnchor = null}: {mobileAnchor?: HTMLEle
   }
   function show() { previousFocus.current = document.activeElement as HTMLElement; setOpen(true); }
   function close() { setOpen(false); requestAnimationFrame(() => previousFocus.current?.focus()); }
+  function ensureBinding(): Promise<Binding> {
+    const key = activeReleaseKey.current;
+    const verified = bindingRef.current;
+    if (verified && verified.releaseReadKey === key && Date.now() - verified.checkedAt < BINDING_REUSE_MS) {
+      return Promise.resolve(verified.value);
+    }
+    const inFlight = bindingRequest.current;
+    if (inFlight && inFlight.releaseReadKey === key) return inFlight.promise;
+    inFlight?.controller.abort();
+    bindingRef.current = null;
+    setCheckedBinding(null);
+    setBindingError(null);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    const promise = publicGetJson<{publicCoreSha256: unknown; occurrenceAssessmentSha256?: unknown}>('/api/workbench/context', controller.signal)
+      .then(data => {
+        controller.signal.throwIfAborted();
+        if (key !== activeReleaseKey.current) throw new DOMException('Research snapshot changed', 'AbortError');
+        const digest = /^[a-f0-9]{64}$/;
+        const core = data?.publicCoreSha256;
+        const assessment = data?.occurrenceAssessmentSha256;
+        if (typeof core !== 'string' || !digest.test(core)
+            || (assessment != null && (typeof assessment !== 'string' || !digest.test(assessment)))) {
+          throw new Error('The research snapshot has an invalid binding.');
+        }
+        const value = {publicCoreSha256: core, occurrenceAssessmentSha256: assessment ?? undefined};
+        const checked = {value, releaseReadKey: key, checkedAt: Date.now()};
+        bindingRef.current = checked;
+        setCheckedBinding(checked);
+        return value;
+      })
+      .catch(error => {
+        if (bindingRequest.current?.controller !== controller || key !== activeReleaseKey.current) throw error;
+        const problem = controller.signal.aborted
+          ? message('snapshot.timeout', 'The research snapshot could not be reached. Reopen the workspace to retry.',
+            'Der Datenstand für die Recherche war nicht erreichbar. Öffnen Sie den Arbeitsbereich erneut, um es noch einmal zu versuchen.')
+          : errorNotice(error, message('snapshot.unavailable', 'A verified research snapshot is unavailable.', 'Ein geprüfter Datenstand für die Recherche ist nicht verfügbar.'));
+        setBindingError(problem);
+        throw new WorkspaceActionError(problem);
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (bindingRequest.current?.controller === controller) bindingRequest.current = null;
+      });
+    bindingRequest.current = {controller, releaseReadKey: key, promise};
+    return promise;
+  }
   function current(independent = false) {
     if (unreadableRef.current) throw new WorkspaceActionError(unreadable);
     const saved = stateRef.current;
     if (independent) return saved || createReferenceWorkspace();
-    const active = bindingRef.current;
-    if (!active) throw new WorkspaceActionError(bindingErrorRef.current || loadingSnapshot);
+    const checked = bindingRef.current;
+    if (!checked || checked.releaseReadKey !== activeReleaseKey.current) throw new WorkspaceActionError(loadingSnapshot);
+    const active = checked.value;
     return saved ? bindWorkspaceDataset(saved, active.publicCoreSha256, active.occurrenceAssessmentSha256)
       : createWorkspace(active.publicCoreSha256, active.occurrenceAssessmentSha256);
   }
@@ -189,18 +242,6 @@ export function ResearchWorkspace({mobileAnchor = null}: {mobileAnchor?: HTMLEle
       setNotice(message('storage.unreadable', 'The saved workspace is unreadable. Import a verified workspace file or start a new workspace.',
         'Der gespeicherte Arbeitsbereich konnte nicht gelesen werden. Importieren Sie eine geprüfte Arbeitsbereichsdatei oder starten Sie einen neuen Arbeitsbereich.'));
     }
-    let disposed = false;
-    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000);
-    const snapshotUnavailable = message('snapshot.unavailable', 'A verified research snapshot is unavailable.', 'Ein geprüfter Datenstand für die Recherche ist nicht verfügbar.');
-    publicGetJson<Binding>('/api/workbench/context', controller.signal)
-      .then(data => { if (!disposed) { setBinding(data); setBindingError(null); } })
-      .catch(error => {
-        if (disposed) return;
-        setBindingError(controller.signal.aborted
-          ? message('snapshot.timeout', 'The research snapshot could not be reached. Reload the page to retry.',
-            'Der Datenstand für die Recherche war nicht erreichbar. Laden Sie die Seite neu, um es erneut zu versuchen.')
-          : errorNotice(error, snapshotUnavailable));
-      }).finally(() => clearTimeout(timer));
     const changed = () => {
       if (memoryOnlyRef.current) {
         setNotice(message('storage.unsavedBeforeReload', 'The open workspace contains changes that could not be stored. Export it before loading another browser copy.',
@@ -215,13 +256,36 @@ export function ResearchWorkspace({mobileAnchor = null}: {mobileAnchor?: HTMLEle
       }
     };
     const opened = () => show();
-    const record = (event: Event) => { show(); safely(() => { const value = (event as CustomEvent).detail as WorkspaceRecord; if (value.kind === 'view') { const result = retainResolvedView({title:value.title, url:value.url}); setTab('views'); setNotice(result.notice); } else { const persisted = persist(keepRecord(current(), value, location.origin)); setTab('records'); setNotice(persistenceNotice(persisted, message('record.saved', 'Record retained with this dataset snapshot.', 'Der Datensatz wurde mit diesem Datenstand gespeichert.'))); } }); };
-    const account = (event: Event) => { show(); setTab('accounts'); safely(() => { const value = (event as CustomEvent).detail as WorkspaceAccount; const persisted = persist(keepAccount(current(), value, location.origin)); setNotice(persistenceNotice(persisted, message('account.saved', 'Source account and exact revision retained.', 'Die Quellenbeschreibung wurde mit ihrer genauen Version gespeichert.'))); }); };
-    const view = (event: Event) => {
+    const record = async (event: Event) => {
+      show();
+      try {
+        const value = (event as CustomEvent).detail as WorkspaceRecord;
+        await ensureBinding();
+        if (value.kind === 'view') {
+          const result = retainResolvedView({title:value.title, url:value.url});
+          setTab('views'); setNotice(result.notice);
+        } else {
+          const persisted = persist(keepRecord(current(), value, location.origin));
+          setTab('records');
+          setNotice(persistenceNotice(persisted, message('record.saved', 'Record retained with this dataset snapshot.', 'Der Datensatz wurde mit diesem Datenstand gespeichert.')));
+        }
+      } catch (error) { setNotice(errorNotice(error, updateFailed)); }
+    };
+    const account = async (event: Event) => {
+      show(); setTab('accounts');
+      try {
+        const value = (event as CustomEvent).detail as WorkspaceAccount;
+        await ensureBinding();
+        const persisted = persist(keepAccount(current(), value, location.origin));
+        setNotice(persistenceNotice(persisted, message('account.saved', 'Source account and exact revision retained.', 'Die Quellenbeschreibung wurde mit ihrer genauen Version gespeichert.')));
+      } catch (error) { setNotice(errorNotice(error, updateFailed)); }
+    };
+    const view = async (event: Event) => {
       const request = (event as CustomEvent<ViewSaveRequest>).detail;
       if (!request || typeof request.resolve !== 'function' || typeof request.reject !== 'function') return;
       event.preventDefault();
       try {
+        if (!request.view.binding) await ensureBinding();
         const result = retainResolvedView(request.view);
         setTab('views'); setNotice(result.notice);
         request.resolve({saved: true, persisted: result.persisted, message: noticeText(result.notice, translator.current)});
@@ -232,8 +296,17 @@ export function ResearchWorkspace({mobileAnchor = null}: {mobileAnchor?: HTMLEle
       }
     };
     window.addEventListener(WORKSPACE_EVENT, changed); window.addEventListener('storage', changed); window.addEventListener('modavis:workspace-open', opened); window.addEventListener('modavis:workspace-add', record); window.addEventListener('modavis:workspace-account', account); window.addEventListener('modavis:workspace-view', view);
-    return () => { disposed = true; controller.abort(); clearTimeout(timer); window.removeEventListener(WORKSPACE_EVENT, changed); window.removeEventListener('storage', changed); window.removeEventListener('modavis:workspace-open', opened); window.removeEventListener('modavis:workspace-add', record); window.removeEventListener('modavis:workspace-account', account); window.removeEventListener('modavis:workspace-view', view); saveRequest.current?.abort(); };
+    return () => {
+      const request = bindingRequest.current;
+      bindingRequest.current = null;
+      request?.controller.abort();
+      window.removeEventListener(WORKSPACE_EVENT, changed); window.removeEventListener('storage', changed); window.removeEventListener('modavis:workspace-open', opened); window.removeEventListener('modavis:workspace-add', record); window.removeEventListener('modavis:workspace-account', account); window.removeEventListener('modavis:workspace-view', view); saveRequest.current?.abort();
+    };
   }, []);
+
+  useEffect(() => {
+    if (open) void ensureBinding().catch(() => undefined);
+  }, [open, releaseReadKey]);
 
   useEffect(() => {
     if (!open) return;
@@ -266,6 +339,7 @@ export function ResearchWorkspace({mobileAnchor = null}: {mobileAnchor?: HTMLEle
       if(vocabulary&&!directory){const exact=new URL(capture,location.origin);exact.hash=location.hash;capture=exact.pathname+exact.search+exact.hash;}
       const view = vocabulary ? await resolveVocabularyWorkspaceView(capture, controller.signal)
         : {title: document.title.replace(/\s*\|\s*MODAVIS Navigator$/, ''), url};
+      if (!view.binding) await ensureBinding();
       if (controller.signal.aborted) return;
       const currentUrl = location.pathname + location.search + location.hash;
       if (!sameWorkspaceLocation(url, currentUrl) && !sameWorkspaceLocation(capture, currentUrl) && !sameWorkspaceLocation(view.url, currentUrl)) throw new WorkspaceActionError(message('view.changed',

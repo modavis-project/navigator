@@ -486,6 +486,30 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
     def resolve_mdvs_id(self, identifier: str) -> dict[str, Any] | None:
         return self._ledger().resolve(identifier)
 
+    def identifier_profile_path(self, resolution: Mapping[str, Any]) -> str | None:
+        """Find a dedicated page for an exact, resolved generic entity."""
+        identifier = str(resolution.get("identityMdvsId") or "")
+        if (
+            self.settings.historical_release_mode
+            or resolution.get("canonicalRouteKind") != "entity"
+            or resolution.get("httpStatus") == 410
+            or not identifier.startswith("MDVS:ENTY:")
+        ):
+            return None
+
+        # A profile is a presentation of this identity, so use the terminal
+        # ledger ID verbatim and leave catalogue aliases out of the lookup.
+        with connect(self.settings) as conn:
+            matches = conn.execute(
+                f"""SELECT actor_type AS kind FROM {SCHEMA}.actor WHERE mdvs_id = %s
+                    UNION ALL
+                    SELECT 'organ' AS kind FROM {SCHEMA}.organ WHERE mdvs_id = %s""",
+                (identifier, identifier),
+            ).fetchall()
+        if len(matches) == 1 and matches[0]["kind"] in {"organ", "person", "organization"}:
+            return self.policy.human_route(matches[0]["kind"], identifier)
+        return None
+
     def resolve_route_alias(self, kind: str, slug: str) -> dict[str, Any] | None:
         return self._ledger().resolve_alias(kind, slug)
 

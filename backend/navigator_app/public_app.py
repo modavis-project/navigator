@@ -1588,7 +1588,12 @@ def create_public_app(
             resolved = repo.resolve_mdvs_id(identifier)
         except IdentityLedgerError as exc:
             return jsonify({"error": "identifier_ledger_invalid", "detail": str(exc)}), 503
-        return (jsonify(resolved), 200) if resolved else (jsonify({"error": "identifier_not_found"}), 404)
+        if not resolved:
+            return jsonify({"error": "identifier_not_found"}), 404
+        profile_path = repo.identifier_profile_path(resolved)
+        if profile_path:
+            resolved = {**resolved, "pageUrl": profile_path}
+        return jsonify(resolved)
 
     @app.get("/api/id/<path:identifier>/publication-status")
     def identifier_publication_status(identifier: str):
@@ -1677,11 +1682,11 @@ def create_public_app(
                 policy=repo.policy,
             )
         profile = _requested_linked_data_profile(request.headers)
-        target = (
-            repo.policy.representation_uri(reference, profile=profile)
-            if profile
-            else f'{repo.policy.human_base}{resolved["canonicalRoute"]}'
-        )
+        if profile:
+            target = repo.policy.representation_uri(reference, profile=profile)
+        else:
+            path = repo.identifier_profile_path(resolved) or resolved["canonicalRoute"]
+            target = f"{repo.policy.human_base}{path}"
         return _identifier_redirect_response(
             target, status=303, data=resolved, policy=repo.policy
         )

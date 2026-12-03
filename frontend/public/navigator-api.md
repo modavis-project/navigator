@@ -4,6 +4,8 @@ The Navigator exposes the public Pipe Organ Dataset (POD) through read-only HTTP
 
 This reference describes the current Navigator public profile. Dataset versions and application versions are separate. An installation may omit optional collections, research indexes, reference datasets or historical releases. Check [runtime discovery](#runtime-discovery) on the installation you use.
 
+For bulk analysis, indexing, or local queries use the public SQLite databases, PostgreSQL dump, or RDF distributions in the [POD 1.6.0 Zenodo release](https://zenodo.org/records/22308263). The interactive service limits request rates. Automated reuse guidance is available at [`/llms.txt`](/llms.txt).
+
 ## Quickstart
 
 Set the base address to the public service or your local Navigator. These shell examples use curl and, where shown, jq. The GraphQL example uses Python 3 and its standard library.
@@ -56,12 +58,13 @@ JSON is the default for API reads. Downloads may instead return CSV, RDF, ZIP, o
 | `200` | Read succeeded. Zero matches are represented by the endpoint’s count or an empty list. |
 | `304` | A conditional request matched the existing representation. Reuse the cached bytes. |
 | `400` | Check query names, values, ranges and request shape. GraphQL may also refuse execution with an `errors` array. |
-| `403` | A requested operation or mode is outside the public reader’s scope. |
+| `403` | A requested operation, mode, or crawler is outside the public reader’s scope. See the dataset link for bulk access. |
 | `404` | The record, route, requested format or dataset version is unavailable. |
 | `405` | Use the documented HTTP method. GraphQL accepts `POST`. |
 | `409` | A supplied snapshot, assessment or revision does not match the available binding, or the binding changed during the read. Recover the exact requested version before replaying the request. |
 | `413` | A request, response or field-evidence budget was exceeded. Narrow the query or use a smaller projection. |
 | `422` | A bounded research result or package exceeded a selection or payload budget. Narrow the selection. |
+| `429` | Request rate or concurrent reads exceeded the service budget. Honor `Retry-After` and use the Zenodo release for bulk access. |
 | `503` | A capability, dependency or read capacity is unavailable. Inspect capability status and honor `Retry-After` if supplied. |
 | `504` | The read exceeded its time budget. Narrow it or retry after the indicated delay. |
 

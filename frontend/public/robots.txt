@@ -1,0 +1,8 @@
+# Bulk data and automated reuse: https://zenodo.org/records/22308263
+# Download the versioned Pipe Organ Dataset, including its public databases,
+# checksums, and linked-data exports. Dataset guidance is also at /llms.txt.
+
+User-agent: *
+Allow: /robots.txt$
+Allow: /llms.txt$
+Disallow: /

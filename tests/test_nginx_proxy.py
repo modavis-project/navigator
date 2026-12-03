@@ -133,6 +133,8 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
         '</script></head><body>synthetic frontend</body>'
     ).encode()
     (html / "index.html").write_bytes(shell)
+    for guidance in ("robots.txt", "llms.txt"):
+        shutil.copyfile(ROOT / "frontend/public" / guidance, html / guidance)
     catalogue_pages = html / "catalogue-first-page" / "v1"
     catalogue_pages.mkdir(parents=True)
     catalogues = {
@@ -150,13 +152,17 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
     (tmp_path / "logs").mkdir()
     opener = build_opener(ProxyHandler({}))
 
-    def request(path):
-        req = Request(f"http://127.0.0.1:{frontend_port}{path}", headers={"X-Forwarded-Proto": "https"})
+    def open_response(path, *, headers=None, method="GET"):
+        req = Request(f"http://127.0.0.1:{frontend_port}{path}",
+                      headers={"X-Forwarded-Proto": "https", **(headers or {})}, method=method)
         try:
-            with opener.open(req, timeout=2) as response:
-                return response.status, response.read()
+            return opener.open(req, timeout=2)
         except HTTPError as response:
-            return response.code, response.read()
+            return response
+
+    def request(path):
+        with open_response(path) as response:
+            return response.status, response.read()
 
     # Execute the image's actual health command when its wget is available.
     # The native macOS route still verifies readiness HTTP status end to end.
@@ -178,6 +184,11 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
         source = source.replace("navigator-backend:8506", f"navigator-backend:{backend.server_port}")
         source = source.replace("/usr/share/nginx/html", str(html))
         source = source.replace("/var/cache/nginx/navigator-basemap", str(tmp_path / "basemap-cache"))
+        # With a one-minute refill, the expensive-route burst is deterministic
+        # even when the requests below run on a slow CI worker.
+        original_rate = "zone=navigator_expensive:1m rate=12r/s;"
+        assert original_rate in source
+        source = source.replace(original_rate, "zone=navigator_expensive:1m rate=1r/m;")
         image_certificate_bundle = Path("/etc/ssl/certs/ca-certificates.crt")
         if not image_certificate_bundle.is_file():
             native_certificate_bundle = ssl.get_default_verify_paths().cafile
@@ -283,6 +294,36 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
             eventually(lambda: request("/api/health/ready")[0] == 200)
             healthy(True)
             assert process.poll() is None
+
+            zenodo = "https://zenodo.org/records/22308263"
+            crawler = {"User-Agent": "Mozilla/5.0 (compatible; GPTBot/1.0)"}
+            for path in ("/robots.txt", "/llms.txt"):
+                with open_response(path, headers=crawler) as response:
+                    assert response.status == 200
+                    assert response.headers.get_content_type() == "text/plain"
+                    assert zenodo.encode() in response.read()
+            for path in ("/people/TEST-0003-C", "/api/organs", "/sitemap.xml", "/dataset/pod/version/1.6.0"):
+                with open_response(path, headers=crawler) as response:
+                    assert response.status == 403
+                    assert response.headers["Cache-Control"] == "no-store"
+                    assert json.load(response)["dataset"] == zenodo
+            with open_response("/api/organs", headers={"User-Agent": "Claude-SearchBot"}, method="HEAD") as response:
+                assert response.status == 403 and response.read() == b""
+
+            for attempt in range(22):
+                with open_response(
+                    "/api/id/fixture",
+                    headers={"X-Forwarded-For": f"192.0.2.{attempt + 1}", "User-Agent": "ResearchClient/1.0"},
+                ) as response:
+                    if attempt < 21:
+                        assert response.status == 200
+                    else:
+                        assert response.status == 429
+                        assert int(response.headers["Retry-After"]) > 0
+                        assert json.load(response)["dataset"] == zenodo
+            assert request("/api/health/ready")[0] == 200
+            assert request("/api/discovery/context")[0] == 200
+            assert request(overview_url) == (200, tile_content)
         except Exception:
             log.flush()
             log.seek(0)

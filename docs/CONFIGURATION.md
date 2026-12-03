@@ -46,6 +46,38 @@ of Docker's `127.0.0.11`.
 Instance discovery responses use `Cache-Control: no-store`, so a normal reload
 can discover changed capabilities. Versioned entity representations retain ETags.
 
+### Crawl policy and capacity
+
+Navigator's `/robots.txt` disallows automated crawling and permits access to the
+two guidance files. `/llms.txt` links to the versioned Zenodo release, including
+its public databases, RDF distributions and checksums. Confirm those links when
+publishing a newer POD release. Disallowing crawling can reduce discovery of
+individual Navigator records in search engines.
+
+The web proxy rejects requests from recognized crawler user agents with HTTP 403
+and a direct dataset link. User agents are self-reported. The proxy also applies
+shared, header-independent budgets to dynamic routes, including REST,
+GraphQL, data representations and the local resolver. It admits 50 dynamic
+requests per second with a burst of 45. Costly searches, identifier lookups,
+area, research and export requests share a narrower budget of 12 per second,
+with a burst of 20 and at most 16 concurrent requests. Excess requests receive
+HTTP 429 with `Retry-After` and the bulk-download link. Static assets and local
+liveness and readiness probes have empty budget keys. The identifier and
+linked-data hosts have separate proxy policies.
+
+At the public edge, apply an additional per-client budget so one address
+cannot readily use the shared allowance. The Nginx Proxy Manager examples in
+[`frontend/ingress`](../frontend/ingress) permit 8 dynamic requests per second
+per client with a burst of 24. Copy the two snippets to the proxy's persistent
+`/data/nginx/custom/` directory, include `npm-http.conf` from the existing
+`http_top.conf`, and include `npm-navigator.conf` in the Advanced configuration
+for the Navigator virtual host. Validate the rendered configuration with
+`nginx -t` before reload. The rate key uses the peer address after trusted
+ingress processing. Compare 429 rates, route latency and backend CPU during
+ordinary browsing before tightening the initial limits. Nginx's
+`limit_req_dry_run` and `limit_conn_dry_run` can observe the effect of
+tighter values during an isolated rollout.
+
 The retained settings structure contains optional compatibility fields for older
 MODAVIS integrations. Private checkpoint and virtual-catalog paths have no implicit
 local fallback. Setting an optional field does not activate a missing administrative

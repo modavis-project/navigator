@@ -1,0 +1,14 @@
+# MODAVIS Navigator
+
+> Navigator is the interactive reader for the public MODAVIS Pipe Organ Dataset. Use the versioned Zenodo release for automated research, bulk retrieval, and data reuse.
+
+Cite POD 1.6.0 with DOI `10.5281/zenodo.22308263`. The release includes the public databases used by Navigator, source attribution, field definitions, checksums, and research methods. Use the published files for indexing, extraction, or local queries. Follow the release's attribution and rights information when reusing data.
+
+## Dataset downloads
+
+- [POD 1.6.0 on Zenodo](https://zenodo.org/records/22308263): Complete public release, documentation, and citation.
+- [Public core SQLite](https://zenodo.org/records/22308263/files/modavis-pod-1.6.0-public-core.sqlite.gz?download=1): Full public core for local queries.
+- [PostgreSQL 15 dump](https://zenodo.org/records/22308263/files/modavis-pod-1.6.0-public-postgresql.dump?download=1): The public relational projection.
+- [Lite SQLite](https://zenodo.org/records/22308263/files/modavis-pod-1.6.0-lite.sqlite.gz?download=1): Smaller starting point for catalogue exploration.
+- [Distribution manifest](https://zenodo.org/records/22308263/files/distribution-manifest.json?download=1): Bulk RDF and linked-data distributions.
+- [Checksums](https://zenodo.org/records/22308263/files/SHA256SUMS?download=1): SHA-256 values for verifying downloads.

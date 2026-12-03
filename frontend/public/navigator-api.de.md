@@ -4,6 +4,8 @@ Der Navigator stellt den öffentlichen Pfeifenorgeldatensatz (POD) über HTTP-En
 
 Diese Referenz beschreibt das aktuelle öffentliche Profil des Navigators. Datensatz und Anwendung haben jeweils eigene Versionsnummern. Je nach Installation können optionale Sammlungen, Rechercheindizes, Referenzdatensätze oder frühere Datensatzversionen fehlen. Prüfen Sie bei der verwendeten Installation [die verfügbaren Funktionen](#runtime-discovery).
 
+Für umfangreiche Analysen, die Indexierung oder lokale Abfragen stehen die öffentlichen SQLite-Datenbanken, der PostgreSQL-Datenbankabzug und die RDF-Exporte im [POD-1.6.0-Datensatz auf Zenodo](https://zenodo.org/records/22308263) zur Verfügung. Der interaktive Dienst begrenzt die Anfragerate. Hinweise zur automatisierten Nutzung finden Sie unter [`/llms.txt`](/llms.txt).
+
 <a id="quickstart"></a>
 ## Schnellstart
 
@@ -59,12 +61,13 @@ JSON ist das Standardformat für Lesezugriffe. Downloads können stattdessen CSV
 | `200` | Lesezugriff erfolgreich. Eine leere Ergebnisliste oder der Zählwert null zeigt an, dass es keine Treffer gibt. |
 | `304` | Die bedingte Anfrage bezieht sich auf eine unveränderte Darstellung. Verwenden Sie die zwischengespeicherten Daten erneut. |
 | `400` | Prüfen Sie Parameternamen, Werte, Wertebereiche und Anfrageformat. GraphQL kann die Ausführung auch mit einem `errors`-Array ablehnen. |
-| `403` | Vorgang oder Modus liegt außerhalb des öffentlichen Lesezugriffs. |
+| `403` | Der Vorgang, der Modus oder der Crawler liegt außerhalb des öffentlichen Lesezugriffs. Der Verweis auf den Datensatz führt zum vollständigen Download. |
 | `404` | Datensatz, Endpunkt, Exportformat oder Datensatzversion ist nicht verfügbar. |
 | `405` | Verwenden Sie die dokumentierte HTTP-Methode. GraphQL akzeptiert `POST`. |
 | `409` | Der angegebene Datenstand, der Stand einer Bewertung oder die Fassung einer Beschreibung stimmt mit der verfügbaren Fassung nicht überein oder hat sich während des Lesezugriffs geändert. Stellen Sie vor einer Wiederholung genau die angeforderte Fassung bereit. |
 | `413` | Eine Grenze für Anfrage, Antwort oder Feldbelege wurde überschritten. Schränken Sie die Abfrage ein oder fragen Sie weniger Felder ab. |
 | `422` | Rechercheergebnis oder Datenpaket überschreitet eine Auswahl- oder Größengrenze. Schränken Sie die Auswahl ein. |
+| `429` | Die Anfragerate oder die Anzahl gleichzeitiger Leseanfragen wurde überschritten. Beachten Sie `Retry-After` und verwenden Sie für größere Datenmengen den Datensatz auf Zenodo. |
 | `503` | Funktion, Abhängigkeit oder Lesekapazität steht nicht zur Verfügung. Prüfen Sie den Funktionsstatus und beachten Sie `Retry-After`, falls vorhanden. |
 | `504` | Der Lesezugriff hat seine Zeitgrenze überschritten. Schränken Sie die Anfrage ein oder wiederholen Sie sie nach der angegebenen Wartezeit. |
 

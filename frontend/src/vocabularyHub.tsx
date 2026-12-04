@@ -70,20 +70,20 @@ export function sameBoundVocabularyResponse(previous: string, next: string, data
   return before.search === after.search;
 }
 
-function useData(url: string): { data?: Row; error?: RequestError; retry: () => void } {
+function useData(url: string, read = publicGetJson): { data?: Row; error?: RequestError; retry: () => void } {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ url: string; data?: Row; error?: RequestError }>();
   useEffect(() => {
     if (!url) return;
     if (state?.data && sameBoundVocabularyResponse(state.url, url, state.data)) return;
     const controller = new AbortController();
-    publicGetJson<Row>(url, controller.signal).then((data) => {
+    read<Row>(url, controller.signal).then((data) => {
       if (!controller.signal.aborted) setState({ url, data });
     }).catch((error: Error) => {
       if (!controller.signal.aborted) setState({ url, error: { message: error.message, status: error instanceof PublicReadError ? error.status : undefined } });
     });
     return () => controller.abort();
-  }, [url, attempt]);
+  }, [url, attempt, read]);
   return { ...(state?.url === url || (url && state?.data && sameBoundVocabularyResponse(state.url, url, state.data)) ? state : {}), retry: () => { setState(undefined); setAttempt((value) => value + 1); } };
 }
 
@@ -357,6 +357,21 @@ export function usageApiParameters(parameters: URLSearchParams, part?: "records"
   if (part) api.append("part", part);
   return api;
 }
+export async function readVocabularyUsage<T>(url: string, signal?: AbortSignal, read = publicGetJson): Promise<T> {
+  try {
+    return await read<T>(url, signal);
+  } catch (error) {
+    if (!(error instanceof PublicReadError && error.status === 400
+      && error.message === "Unsupported vocabulary parameter: part")) throw error;
+    const [path, query] = url.split("?", 2);
+    const parameters = new URLSearchParams(query);
+    if (!/^\/api\/vocab\/usage\/[^/]+$/.test(path)
+      || parameters.getAll("part").length !== 1 || parameters.get("part") !== "records") throw error;
+    signal?.throwIfAborted();
+    parameters.delete("part");
+    return read<T>(`${path}?${parameters}`, signal);
+  }
+}
 export function usageQueryIssue(parameters: URLSearchParams): RequestError | undefined {
   const duplicate = [...new Set(parameters.keys())].find((key) => parameters.getAll(key).length > 1);
   if (duplicate) return { message: `The link repeats “${duplicate}”. No filter value has been silently selected.`, status: 400 };
@@ -432,20 +447,23 @@ export function VocabularyUsage({ family }: { family: string }) {
   const issue = usageQueryIssue(parameters);
   const baseApi = `/api/vocab/usage/${encodeURIComponent(family)}`;
   const api = `${baseApi}?${usageApiParameters(parameters, isTerm ? "records" : undefined)}`;
-  const response = useData(issue ? "" : api);
+  const response = useData(issue ? "" : api, readVocabularyUsage);
   const records = issue ? undefined : response.data;
+  const combined = records?.counts ? records : undefined;
   const error = issue || response.error;
   const catalogue = useData(error?.status === 409 || parameters.get("snapshot") === "" ? "/api/vocab/catalogue" : "");
   const collection: VocabularyCollection | undefined = catalogue.data?.collections.find((item: VocabularyCollection) => familyOf(item) === family);
   const summaryParameters = usageApiParameters(parameters, "summary");
   if (records && !summaryParameters.has("snapshot")) summaryParameters.set("snapshot", records.publicCoreSha256);
   summaryParameters.sort();
-  const summaryApi = !issue && isTerm ? `${baseApi}?${summaryParameters}` : "";
+  const summaryApi = !issue && isTerm && !combined ? `${baseApi}?${summaryParameters}` : "";
   const aggregate = useData(activeSummary === summaryApi ? summaryApi : "");
-  const summary = aggregate.data?.selectionSha256 === records?.selectionSha256 ? aggregate.data : undefined;
+  const summary = combined ?? (aggregate.data?.selectionSha256 === records?.selectionSha256 ? aggregate.data : undefined);
   const counts = summary?.counts;
   const sources: Row[] = summary?.sourceOptions ?? [];
-  const data = records && counts ? { ...records, ...summary, total: counts[records.section === "organs" ? "organs" : "occurrences"] } : records;
+  const data = !combined && records && counts
+    ? { ...records, ...summary, total: counts[records.section === "organs" ? "organs" : "occurrences"] }
+    : records;
   const title = localizedFamily(family, collection?.title || data?.title || familyNames[family] || family.replace(/_/g, " "));
   const matchingVariants: Row[] = data?.match === "exact" ? summary?.variants ?? [] : [];
   const termTitle = matchingVariants.find((variant) => variant.label === term)?.label ?? matchingVariants[0]?.label ?? (data?.match === "exact" && data.section === "occurrences" ? data.items[0]?.label : undefined) ?? term;

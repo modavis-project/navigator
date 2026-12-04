@@ -98,6 +98,45 @@ test("usage API strips only presentation controls and collection links retain so
   assert.equal(hub.usageApiParameters(new URLSearchParams("snapshot=one&snapshot=two")).getAll("snapshot").length, 2);
 });
 
+test("usage retries only unsupported split records and preserves the exact selection", async () => {
+  const { PublicReadError } = load("requestCache");
+  const unsplit = "/api/vocab/usage/stops?term=Octave+Wood&match=exact&snapshot=core&source=archive&section=organs&page=2";
+  const split = unsplit + "&part=records";
+  const signal = new AbortController().signal;
+  const calls = [];
+  const records = { items: [] };
+  const combined = { ...records, counts: { organs: 275 } };
+  const unsupported = new PublicReadError("Unsupported vocabulary parameter: part", 400);
+  const read = async (url, forwarded) => {
+    assert.equal(forwarded, signal);
+    calls.push(url);
+    if (url === split) throw unsupported;
+    return combined;
+  };
+  assert.equal(await hub.readVocabularyUsage(split, signal, read), combined);
+  assert.deepEqual(calls, [split, unsplit]);
+
+  assert.equal(await hub.readVocabularyUsage(split, signal, async url => {
+    assert.equal(url, split);
+    return records;
+  }), records);
+
+  for (const [url, error] of [
+    [split, new PublicReadError("Invalid page", 400)],
+    [split, new PublicReadError("Unavailable snapshot", 409)],
+    [unsplit, unsupported],
+    [unsplit + "&part=summary", unsupported],
+    [split + "&part=records", unsupported],
+  ]) {
+    let attempts = 0;
+    await assert.rejects(hub.readVocabularyUsage(url, signal, async () => {
+      attempts++;
+      throw error;
+    }), candidate => candidate === error);
+    assert.equal(attempts, 1);
+  }
+});
+
 test("automatic snapshot binding reuses only an exactly matching immutable response", () => {
   const before = "/api/vocab/usage/stops?term=Principal&source=orgbase";
   assert.equal(hub.sameBoundVocabularyResponse(before, `${before}&snapshot=core`, { publicCoreSha256: "core" }), true);
@@ -189,6 +228,17 @@ test("exact wording preserves the recorded spelling when the form hydrates a low
   assert.equal(find(germanForm, node => node.type === "input").props.defaultValue, "Leipzig");
   const germanLink = find(german, node => node.type === "a" && node.props.children === "Link zum Wortlaut mit festem Datenstand");
   assert.equal(germanLink.props.href, share.props.href);
+
+  // An older reader includes the summary alongside the selected page of
+  // occurrences, without a second response from the split summary endpoint.
+  cells[2] = "";
+  cells[4] = { url: "/api/vocab/usage/stops?term=principal&organ_q=Leipzig&snapshot=core&part=records", data: { ...data, ...summary, total: 1 } };
+  cells[8] = undefined;
+  locale = "en"; cursor = 0;
+  const combined = exports.VocabularyUsage({ family: "stops" });
+  assert.ok(find(combined, node => node.props?.className === "vh-stats"));
+  assert.ok(find(combined, node => node.type === exports.UsageOccurrence));
+  assert.equal(find(combined, node => node.props?.children === "Loading totals and breakdowns…"), undefined);
 });
 
 

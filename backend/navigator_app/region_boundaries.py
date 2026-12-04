@@ -23,6 +23,7 @@ BOUNDARIES = Path(__file__).with_name(f"region_boundaries_v{BOUNDARY_VERSION}.js
 MIN_ZOOM = (0, 5, 8, 10, 12)
 MAX_FEATURES = 400
 MAX_PAYLOAD = 480_000
+MAX_BOUNDARY_ONLY_PAYLOAD = 96_000
 ATTRIBUTION = {
     "natural-earth": {
         "source": "Natural Earth",
@@ -48,10 +49,12 @@ ATTRIBUTION = {
 
 def validate_viewport(args: MultiDict[str, str]):
     keys = set(args)
-    if not {"bbox", "zoom"} <= keys <= {"bbox", "zoom", "v"} or any(len(args.getlist(key)) != 1 for key in keys):
+    if not {"bbox", "zoom"} <= keys <= {"bbox", "zoom", "v", "include"} or any(len(args.getlist(key)) != 1 for key in keys):
         raise ValueError("Provide one bounding box and one zoom level.")
     if args.get("v", BOUNDARY_VERSION) != BOUNDARY_VERSION:
         raise ValueError("Unknown administrative boundary version.")
+    if args.get("include") not in {None, "boundaries"}:
+        raise ValueError("Unknown boundary overlay scope.")
     raw_bounds, raw_zoom = args["bbox"], args["zoom"]
     if len(raw_bounds) > 128 or len(raw_zoom) > 12:
         raise ValueError("Invalid map viewport.")
@@ -65,7 +68,7 @@ def validate_viewport(args: MultiDict[str, str]):
             or (west, east) == (180, -180)
             or not (-90 <= south < north <= 90) or not 0 <= zoom <= 24):
         raise ValueError("Invalid map viewport.")
-    return bounds, int(zoom)
+    return bounds, int(zoom), args.get("include") == "boundaries"
 
 
 def index_identities(boundaries, area_index):
@@ -118,13 +121,25 @@ def rounded_coordinates(value):
 
 class BoundaryIndex:
     def __init__(self, boundaries, area_index):
+        reconciled = [(boundary, area.link()) for boundary, area in index_identities(boundaries, area_index)]
+        matched = {(boundary["source"], boundary.get("key")) for boundary, _ in reconciled}
+        for boundary in boundaries:
+            title = boundary.get("displayName")
+            source, key = boundary["source"], boundary.get("key")
+            if source == "natural-earth" and boundary["rank"] == 0 and key and title and (source, key) not in matched:
+                # This outline can be explored on the map independently of POD
+                # coverage. It has no catalogue identity and should not produce
+                # an area URL or a count.
+                reconciled.append((boundary, {
+                    "id": f"boundary:{source}:{key}", "title": title, "type": "country", "selectable": False,
+                }))
         self.records = []
         self.shapes = []
-        for boundary, area in index_identities(boundaries, area_index):
+        for boundary, properties in reconciled:
             geometry = shape(boundary["geometry"])
             self.shapes.append(geometry)
             self.records.append({
-                **area.link(),
+                **properties,
                 **ATTRIBUTION[boundary["source"]],
                 "rank": boundary["rank"],
                 "bounds": geometry_bounds(geometry),
@@ -152,21 +167,22 @@ class BoundaryIndex:
         }
         return json.dumps(feature, ensure_ascii=False, separators=(",", ":")).encode()
 
-    def viewport(self, bounds, zoom):
+    def viewport(self, bounds, zoom, *, include_boundaries=False):
         west, south, east, north = bounds
         windows = [box(west, south, east, north)] if west < east else [
             box(west, south, 180, north), box(-180, south, east, north),
         ]
         candidates = {int(i) for window in windows for i in self.tree.query(window, predicate="intersects")}
-        candidates = sorted(
-            (i for i in candidates if zoom >= MIN_ZOOM[self.records[i]["rank"]]),
+        documented = sorted(
+            (i for i in candidates if zoom >= MIN_ZOOM[self.records[i]["rank"]]
+             and self.records[i].get("selectable") is not False),
             key=lambda i: (-self.records[i]["rank"], -self.shapes[i].area, self.records[i]["id"]),
         )
         precision = 360 / (1024 * 2 ** min(zoom, 13))
         resolution = max(precision, .00015)
         parts = []
         size = 0
-        for index in candidates[:MAX_FEATURES]:
+        for index in documented[:MAX_FEATURES]:
             rank = self.records[index]["rank"]
             # A higher-level fallback should not acquire a detailed coastline
             # just because the viewport is currently focused on a small town.
@@ -176,6 +192,26 @@ class BoundaryIndex:
             if size > MAX_PAYLOAD:
                 break
             parts.append(item)
+        if include_boundaries:
+            # Keep country previews available after the documented payload fills.
+            # At overview scale, favour smaller outlines and simplify only the
+            # extra geography to keep its independent allowance useful.
+            longitude_span = east - west if east > west else east + 360 - west
+            wide_view = longitude_span >= 120 or north - south >= 80
+            country_resolution = max(resolution, .18 if wide_view else .03)
+            geography = sorted(
+                (i for i in candidates if self.records[i].get("selectable") is False),
+                key=lambda i: (self.shapes[i].area, self.records[i]["id"]),
+            )
+            size = 0
+            for index in geography:
+                if len(parts) == MAX_FEATURES:
+                    break
+                item = self.feature(index, country_resolution)
+                item_size = len(item) + 1
+                if size + item_size <= MAX_BOUNDARY_ONLY_PAYLOAD:
+                    parts.append(item)
+                    size += item_size
         return b'{"type":"FeatureCollection","features":[' + b",".join(parts) + b"]}"
 
 
@@ -187,7 +223,7 @@ def register_region_boundaries(app, area_index):
     def public_map_regions():
         nonlocal index
         try:
-            bounds, zoom = validate_viewport(request.args)
+            bounds, zoom, include_boundaries = validate_viewport(request.args)
         except ValueError as exc:
             return jsonify({"error": "invalid_map_viewport", "detail": str(exc)}), 400
         if index is None:
@@ -195,7 +231,7 @@ def register_region_boundaries(app, area_index):
                 if index is None:
                     with gzip.open(BOUNDARIES, "rt", encoding="utf-8") as stream:
                         index = BoundaryIndex(json.load(stream), area_index())
-        payload = index.viewport(bounds, zoom)
+        payload = index.viewport(bounds, zoom, include_boundaries=include_boundaries)
         response = Response(payload, content_type="application/geo+json")
         response.headers["Cache-Control"] = "public, max-age=300"
         response.set_etag(hashlib.sha256(payload).hexdigest(), weak=True)

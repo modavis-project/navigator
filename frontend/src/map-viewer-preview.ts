@@ -27,7 +27,7 @@ export async function startPreviewMap(MapClass: typeof MapLibreMap, MarkerClass:
   ];
   const fit = { padding: 24, maxZoom: 13, duration: 0 };
   const map = new MapClass({
-    container: "map", style: "/basemap/assets-v2/style.json", bounds, fitBoundsOptions: fit,
+    container: "map", style: "/basemap/assets-v2/style.json?boundaries=1", bounds, fitBoundsOptions: fit,
     interactive: false, attributionControl: false,
   });
   document.documentElement.lang = params.get("lang") === "de" ? "de" : "en";

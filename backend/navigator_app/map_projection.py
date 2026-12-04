@@ -18,7 +18,8 @@ GEOLIBRE_RUNTIME_VERSION = "2.8.0"
 GEOLIBRE_RUNTIME_COMMIT = "477e9cfb4e0cdde0623007bf98b97f6cfb401493"
 MAP_LAYER_ID = "modavis-reviewed-current-places-v1"
 FALLBACK_MAP_LAYER_ID = "modavis-locality-fallback-places-v1"
-NAVIGATOR_BASEMAP_STYLE = "/basemap/assets-v2/style.json"
+NAVIGATOR_BASEMAP_STYLE_PATH = "/basemap/assets-v2/style.json"
+NAVIGATOR_BASEMAP_STYLE = f"{NAVIGATOR_BASEMAP_STYLE_PATH}?boundaries=1"
 MAP_SITE_GROUP_CONTRACT = "modavis.navigator.map-site-group/v1"
 MAP_SITE_GROUP_ID_PREFIX = "mapsite:v1:"
 COMPACT_EXACT_SELECTION_TOLERANCE = 2e-5
@@ -28,10 +29,10 @@ ORGAN_CONTEXT_BUILDER_ORIGIN_LAYER_ID = "modavis-organ-context-builder-origin-v1
 ACTOR_CONTEXT_LAYER_PREFIX = "modavis-actor-context-activity-v1-"
 PUBLIC_MAP_VECTOR_SOURCE_LAYER = "organ_sites"
 PUBLIC_MAP_MARKER_STYLE = "/api/map/marker-style.json"
-PUBLIC_MAP_STYLE_VERSION = 7
+PUBLIC_MAP_STYLE_VERSION = 8
 PUBLIC_MAP_DENSITY_FADE_START = 5.4
 PUBLIC_MAP_DENSITY_FADE_END = 6
-PUBLIC_MAP_OVERVIEW_SITE_LIMIT = 6
+PUBLIC_MAP_OVERVIEW_SITE_LIMIT = 12
 PUBLIC_MAP_INITIAL_VIEW = {
     "center": [8.8, 50.2],
     "zoom": 3.35,
@@ -662,7 +663,7 @@ def public_tiled_geolibre_project(
     catalog size while preserving the exact/fallback layer distinction.
     """
     coordinate_scope = parse_coordinate_scope(coordinate_scope)
-    native_markers = basemap_style_url != NAVIGATOR_BASEMAP_STYLE
+    native_markers = basemap_style_url not in {NAVIGATOR_BASEMAP_STYLE, NAVIGATOR_BASEMAP_STYLE_PATH}
 
     def layer(
         *,
@@ -879,9 +880,15 @@ def public_map_marker_style(
                 },
             })
         if show_density:
-            # A low-density cell can be effectively transparent in the
-            # heatmap. Retain a small symbol for its documented coverage.
+            # Keep isolated records legible independently of the heatmap.
+            # Cells toward the upper limit get a quieter mark where the
+            # density shading is already visible.
             sparse_filter = ["<=", site_count, PUBLIC_MAP_OVERVIEW_SITE_LIMIT]
+            sparse_opacity = [
+                "interpolate", ["linear"], ["zoom"],
+                fade_start, ["interpolate", ["linear"], site_count, 6, 0.96, PUBLIC_MAP_OVERVIEW_SITE_LIMIT, 0.44],
+                fade_end, 0,
+            ]
             circles.append({
                 "id": f"navigator-marker-{layer_id}-overview",
                 "type": "circle",
@@ -889,12 +896,12 @@ def public_map_marker_style(
                 "maxzoom": fade_end,
                 "filter": ["all", precision_filter["filter"], sparse_filter] if precision_filter else sparse_filter,
                 "paint": {
-                    "circle-radius": ["+", 2.1, ["*", 0.25, ["sqrt", site_count]]],
+                    "circle-radius": ["+", 3.05, ["*", 0.20, ["sqrt", site_count]]],
                     "circle-color": color,
-                    "circle-opacity": ["interpolate", ["linear"], ["zoom"], fade_start, 0.87, fade_end, 0],
+                    "circle-opacity": sparse_opacity,
                     "circle-stroke-color": "#fffdf6",
-                    "circle-stroke-width": 0.65,
-                    "circle-stroke-opacity": ["interpolate", ["linear"], ["zoom"], fade_start, 0.93, fade_end, 0],
+                    "circle-stroke-width": 1.0,
+                    "circle-stroke-opacity": sparse_opacity,
                 },
             })
         circles.append({

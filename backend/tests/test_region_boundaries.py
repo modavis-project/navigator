@@ -5,7 +5,10 @@ from flask import Flask
 from shapely.geometry import MultiPolygon, Point, box, mapping
 
 from navigator_app.public_areas import AreaIndex
-from navigator_app.region_boundaries import BOUNDARIES, BOUNDARY_VERSION, BoundaryIndex, geometry_bounds, register_region_boundaries
+from navigator_app.region_boundaries import (
+    BOUNDARIES, BOUNDARY_VERSION, MAX_BOUNDARY_ONLY_PAYLOAD, BoundaryIndex,
+    geometry_bounds, register_region_boundaries,
+)
 
 
 def area(identifier, role, title, **hierarchy):
@@ -56,6 +59,44 @@ def test_wrapped_viewport_and_fit_bounds():
     assert b'"id":"locadmin:fiji"' in index.viewport((171, -20, -165, -13), 5)
     assert b'"id":"locadmin:elsewhere"' not in index.viewport((171, -20, -165, -13), 5)
 
+def test_boundary_only_countries_are_opted_in_without_area_records():
+    areas = AreaIndex([area("locadmin:de", "country", "Deutschland")])
+    index = BoundaryIndex([
+        {**boundary(box(5, 47, 16, 55), 0, ["Germany", "Deutschland"], ["country"]),
+         "key": "DEU", "displayName": "Germany"},
+        {**boundary(box(19, 34, 29, 42), 0, ["Greece", "Ελλάδα"], ["country"]),
+         "key": "GRC", "displayName": "Greece"},
+        {**boundary(box(22, 38, 24, 40), 1, ["Example region"], ["region"], [["Greece"]]),
+         "key": "GRC-1", "displayName": "Example region"},
+    ], areas)
+    view = (4, 33, 30, 56)
+    assert [feature["id"] for feature in json.loads(index.viewport(view, 8))["features"]] == ["locadmin:de"]
+    documented, geographic = json.loads(index.viewport(view, 8, include_boundaries=True))["features"]
+    assert documented["properties"]["url"].startswith("/areas/")
+    assert geographic["id"] == "boundary:natural-earth:GRC"
+    assert geographic["properties"]["title"] == "Greece"
+    assert geographic["properties"]["selectable"] is False
+    assert set(geographic["properties"]).isdisjoint({"url", "statistics", "groupCount"})
+
+def test_wide_view_keeps_small_undocumented_countries_when_documented_payload_fills():
+    with gzip.open(BOUNDARIES, "rt", encoding="utf-8") as stream:
+        countries = [item for item in json.load(stream) if item["rank"] == 0]
+    target_codes = {"GRC", "MLT"}
+    areas = AreaIndex([
+        area("locadmin:" + item["key"].lower(), "country", item["displayName"])
+        for item in countries if item["key"] not in target_codes
+    ])
+    index = BoundaryIndex(countries, areas)
+    view = (-85, -20, 100, 80)
+    legacy = index.viewport(view, 3)
+    extended = index.viewport(view, 3, include_boundaries=True)
+    documented = json.loads(legacy)["features"]
+    available = json.loads(extended)["features"]
+    assert len(legacy) > 400_000
+    assert available[:len(documented)] == documented
+    assert len(extended) - len(legacy) <= MAX_BOUNDARY_ONLY_PAYLOAD
+    assert {"boundary:natural-earth:" + code for code in target_codes} <= {feature["id"] for feature in available}
+
 
 def test_shipped_boundaries_distinguish_city_from_land_and_keep_repaired_polygons():
     land = "Freie Hansestadt Bremen"
@@ -92,6 +133,22 @@ def test_shipped_boundaries_distinguish_city_from_land_and_keep_repaired_polygon
     assert by_area["locadmin:syddanmark"].covers(Point(10.388, 55.395))  # Odense
 
 
+def test_shipped_country_and_subdivision_outlines_share_recognized_ancestry():
+    areas = AreaIndex([
+        area("locadmin:ukraine", "country", "Україна"),
+        area("locadmin:russia", "country", "Россия"),
+        area("locadmin:region", "region", "Crimea", country="Україна"),
+    ])
+    with gzip.open(BOUNDARIES, "rt", encoding="utf-8") as stream:
+        index = BoundaryIndex(json.load(stream), areas)
+    outlines = {item["id"]: geometry for item, geometry in zip(index.records, index.shapes)}
+    for point in (Point(34.1, 44.95), Point(33.52, 44.60), Point(34.16, 44.50)):
+        assert outlines["locadmin:ukraine"].covers(point)
+        assert not outlines["locadmin:russia"].covers(point)
+    assert outlines["locadmin:region"].covers(Point(34.1, 44.95))
+    assert outlines["locadmin:russia"].covers(Point(37.62, 55.75))
+
+
 def test_region_endpoint_limits_queries_and_reuses_the_same_representation():
     app = Flask(__name__)
     register_region_boundaries(app, lambda: AreaIndex([area("locadmin:de", "country", "Deutschland")]))
@@ -105,7 +162,8 @@ def test_region_endpoint_limits_queries_and_reuses_the_same_representation():
     assert client.get(f"{url}&v={BOUNDARY_VERSION}").data == response.data
     for query in ("", "?bbox=1,2,nan,4&zoom=3", "?bbox=1,2,3,4&zoom=25",
                   "?bbox=1,2,3,4&zoom=3&zoom=5", "?bbox=1,4,3,2&zoom=3",
-                  "?bbox=1,2,3,4&zoom=3&v=unknown"):
+                  "?bbox=1,2,3,4&zoom=3&v=unknown", "?bbox=1,2,3,4&zoom=3&include=unknown",
+                  "?bbox=1,2,3,4&zoom=3&include=boundaries&include=boundaries"):
         assert client.get("/api/map/regions.geojson" + query).status_code == 400
 
 
@@ -121,7 +179,7 @@ def test_country_search_aliases_open_the_retained_boundaries():
     areas = AreaIndex([area(identifier, "country", title) for identifier, title, _, _ in countries])
     with gzip.open(BOUNDARIES, "rt", encoding="utf-8") as stream:
         index = BoundaryIndex(json.load(stream), areas)
-    boundaries = {item["id"]: (item["url"], shape) for item, shape in zip(index.records, index.shapes)}
+    boundaries = {item["id"]: (item["url"], shape) for item, shape in zip(index.records, index.shapes) if "url" in item}
 
     for identifier, title, aliases, point in countries:
         url, polygon = boundaries[identifier]

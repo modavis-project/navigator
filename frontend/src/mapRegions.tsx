@@ -3,7 +3,10 @@ import { installMapBridge, mapBridgeChannel, MapMarkerInspector } from "./mapMar
 import { jsonRequestCache } from "./requestCache";
 import { useUiLocale } from "./uiLocale";
 
-type Region = { id: string; title: string; type: string; url: string; rank: number };
+type Region = { id: string; title: string; type: string; url?: string; rank: number; selectable?: boolean };
+type DocumentedRegion = Region & { url: string };
+const documented = (area: Region | null | undefined): area is DocumentedRegion =>
+  Boolean(area?.url && area.selectable !== false);
 type Totals = { groupCount: number; mappedOrganCount: number };
 const emptyCounts: Record<string, Totals> = {};
 
@@ -14,11 +17,13 @@ export default function MapRegions({ frameRef, projectUrl }: {
   const { t, locale, formatNumber } = useUiLocale();
   const [areas, setAreas] = useState<Region[]>([]);
   const [hovered, setHovered] = useState<Region | null>(null);
-  const [selected, setSelected] = useState<Region | null>(null);
+  const [selected, setSelected] = useState<DocumentedRegion | null>(null);
   const [countScope, setCountScope] = useState<{ projectUrl: string; counts: Record<string, Totals>; failed?: string }>();
   const counts = countScope?.projectUrl === projectUrl ? countScope.counts : emptyCounts;
   const failed = countScope?.projectUrl === projectUrl ? countScope.failed : undefined;
-  const activeId = selected && !counts[selected.id] && selected.id !== failed ? selected.id : (hovered ?? selected)?.id;
+  const active = hovered ?? selected;
+  const activeId = selected && !counts[selected.id] && selected.id !== failed
+    ? selected.id : documented(active) ? active.id : undefined;
   const origin = window.location.origin;
   const send = (event: string, fields?: object) => {
     frameRef.current?.contentWindow?.postMessage({ type: mapBridgeChannel, event, ...fields }, origin);
@@ -34,7 +39,7 @@ export default function MapRegions({ frameRef, projectUrl }: {
         setAreas(message.areas);
       } else if (message.event === "hover") {
         setHovered(message.area);
-      } else if (message.event === "select") {
+      } else if (message.event === "select" && documented(message.area)) {
         setHovered(null);
         setSelected(message.area);
       } else if (message.event === "selection-cleared") {
@@ -83,10 +88,10 @@ export default function MapRegions({ frameRef, projectUrl }: {
   const stats = selected && counts[selected.id];
   const preview = hovered && counts[hovered.id];
   const siteCount = (count: number) => t("map.region.sites", "{count} mapped sites", "{count} kartierte Standorte", { count: formatNumber(count) });
-  const available = [...areas].sort((left, right) => left.title.localeCompare(right.title, locale));
+  const available = areas.filter(documented).sort((left, right) => left.title.localeCompare(right.title, locale));
   return (
     <div className="map-region-bar">
-      {areas.length > 0 && (
+      {available.length > 0 && (
         <select
           value=""
           aria-label={t("map.region.select", "Select an area in this view", "Gebiet in dieser Ansicht auswählen")}
@@ -113,9 +118,12 @@ export default function MapRegions({ frameRef, projectUrl }: {
             setSelected(null);
           }}>×</button>
         </div>
-      ) : areas.length > 0 && <small className={hovered ? undefined : "map-region-hint"}>{hovered
-        ? [hovered.title, preview && siteCount(preview.groupCount)].filter(Boolean).join(" · ")
-        : t("map.region.hint", "Hover to highlight an area. Select it for counts.", "Für die Umrisse über ein Gebiet fahren, für Zahlen auswählen.")}</small>}
+      ) : hovered ? <small>{[hovered.title, documented(hovered)
+        ? preview && siteCount(preview.groupCount)
+        : t("map.region.boundaryOnly", "Boundary only", "Nur Gebietsgrenze")].filter(Boolean).join(" · ")}</small>
+        : areas.length > 0 && <small className="map-region-hint">{available.length > 0
+          ? t("map.region.hint", "Hover to highlight boundaries. Select a documented area for counts.", "Für die Umrisse über ein Gebiet fahren, für Zahlen ein dokumentiertes Gebiet auswählen.")
+          : t("map.region.hoverHint", "Hover to highlight a boundary.", "Für die Umrisse über ein Gebiet fahren.")}</small>}
       <MapMarkerInspector frameRef={frameRef} />
       {(areas.length > 0 || selected) && <a className="map-region-credits" href="/basemap/assets-v2/region-boundaries-v1.txt" target="_blank" rel="noreferrer">
         {t("map.region.credits", "Boundary credits", "Quellen der Gebietsgrenzen")}

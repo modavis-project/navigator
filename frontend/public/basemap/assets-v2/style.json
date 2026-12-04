@@ -14,6 +14,11 @@
       "type": "vector",
       "url": "/basemap/openfreemap/v2/planet",
       "minzoom": 5
+    },
+    "navigator-recognized-boundaries": {
+      "type": "geojson",
+      "data": "/basemap/assets-v2/recognized-boundaries-v1.geojson",
+      "maxzoom": 11
     }
   },
   "layers": [
@@ -1805,7 +1810,7 @@
         "line-join": "round"
       },
       "paint": {
-        "line-color": "hsl(0,0%,70%)",
+        "line-color": "#6d827d",
         "line-opacity": [
           "interpolate",
           [
@@ -1859,10 +1864,59 @@
             "disputed"
           ],
           1
+        ],
+        [
+          "!",
+          [
+            "all",
+            [
+              "match",
+              [
+                "get",
+                "claimed_by"
+              ],
+              [
+                "UA",
+                "RU"
+              ],
+              true,
+              false
+            ],
+            [
+              "within",
+              {
+                "type": "Polygon",
+                "coordinates": [
+                  [
+                    [
+                      31.95,
+                      44.15
+                    ],
+                    [
+                      37.05,
+                      44.15
+                    ],
+                    [
+                      37.05,
+                      46.6
+                    ],
+                    [
+                      31.95,
+                      46.6
+                    ],
+                    [
+                      31.95,
+                      44.15
+                    ]
+                  ]
+                ]
+              }
+            ]
+          ]
         ]
       ],
       "paint": {
-        "line-color": "hsl(0,0%,70%)",
+        "line-color": "#6d827d",
         "line-dasharray": [
           1,
           2
@@ -1899,7 +1953,7 @@
       ],
       "maxzoom": 8,
       "paint": {
-        "line-color": "#9aa9a6",
+        "line-color": "#6d827d",
         "line-width": [
           "interpolate",
           [
@@ -1909,9 +1963,11 @@
             "zoom"
           ],
           0,
-          0.45,
+          0.65,
+          2,
+          1.05,
           5,
-          1.25,
+          1.35,
           7.75,
           0.65
         ]
@@ -1922,17 +1978,108 @@
       "type": "line",
       "source": "navigator-geography",
       "filter": [
+        "all",
+        [
+          "==",
+          [
+            "get",
+            "kind"
+          ],
+          "disputed-border"
+        ],
+        [
+          "!",
+          [
+            "within",
+            {
+              "type": "Polygon",
+              "coordinates": [
+                [
+                  [
+                    31.95,
+                    44.15
+                  ],
+                  [
+                    37.05,
+                    44.15
+                  ],
+                  [
+                    37.05,
+                    46.6
+                  ],
+                  [
+                    31.95,
+                    46.6
+                  ],
+                  [
+                    31.95,
+                    44.15
+                  ]
+                ]
+              ]
+            }
+          ]
+        ]
+      ],
+      "maxzoom": 8,
+      "paint": {
+        "line-color": "#6d827d",
+        "line-width": 0.9,
+        "line-dasharray": [
+          2,
+          2
+        ]
+      }
+    },
+    {
+      "id": "navigator-recognized-boundaries-international",
+      "type": "line",
+      "source": "navigator-recognized-boundaries",
+      "filter": [
         "==",
         [
           "get",
           "kind"
         ],
-        "disputed-border"
+        "international"
       ],
-      "maxzoom": 8,
       "paint": {
-        "line-color": "#9aa9a6",
-        "line-width": 0.9,
+        "line-color": "#6d827d",
+        "line-width": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          0,
+          0.65,
+          2,
+          1.05,
+          5,
+          1.35,
+          12,
+          2.3
+        ]
+      }
+    },
+    {
+      "id": "navigator-recognized-boundaries-administrative",
+      "type": "line",
+      "source": "navigator-recognized-boundaries",
+      "minzoom": 8,
+      "filter": [
+        "==",
+        [
+          "get",
+          "kind"
+        ],
+        "administrative"
+      ],
+      "paint": {
+        "line-color": "#858e89",
+        "line-width": 1.2,
         "line-dasharray": [
           2,
           2
@@ -3493,12 +3640,40 @@
       "minzoom": 5,
       "maxzoom": 8,
       "filter": [
-        "==",
+        "all",
         [
-          "get",
-          "class"
+          "==",
+          [
+            "get",
+            "class"
+          ],
+          "state"
         ],
-        "state"
+        [
+          "!",
+          [
+            "match",
+            [
+              "coalesce",
+              [
+                "get",
+                "name_en"
+              ],
+              [
+                "get",
+                "name"
+              ]
+            ],
+            [
+              "Republic of Crimea",
+              "Autonomous Republic of Crimea",
+              "Республика Крым",
+              "Автономна Республіка Крим"
+            ],
+            true,
+            false
+          ]
+        ]
       ],
       "layout": {
         "text-field": [
@@ -3556,6 +3731,49 @@
         "text-halo-blur": 1,
         "text-halo-color": "#fff",
         "text-halo-width": 1
+      }
+    },
+    {
+      "id": "navigator-recognized-boundaries-label",
+      "type": "symbol",
+      "source": "navigator-recognized-boundaries",
+      "minzoom": 5,
+      "maxzoom": 10,
+      "filter": [
+        "==",
+        [
+          "get",
+          "kind"
+        ],
+        "region"
+      ],
+      "layout": {
+        "text-field": [
+          "get",
+          "name"
+        ],
+        "text-font": [
+          "Noto Sans Regular"
+        ],
+        "text-size": [
+          "interpolate",
+          [
+            "linear"
+          ],
+          [
+            "zoom"
+          ],
+          5,
+          11,
+          8,
+          14
+        ],
+        "text-padding": 5
+      },
+      "paint": {
+        "text-color": "#37514a",
+        "text-halo-color": "#f5f4ed",
+        "text-halo-width": 1.45
       }
     },
     {

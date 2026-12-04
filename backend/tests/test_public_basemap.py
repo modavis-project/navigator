@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import mapbox_vector_tile
 
@@ -47,7 +48,7 @@ def test_public_map_projects_share_the_local_basemap():
 
 
 def test_world_map_contains_local_geography_and_glyphs():
-    style = json.loads((PUBLIC / NAVIGATOR_BASEMAP_STYLE.lstrip("/")).read_bytes())
+    style = json.loads((PUBLIC / urlsplit(NAVIGATOR_BASEMAP_STYLE).path.lstrip("/")).read_bytes())
     layers = {layer["id"]: layer for layer in style["layers"]}
     assert layers["background"]["paint"]["background-color"] != layers["navigator-land"]["paint"]["fill-color"]
     assert style["sources"]["openmaptiles"]["url"] == "/basemap/openfreemap/v2/planet"
@@ -61,6 +62,15 @@ def test_world_map_contains_local_geography_and_glyphs():
     kinds = {feature["properties"]["kind"] for feature in features}
     assert kinds == {"land", "lakes", "border", "disputed-border", "country", "city"}
     assert "/basemap/assets-v2/NOTICE.txt" in local["attribution"]
+
+    recognized_source = style["sources"]["navigator-recognized-boundaries"]
+    recognized = json.loads((PUBLIC / recognized_source["data"].lstrip("/")).read_bytes())["features"]
+    assert {item["properties"]["kind"] for item in recognized} == {"international", "administrative", "region"}
+    assert any(item["properties"].get("name") == "Crimea, Ukraine" for item in recognized)
+    assert layers["navigator-recognized-boundaries-administrative"]["minzoom"] == 8
+    assert "minzoom" not in layers["navigator-recognized-boundaries-international"]
+    assert layers["navigator-disputed-borders"]["filter"][-1][1][0] == "within"
+    assert layers["boundary_disputed"]["filter"][-1][1][-1][0] == "within"
 
     for kind, layer_id, example in (
         ("city", "navigator-cities", "Hamburg"),
@@ -103,8 +113,15 @@ def test_density_and_circles_share_the_project_source_without_count_labels():
     assert overview["source"] == density["source"]
     assert overview["maxzoom"] == PUBLIC_MAP_DENSITY_FADE_END
     assert overview["filter"] == ["<=", ["number", ["get", "point_count"], 1], PUBLIC_MAP_OVERVIEW_SITE_LIMIT]
-    assert overview["paint"]["circle-opacity"][-4:] == [
-        PUBLIC_MAP_DENSITY_FADE_START, 0.87, PUBLIC_MAP_DENSITY_FADE_END, 0,
+    assert PUBLIC_MAP_OVERVIEW_SITE_LIMIT == 12
+    paint = overview["paint"]
+    assert paint["circle-radius"][1] >= 3
+    assert paint["circle-stroke-width"] == 1
+    assert paint["circle-opacity"][-4:] == [
+        PUBLIC_MAP_DENSITY_FADE_START,
+        ["interpolate", ["linear"], ["number", ["get", "point_count"], 1],
+            6, 0.96, PUBLIC_MAP_OVERVIEW_SITE_LIMIT, 0.44],
+        PUBLIC_MAP_DENSITY_FADE_END, 0,
     ]
     assert style["sources"][circles["source"]]["tiles"] == visible["source"]["tiles"] == [exact]
     assert density["paint"]["heatmap-weight"] == ["/", ["number", ["get", "point_count"], 1], 1000]

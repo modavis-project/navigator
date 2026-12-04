@@ -8,6 +8,12 @@ import unicodedata
 from pathlib import Path
 
 
+RECOGNIZED_BOUNDARIES = {
+    1746708787: ("Admin-1 boundary", "administrative"),
+    1746708837: ("International boundary (verify)", "international"),
+}
+
+
 def rounded_coordinates(value):
     if isinstance(value, list):
         return [rounded_coordinates(item) for item in value]
@@ -69,11 +75,28 @@ def render_geography(source):
     return {"type": "FeatureCollection", "features": geographic_features}
 
 
+def render_recognized_boundaries(source):
+    dataset = json.loads((source / "ne_10m_admin_0_boundary_lines_land.geojson").read_bytes())
+    available = {item["properties"].get("ne_id", item["properties"].get("NE_ID")): item
+                 for item in dataset["features"]}
+    features = []
+    for identifier, (classification, kind) in RECOGNIZED_BOUNDARIES.items():
+        item = available[identifier]
+        if item["properties"]["FCLASS_UA"] != classification:
+            raise ValueError(f"Unexpected Natural Earth boundary classification for {identifier}")
+        features.append(feature(item["geometry"], kind=kind))
+    features.append(feature({"type": "Point", "coordinates": [34.22, 45.31]},
+                            kind="region", name="Crimea, Ukraine"))
+    return {"type": "FeatureCollection", "features": features}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Natural Earth input directory, or the generated geography GeoJSON with --overview")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--overview", action="store_true", help="generalize geometry and retain overview labels using ogr2ogr")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--overview", action="store_true", help="generalize geometry and retain overview labels using ogr2ogr")
+    mode.add_argument("--recognized-boundaries", action="store_true", help="prepare corrected administrative linework")
     args = parser.parse_args()
     if args.overview:
         with tempfile.TemporaryDirectory() as temporary:
@@ -84,6 +107,8 @@ def main():
                 "-where", "kind <> 'city' OR minzoom <= 5",
             ], check=True)
             data = {"type": "FeatureCollection", "features": json.loads(simplified.read_bytes())["features"]}
+    elif args.recognized_boundaries:
+        data = render_recognized_boundaries(args.source)
     else:
         data = render_geography(args.source)
     args.output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")

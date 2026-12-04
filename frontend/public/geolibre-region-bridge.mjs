@@ -11,6 +11,7 @@ const send = (event, fields) => parent.postMessage({ type: "navigator:map-region
 const markerLayer = layer => /^navigator-marker-modavis-/.test(layer.id);
 const densityLayer = layer => /^navigator-density-modavis-/.test(layer.id);
 const siteSource = /^source-modavis-(?:reviewed-current|locality-fallback|combined)-places-v1$/;
+const selectable = feature => !!feature?.properties.url && feature.properties.selectable !== false;
 const activeMaps = new WeakSet();
 
 function isSameOriginEmbed() {
@@ -369,7 +370,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = 
     if (!source) return;
     const active = hovered ?? selected;
     const id = active?.properties.id;
-    const count = counts.get(id);
+    const count = selectable(active) ? counts.get(id) : undefined;
     const key = id ? id + ":" + (count ?? "") : null;
     const geometry = active?.geometry;
     const geometryChanged = geometry !== paintedGeometry;
@@ -377,8 +378,9 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = 
     focusKey = key;
     if (geometryChanged) {
       paintedGeometry = geometry;
+      const markerScope = selectable(active) ? geometry : undefined;
       for (const [layer, property, value] of originalOpacity) {
-        if (map.getLayer(layer)) map.setPaintProperty(layer, property, geometry ? focusedOpacity(value, geometry) : (value ?? null));
+        if (map.getLayer(layer)) map.setPaintProperty(layer, property, markerScope ? focusedOpacity(value, markerScope) : (value ?? null));
       }
     }
     const overlay = active ? [active] : [];
@@ -405,7 +407,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = 
       east - west >= 360 ? 180 : wrapped(east),
       Math.min(90, bounds.getNorth()),
     ].map(digits).join(",");
-    const params = new URLSearchParams({ bbox, zoom: String(digits(map.getZoom())), v: "2" });
+    const params = new URLSearchParams({ bbox, zoom: String(digits(map.getZoom())), v: "2", include: "boundaries" });
     if (params.toString() === viewport) return;
     viewport = params.toString();
     viewportController?.abort();
@@ -427,28 +429,33 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = 
     }
   }
 
-  function at(point) {
+  function at(point, documentedOnly = false) {
     if (!map.getLayer(regionHitLayer)) return null;
     let picked;
     for (const hit of map.queryRenderedFeatures(point, { layers: [regionHitLayer] })) {
       const feature = features.get(hit.properties.id);
-      if (feature && (!picked || feature.properties.rank > picked.properties.rank)) picked = feature;
+      if (!feature || (documentedOnly && !selectable(feature))) continue;
+      if (!picked || feature.properties.rank > picked.properties.rank
+          || (feature.properties.rank === picked.properties.rank && selectable(feature) && !selectable(picked))) {
+        picked = feature;
+      }
     }
     return picked ?? null;
   }
   function badgeAt(point) {
     const active = hovered ?? selected;
-    return active && map.getLayer(regionBadgeLayer)
+    return selectable(active) && map.getLayer(regionBadgeLayer)
       && map.queryRenderedFeatures(point, { layers: [regionBadgeLayer] }).length ? active : null;
   }
   function hover(feature) {
     if (hovered?.properties.id === feature?.properties.id) return;
     hovered = feature;
-    map.getCanvas().style.cursor = feature ? "pointer" : "";
+    map.getCanvas().style.cursor = selectable(feature) ? "pointer" : "";
     send("hover", { area: feature?.properties ?? null });
     paintFocus();
   }
   function select(feature) {
+    if (!selectable(feature)) return;
     pointer = undefined;
     hovered = undefined;
     selected = feature;
@@ -499,7 +506,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = 
     const point = [event.clientX - rect.left, event.clientY - rect.top];
     const badge = badgeAt(point);
     if (!badge && markers.click(point, event)) return;
-    const feature = badge ?? at(point);
+    const feature = badge ?? at(point, true);
     if (!feature) return;
     event.stopImmediatePropagation();
     select(feature);

@@ -24832,6 +24832,7 @@ function appendPublicMapCatalogFilters(url: URL, filters: PublicMapCatalogFilter
 }
 
 const NAVIGATOR_GEOLIBRE_BASEMAP_STYLE = "/basemap/assets-v2/style.json";
+const NAVIGATOR_GEOLIBRE_BASEMAP_REVISION = `${NAVIGATOR_GEOLIBRE_BASEMAP_STYLE}?boundaries=1`;
 const MapRegions = lazy(() => import("./mapRegions"));
 const MapViewerStatus = lazy(() => import("./map-viewer-status"));
 
@@ -24852,6 +24853,7 @@ function fitGeoLibreBounds(frame: HTMLIFrameElement | null, value: unknown, requ
 function isLoadedNavigatorGeoLibreProject(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value) || typeof value.basemapStyleUrl !== "string") return false;
   if (value.basemapStyleUrl !== NAVIGATOR_GEOLIBRE_BASEMAP_STYLE
+    && value.basemapStyleUrl !== NAVIGATOR_GEOLIBRE_BASEMAP_REVISION
     && !value.basemapStyleUrl.startsWith("/api/map/marker-style.json?")) return false;
   if (!Array.isArray(value.layers)) return false;
   return value.layers.some((layer) => (

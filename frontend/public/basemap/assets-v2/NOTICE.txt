@@ -20,6 +20,13 @@ Terms: https://www.naturalearthdata.com/about/terms-of-use/
 Boundary policy: https://www.naturalearthdata.com/about/disputed-boundaries-policy/
 The data is prepared by scripts/build_basemap_geography.py.
 
+Selected administrative lines use the corresponding classifications in
+Natural Earth 5.1.2 ne_10m_admin_0_boundary_lines_land. The local overlay
+reflects internationally recognized territorial status, informed by United
+Nations General Assembly resolution 68/262.
+Source: https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson
+Resolution: https://digitallibrary.un.org/record/767883/
+
 The overview uses selected glyph ranges from OpenFreeMap's Noto Sans
 Regular and Bold stacks. The font directories under
 /basemap/openfreemap/v2/fonts/ include the Noto copyright notices and

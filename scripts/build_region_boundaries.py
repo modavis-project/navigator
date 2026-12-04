@@ -50,6 +50,12 @@ MUNICIPALITY = ("municipality", "town")
 INDEPENDENT_CITIES = {"Kreisfreie Stadt", "Stadtkreis"}
 GERMANY = ("Deutschland",)
 
+# Attach the Natural Earth subdivisions to their internationally recognized
+# country while retaining the original administrative unit names and geometry.
+COUNTRY_BOUNDARY_TRANSFERS = (
+    ("RUS", "UKR", ("RUS-283", "RUS-5482")),
+)
+
 
 def features(directory, name):
     return json.loads((directory / f"{name}.json").read_bytes())["features"]
@@ -120,6 +126,30 @@ def state_names(properties):
     return [name]
 
 
+def align_country_boundaries(records):
+    by_key = {record["key"]: record for record in records if record["rank"] <= 1}
+    for source, target, region_keys in COUNTRY_BOUNDARY_TRANSFERS:
+        missing = {source, target, *region_keys} - by_key.keys()
+        if missing:
+            raise ValueError(f"Missing administrative boundary records: {', '.join(sorted(missing))}")
+        regions = [by_key[key] for key in region_keys]
+        region_geometry = unary_union([shape(region["geometry"]) for region in regions])
+        parts = list(get_parts(shape(by_key[source]["geometry"])))
+        transfer = [part for part in parts if region_geometry.covers(part.representative_point())]
+        if not transfer:
+            raise ValueError(f"No country outline matches the listed subdivisions for {target}")
+        retained = [part for part in parts if part not in transfer]
+        target_shape = shape(by_key[target]["geometry"])
+        for key, geometry in ((source, MultiPolygon(retained)), (target, unary_union([target_shape, *transfer]))):
+            by_key[key]["geometry"] = {
+                "type": geometry.geom_type,
+                "coordinates": rounded(mapping(geometry)["coordinates"]),
+            }
+        for region in regions:
+            region["parents"] = [by_key[target]["names"]]
+    return records
+
+
 def build(data):
     countries = {}
     output = []
@@ -128,8 +158,11 @@ def build(data):
         code = p["adm0_a3"]
         names = distinct([*names_from(p), *COUNTRY_ALIASES.get(code, ())])
         countries[code] = names
-        output.append(boundary([item], key=code, source="natural-earth", rank=0, names=names,
-                               roles=("country",), tolerance=.05))
+        record = boundary([item], key=code, source="natural-earth", rank=0, names=names,
+                          roles=("country",), tolerance=.05)
+        if record:
+            record["displayName"] = p["name_en"] or p["name"]
+            output.append(record)
     for item in features(data, "subdivisions"):
         p = item["properties"]
         code = p["adm0_a3"]
@@ -179,7 +212,7 @@ def build(data):
         output.append(boundary([item], key=p["stadtteil_schluessel"], source="hamburg-lgv", rank=4,
                                names=[p["stadtteil_name"]], roles=("district", "locality"),
                                parents=[["Hamburg"], GERMANY], tolerance=.00013))
-    return [item for item in output if item and item["names"]]
+    return align_country_boundaries([item for item in output if item and item["names"]])
 
 
 def main():

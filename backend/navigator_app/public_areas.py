@@ -32,7 +32,9 @@ LOOKUP_LIMIT = 6
 MAX_OFFSET = 1_000_000
 INLINE_MAP_SITES = 160
 AREA_MAP_CONTRACT = "modavis.navigator.public-area-map/v1"
-AREA_INDEX_WARMUP_SECONDS = 5
+# Startup builds the shared index once, including on a cold database reader.
+# Public requests retain their own shorter query budgets.
+AREA_INDEX_WARMUP_SECONDS = 30
 
 # Names for these retained administrative nodes are display/search aliases.
 AREA_ALIASES = {

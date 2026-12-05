@@ -4,6 +4,7 @@ import json
 import re
 import sqlite3
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 from flask import Flask
 import pytest
@@ -13,6 +14,7 @@ import navigator_app.pod_related_resources as related
 from navigator_app.config import Settings
 from navigator_app.public_query_identity import SnapshotBindingChanged
 from navigator_app.public_repository import PublicReleaseRepository
+from navigator_app.sources_guide import register_sources_guide, source_catalogue
 
 
 @pytest.fixture
@@ -65,8 +67,61 @@ def client(monkeypatch):
         _resolve_organ_mdvs_id=lambda value: ('MDVS:ENTY:A', None) if value in {'A', 'MDVS:ENTY:A'} else None)
     app = Flask(__name__)
     module.register_pod_capabilities(app, repository)
+    register_sources_guide(app, app.extensions['pod_capabilities'])
     yield app.test_client()
     database.close()
+
+
+def test_source_guide_reads_only_collection_metadata(client, monkeypatch):
+    explorer = client.application.extensions['pod_capabilities']
+    read = module.connect
+
+    @contextmanager
+    def connect(settings):
+        with read(settings) as conn:
+            def execute(sql, parameters=()):
+                assert 'information_schema.tables' in sql or (
+                    'source_collection' in sql and 'source_membership' not in sql
+                )
+                return conn.execute(sql, parameters)
+            yield SimpleNamespace(execute=execute)
+
+    monkeypatch.setattr(module, 'connect', connect)
+    response = client.get('/api/about/sources')
+    assert response.status_code == 200 and response.json['releaseVersion'] == 'authored-fixture'
+    by_id = {category['id']: category['sources'] for category in response.json['categories']}
+    organ_sources = by_id['organ-catalogues']
+    assert [(source['id'], source['recordCount']) for source in organ_sources] == [('pod-one', 1), ('pod-two', 1)]
+    assert all('url' not in source for source in organ_sources)
+    assert 'sr:one' not in response.get_data(as_text=True)
+    assert 'public' in response.headers['Cache-Control']
+    assert client.get('/api/about/sources', headers={'If-None-Match': response.headers['ETag']}).status_code == 304
+    assert client.get('/api/about/sources?source=one').status_code == 400
+
+
+def test_source_guide_localizations_and_collection_links(client, monkeypatch):
+    explorer = client.application.extensions['pod_capabilities']
+    curated = source_catalogue('navigator_pod_sources.json')
+    monkeypatch.setattr(explorer, 'source_collections', lambda: [
+        {'source_key': key, 'source_record_count': 123} for key in curated
+    ])
+    categories = client.get('/api/about/sources').json['categories']
+    ids = set()
+    assert len({category['id'] for category in categories}) == len(categories)
+    for category in categories:
+        assert category['label']['en'] and category['label']['de']
+        assert category['sources']
+        for source in category['sources']:
+            assert source['id'] not in ids
+            ids.add(source['id'])
+            for locale in ('en', 'de'):
+                assert source['name'][locale] and source['purpose'][locale]
+            if source.get('url'):
+                url = urlsplit(source['url'])
+                assert url.scheme == 'https' and url.hostname and not url.username
+    organ_sources = {source['id']: source for source in categories[0]['sources']}
+    assert organ_sources['pod-orgbase']['url'] == 'https://www.orgbase.nl/'
+    assert organ_sources['pod-orgbase']['recordCount'] == 123
 
 
 def test_inventory_preserves_units_and_optional_unavailability(client):

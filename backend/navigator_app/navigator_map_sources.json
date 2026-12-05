@@ -1,0 +1,413 @@
+[
+  {
+    "id": "present-day-maps",
+    "label": {"en": "Present-day maps and areas", "de": "Heutige Karten und Gebiete"},
+    "sources": [
+      {
+        "id": "natural-earth",
+        "name": {"en": "Natural Earth", "de": "Natural Earth"},
+        "purpose": {
+          "en": "Provides land, lakes, country and subdivision boundaries, and city labels for the overview map. Generalised shorelines also support selected historical reconstructions.",
+          "de": "Liefert Landflächen, Seen, Staats- und Verwaltungsgrenzen sowie Ortsbeschriftungen für die Übersichtskarte. Generalisierte Küstenlinien dienen auch als Grundlage für ausgewählte historische Rekonstruktionen."
+        },
+        "url": "https://www.naturalearthdata.com/downloads/"
+      },
+      {
+        "id": "openfreemap",
+        "name": {"en": "OpenFreeMap", "de": "OpenFreeMap"},
+        "purpose": {
+          "en": "Supplies detailed vector tiles for the maps. Its Positron style is the basis for Navigator’s basemap.",
+          "de": "Liefert Vektorkacheln für die Detailansicht der Karten. Der Kartenstil Positron bildet die Grundlage der Hintergrundkarte von Navigator."
+        },
+        "url": "https://openfreemap.org/"
+      },
+      {
+        "id": "carto-basemaps",
+        "name": {"en": "CARTO Basemaps · Positron", "de": "CARTO Basemaps · Positron"},
+        "purpose": {
+          "en": "The original Positron design, by Stamen and Paul Norman for CARTO, underlies the adapted basemap style.",
+          "de": "Der ursprüngliche Positron-Entwurf von Stamen und Paul Norman für CARTO bildet die Vorlage für den angepassten Hintergrundkartenstil."
+        },
+        "url": "https://github.com/CartoDB/CartoDB-basemaps"
+      },
+      {
+        "id": "openstreetmap",
+        "name": {"en": "OpenStreetMap contributors", "de": "Mitwirkende von OpenStreetMap"},
+        "purpose": {
+          "en": "Provide streets, buildings and other features shown in the detailed basemap. OpenStreetMap identifiers also appear in place-matching evidence where recorded in the dataset.",
+          "de": "Liefern Straßen, Gebäude und weitere Objekte für die Detailkarte. Soweit im Datensatz erfasst, dienen OpenStreetMap-Kennungen auch als Belege für Ortszuordnungen."
+        },
+        "url": "https://www.openstreetmap.org/copyright"
+      },
+      {
+        "id": "openmaptiles",
+        "name": {"en": "OpenMapTiles", "de": "OpenMapTiles"},
+        "purpose": {
+          "en": "Defines the layer and feature structure of the basemap’s detailed vector tiles.",
+          "de": "Definiert die Struktur der Ebenen und Kartenobjekte in den Vektorkacheln der Detailkarte."
+        },
+        "url": "https://openmaptiles.org/"
+      },
+      {
+        "id": "bkg-vg250",
+        "name": {"en": "Federal Agency for Cartography and Geodesy · VG250", "de": "Bundesamt für Kartographie und Geodäsie · VG250"},
+        "purpose": {
+          "en": "Provides outlines as of 1 January 2026 for German federal states and districts, and for municipalities in Lower Saxony.",
+          "de": "Liefert die Grenzen der Bundesländer und Kreise in Deutschland sowie der Gemeinden in Niedersachsen mit Stand vom 1. Januar 2026."
+        },
+        "url": "https://gdz.bkg.bund.de/index.php/default/wfs-verwaltungsgebiete-1-250-000-stand-01-01-wfs-vg250.html"
+      },
+      {
+        "id": "hamburg-alkis",
+        "name": {"en": "Hamburg State Office for Geoinformation and Surveying · ALKIS", "de": "Landesbetrieb Geoinformation und Vermessung Hamburg · ALKIS"},
+        "purpose": {
+          "en": "Supplies the official boundaries used to select Hamburg neighbourhoods on the map.",
+          "de": "Liefert die amtlichen Grenzen, über die sich Hamburger Stadtteile auf der Karte auswählen lassen."
+        },
+        "url": "https://suche.transparenz.hamburg.de/dataset/alkis-verwaltungsgrenzen-hamburg31"
+      },
+      {
+        "id": "unicode-cldr",
+        "name": {"en": "Unicode Common Locale Data Repository (CLDR)", "de": "Unicode Common Locale Data Repository (CLDR)"},
+        "purpose": {
+          "en": "Provides territory name variants used to match documented areas to their map outlines.",
+          "de": "Liefert Namensvarianten von Gebieten, mit denen dokumentierte Gebiete ihren Kartengrenzen zugeordnet werden."
+        },
+        "url": "https://cldr.unicode.org/downloads/cldr-46"
+      },
+      {
+        "id": "statistics-denmark-regions",
+        "name": {"en": "Statistics Denmark · Region codes", "de": "Danmarks Statistik · Regionsschlüssel"},
+        "purpose": {
+          "en": "Provides official names used to match Danish administrative regions to their map outlines.",
+          "de": "Liefert die amtlichen Namen, mit denen dänische Verwaltungsregionen ihren Kartengrenzen zugeordnet werden."
+        },
+        "url": "https://www.dst.dk/da/Statistik/dokumentation/Nomenklaturer/NUTS"
+      },
+      {
+        "id": "un-territorial-status",
+        "name": {"en": "United Nations General Assembly · Resolution 68/262", "de": "Generalversammlung der Vereinten Nationen · Resolution 68/262"},
+        "purpose": {
+          "en": "Informs the treatment of internationally recognised territorial status in the present-day boundary layers.",
+          "de": "Dient als Grundlage dafür, wie die heutigen Grenzebenen den international anerkannten Gebietsstatus darstellen."
+        },
+        "url": "https://digitallibrary.un.org/record/767883/"
+      }
+    ]
+  },
+  {
+    "id": "historical-boundaries",
+    "label": {"en": "Historical boundaries", "de": "Historische Grenzen"},
+    "sources": [
+      {
+        "id": "regis-rethm",
+        "name": {"en": "REGIS and the Regional European Territorial History Maps (REThM)", "de": "REGIS und die Regional European Territorial History Maps (REThM)"},
+        "purpose": {
+          "en": "Provide historical European administrative boundaries in published editions from 1870 to 2020. Where detailed polygons match the rendered boundaries, they also support spatial organ searches.",
+          "de": "Liefern historische Verwaltungsgrenzen Europas in veröffentlichten Zeitschnitten von 1870 bis 2020. Eindeutig zugeordnete Detailpolygone dienen auch der räumlichen Orgelsuche."
+        },
+        "url": "https://doi.org/10.1007/978-3-032-14932-9_3"
+      },
+      {
+        "id": "cshapes",
+        "name": {"en": "ETH Zurich · CShapes-Europe and CShapes 2.0", "de": "ETH Zürich · CShapes-Europe und CShapes 2.0"},
+        "purpose": {
+          "en": "CShapes-Europe supplies political boundaries for Europe from 1816 to 2013. CShapes 2.0 supplies the underlying global layer for colonial and dependent territories from 1886 to 2019, including dates, statuses and administering powers.",
+          "de": "CShapes-Europe liefert die politischen Grenzen Europas von 1816 bis 2013. CShapes 2.0 bildet die Grundlage der weltweiten Karte kolonialer und abhängiger Gebiete von 1886 bis 2019, einschließlich Datierungen, Gebietsstatus und Verwaltungsmächten."
+        },
+        "url": "https://icr.ethz.ch/data/cshapes/"
+      },
+      {
+        "id": "bkg-vg-hist",
+        "name": {"en": "Federal Agency for Cartography and Geodesy · VG-Hist", "de": "Bundesamt für Kartographie und Geodäsie · VG-Hist"},
+        "purpose": {
+          "en": "Supplies the annual administrative boundary lines and label positions for Germany from 1945 through 2026.",
+          "de": "Liefert die jährlich dargestellten Verwaltungsgrenzen und die Positionen der Kartenbeschriftungen für Deutschland von 1945 bis 2026."
+        },
+        "url": "https://gdz.bkg.bund.de/index.php/default/digitale-geodaten/verwaltungsgebiete/verwaltungsgebiete-historisch-vg-hist.html"
+      },
+      {
+        "id": "mapspainhist",
+        "name": {"en": "Pau Vall Prat · mapSpainHist", "de": "Pau Vall Prat · mapSpainHist"},
+        "purpose": {
+          "en": "Supplies reconstructed Spanish provinces, selected judicial districts and municipal outlines and names for published census years between 1900 and 2001.",
+          "de": "Liefert rekonstruierte Grenzen spanischer Provinzen und ausgewählter Gerichtsbezirke sowie Gemeindegrenzen und -namen für die veröffentlichten Volkszählungsjahre von 1900 bis 2001."
+        },
+        "url": "https://pauvallprat.github.io/mapSpainHist/"
+      },
+      {
+        "id": "ine-provinces",
+        "name": {"en": "Instituto Nacional de Estadística · Province groupings", "de": "Instituto Nacional de Estadística · Zuordnung der Provinzen"},
+        "purpose": {
+          "en": "Provides the present-day geographic groupings used to choose historical Spanish municipal data on the map.",
+          "de": "Liefert die heutige Gebietsgliederung, über die sich historische spanische Gemeinden auf der Karte auswählen lassen."
+        },
+        "url": "https://www.ine.es/daco/daco42/codmun/cod_ccaa_provincia.htm"
+      },
+      {
+        "id": "halc-low-countries",
+        "name": {"en": "Rombert Stapel · Historical Atlas of the Low Countries", "de": "Rombert Stapel · Historical Atlas of the Low Countries"},
+        "purpose": {
+          "en": "Supplies locality polygons and administrative codes used to reconstruct jurisdictions, including divided and contested jurisdictions, around 1500.",
+          "de": "Liefert Ortsflächen und Verwaltungsschlüssel zur Rekonstruktion der Herrschaftsgebiete in den historischen Niederlanden um 1500, einschließlich geteilter und umstrittener Zuständigkeiten."
+        },
+        "url": "https://doi.org/10.34894/BTKFHV"
+      },
+      {
+        "id": "nacu-transylvania-1848",
+        "name": {"en": "Andrei Nacu · Administrative boundaries in southern Transylvania, c. 1848", "de": "Andrei Nacu · Verwaltungsgrenzen im südlichen Siebenbürgen um 1848"},
+        "purpose": {
+          "en": "Supplies jurisdiction boundaries from around 1848 for the historical map, area records and spatial organ searches in southern Transylvania.",
+          "de": "Liefert die Grenzen der Verwaltungsgebiete im südlichen Siebenbürgen um 1848 für die historische Karte, die Gebietsseiten und die räumliche Orgelsuche."
+        },
+        "url": "https://doi.org/10.7910/DVN/VJUHIC"
+      },
+      {
+        "id": "rohgis-1930",
+        "name": {"en": "Andrei Nacu and Cezar Buterez · RoHGIS 1930", "de": "Andrei Nacu und Cezar Buterez · RoHGIS 1930"},
+        "purpose": {
+          "en": "Supplies 1930 Romanian county and district polygons used in the southern Transylvania map, historical area records and spatial organ searches.",
+          "de": "Liefert die rumänischen Kreis- und Bezirksgrenzen von 1930 für die Karte des südlichen Siebenbürgens, historische Gebietsseiten und die räumliche Orgelsuche."
+        },
+        "url": "https://rohgis.ro/judete_plasi_1930/"
+      },
+      {
+        "id": "openhistoricalmap",
+        "name": {"en": "OpenHistoricalMap contributors", "de": "Mitwirkende von OpenHistoricalMap"},
+        "purpose": {
+          "en": "Provide time-stamped boundary and source evidence for selected reconstructions of Kiautschou, German Samoa, Portuguese India, São Tomé and Príncipe, the Seychelles and Hong Kong.",
+          "de": "Liefern datierte Grenz- und Quellenbelege für ausgewählte Rekonstruktionen von Kiautschou, Deutsch-Samoa, Portugiesisch-Indien, São Tomé und Príncipe, den Seychellen und Hongkong."
+        },
+        "url": "https://www.openhistoricalmap.org/copyright"
+      },
+      {
+        "id": "usgs-landsat",
+        "name": {"en": "U.S. Geological Survey · Landsat 5", "de": "U.S. Geological Survey · Landsat 5"},
+        "purpose": {
+          "en": "Satellite imagery from 1988 and 1999, accessed through Microsoft Planetary Computer, supports the reconstruction of Macao’s land extent under Portuguese administration.",
+          "de": "Über Microsoft Planetary Computer bezogene Satellitenbilder von 1988 und 1999 dienen zur Rekonstruktion der Landfläche Macaus unter portugiesischer Verwaltung."
+        },
+        "url": "https://catalog.data.gov/dataset/landsat-4-5-thematic-mapper-collection-2-level-2"
+      },
+      {
+        "id": "india-geodata",
+        "name": {"en": "India Geodata", "de": "India Geodata"},
+        "purpose": {
+          "en": "Geographic data credited in OpenHistoricalMap support the approximate outlines of Portuguese India in 1920 and 1960.",
+          "de": "Die in OpenHistoricalMap nachgewiesenen Geodaten dienen als Grundlage für die annähernden Grenzen Portugiesisch-Indiens von 1920 und 1960."
+        },
+        "url": "https://yashveeeeeeer.github.io/india-geodata/"
+      },
+      {
+        "id": "hong-kong-lands-department",
+        "name": {"en": "Hong Kong Lands Department", "de": "Hong Kong Lands Department"},
+        "purpose": {
+          "en": "Mapping data credited in OpenHistoricalMap support the administrative outline of Hong Kong at the 1997 handover.",
+          "de": "Die in OpenHistoricalMap nachgewiesenen Kartendaten stützen den Grenzverlauf Hongkongs zum Zeitpunkt der Übergabe 1997."
+        },
+        "url": "https://www.landsd.gov.hk/en/spatial-data/geospatial-infomation-services/geospatial-portals.html"
+      }
+    ]
+  },
+  {
+    "id": "historical-place-names",
+    "label": {"en": "Historical place names and locations", "de": "Historische Ortsnamen und Ortslagen"},
+    "sources": [
+      {
+        "id": "hov-saxony",
+        "name": {"en": "ISGV · Historical Gazetteer of Saxony", "de": "ISGV · Historisches Ortsverzeichnis von Sachsen"},
+        "purpose": {
+          "en": "Provides place names, early attestations and references for selected Saxon localities in the historical place directory.",
+          "de": "Liefert Ortsnamen, frühe Namensbelege und Quellenangaben für ausgewählte sächsische Orte im historischen Ortsverzeichnis."
+        },
+        "url": "https://hov.isgv.de/info/ueber-das-projekt"
+      },
+      {
+        "id": "geonames",
+        "name": {"en": "GeoNames", "de": "GeoNames"},
+        "purpose": {
+          "en": "Provides present-day settlement coordinates for selected places in the historical Transylvania directory.",
+          "de": "Liefert heutige Ortskoordinaten für ausgewählte Orte im historischen Ortsverzeichnis für Siebenbürgen."
+        },
+        "url": "https://www.geonames.org/"
+      },
+      {
+        "id": "getty-tgn",
+        "name": {"en": "Getty Thesaurus of Geographic Names", "de": "Getty Thesaurus of Geographic Names"},
+        "purpose": {
+          "en": "Provides geographic name authority evidence, including the Hungarian name Medgyes for Mediaș.",
+          "de": "Dient als Normdatenquelle für geografische Namen, etwa für die ungarische Namensform Medgyes für Mediaș."
+        },
+        "url": "https://www.getty.edu/research/tools/vocabularies/tgn/"
+      },
+      {
+        "id": "evang-ro-organ-registry-place-names",
+        "name": {"en": "Organ Registry of the Evangelical Church A.B. in Romania", "de": "Orgeldatei der Evangelischen Kirche A. B. in Rumänien"},
+        "purpose": {
+          "en": "Documents multilingual place names and links the historical place directory in Transylvania to organ records.",
+          "de": "Dokumentiert mehrsprachige Ortsnamen und verknüpft das historische Ortsverzeichnis für Siebenbürgen mit Orgelnachweisen."
+        },
+        "url": "https://orgeldatei.evang.ro/"
+      }
+    ]
+  },
+  {
+    "id": "historical-map-documentation",
+    "label": {"en": "Evidence for historical map reconstructions", "de": "Belege für historische Kartenrekonstruktionen"},
+    "sources": [
+      {
+        "id": "bundesarchiv-colonial-records",
+        "name": {"en": "German Federal Archives · Colonial history collections", "de": "Bundesarchiv · Quellen zur Kolonialgeschichte"},
+        "purpose": {
+          "en": "Documents the status and dates of German colonial holdings, including the leased territory of Kiautschou.",
+          "de": "Dokumentiert Status und Zeiträume deutscher Kolonialgebiete, darunter das Pachtgebiet Kiautschou."
+        },
+        "url": "https://www.bundesarchiv.de/en/research-our-records/research-by-topic/sources-on-colonial-history/geographical-access-to-colonial-history-holdings/"
+      },
+      {
+        "id": "meyers-colonial-atlas",
+        "name": {"en": "Meyers Geographischer Hand-Atlas (1905)", "de": "Meyers Geographischer Hand-Atlas (1905)"},
+        "purpose": {
+          "en": "A 1905 map of Kiautschou Bay supports the reconstructed extent of the leased territory.",
+          "de": "Eine Karte der Bucht von Kiautschou aus dem Jahr 1905 dient als Vorlage für die Rekonstruktion des Pachtgebiets."
+        },
+        "url": "https://commons.wikimedia.org/wiki/Category:Meyers_Geographischer_Hand-Atlas_(1905)"
+      },
+      {
+        "id": "tuebingen-colonial-atlas",
+        "name": {"en": "Museum of the University of Tübingen · German Colonial Atlas", "de": "Museum der Universität Tübingen · Großer Deutscher Kolonialatlas"},
+        "purpose": {
+          "en": "The 1910 atlas documents the western Samoan islands used in the reconstruction of German Samoa.",
+          "de": "Der Atlas von 1910 belegt die westlichen Samoa-Inseln, die in die Rekonstruktion Deutsch-Samoas eingehen."
+        },
+        "url": "https://www.unimuseum.uni-tuebingen.de/de/sammlungen/geografische-kartensammlung"
+      },
+      {
+        "id": "us-state-department-diplomatic-records",
+        "name": {"en": "U.S. Department of State · Foreign Relations of the United States", "de": "US-Außenministerium · Foreign Relations of the United States"},
+        "purpose": {
+          "en": "The published 1899 Tripartite Convention documents the division of the Samoan islands used for the German Samoa reconstruction.",
+          "de": "Das veröffentlichte Dreimächteabkommen von 1899 dokumentiert die Aufteilung der Samoa-Inseln, auf der die Rekonstruktion Deutsch-Samoas beruht."
+        },
+        "url": "https://history.state.gov/historicaldocuments"
+      },
+      {
+        "id": "library-of-congress-historical-collections",
+        "name": {"en": "Library of Congress · Historical collections", "de": "Library of Congress · Historische Sammlungen"},
+        "purpose": {
+          "en": "A historical handbook documents Portuguese possessions in India. The library’s map collections also provide historical context for Portuguese Macao.",
+          "de": "Ein historisches Handbuch belegt die portugiesischen Besitzungen in Indien. Die Kartensammlungen der Bibliothek liefern außerdem historischen Kontext zum portugiesisch verwalteten Macau."
+        },
+        "url": "https://www.loc.gov/collections/general-maps/articles-and-essays/macau-cartographic-images/"
+      },
+      {
+        "id": "icj-portuguese-india",
+        "name": {"en": "International Court of Justice · Case law", "de": "Internationaler Gerichtshof · Rechtsprechung"},
+        "purpose": {
+          "en": "The case on the right of passage through Indian territory documents the status of the Portuguese enclaves Dadra and Nagar Haveli.",
+          "de": "Das Verfahren zum Durchgangsrecht durch indisches Hoheitsgebiet dokumentiert den Status der portugiesischen Enklaven Dadra und Nagar Haveli."
+        },
+        "url": "https://www.icj-cij.org/list-of-all-cases"
+      },
+      {
+        "id": "census-india",
+        "name": {"en": "Census of India · Census Digital Library", "de": "Census of India · Digitale Bibliothek der Volkszählungen"},
+        "purpose": {
+          "en": "Census documentation supports the reconstruction of the late districts of Goa, Daman and Diu.",
+          "de": "Die Volkszählungsunterlagen stützen die Rekonstruktion der späten Verwaltungsbezirke Goa, Daman und Diu."
+        },
+        "url": "https://censusindia.gov.in/nada/"
+      },
+      {
+        "id": "dadra-nagar-haveli-administration",
+        "name": {"en": "Administration of Dadra and Nagar Haveli and Daman and Diu", "de": "Verwaltung von Dadra und Nagar Haveli und Daman und Diu"},
+        "purpose": {
+          "en": "The official territorial history helps date the end of Portuguese control in Dadra and Nagar Haveli before the 1960 snapshot.",
+          "de": "Die amtliche Gebietsgeschichte belegt, dass die portugiesische Herrschaft in Dadra und Nagar Haveli bereits vor dem Zeitschnitt von 1960 endete."
+        },
+        "url": "https://ddd.gov.in/introduction/"
+      },
+      {
+        "id": "portugal-diario-da-republica",
+        "name": {"en": "Portugal · Diário da República", "de": "Portugal · Diário da República"},
+        "purpose": {
+          "en": "The published independence agreement establishes the historical date and context of the São Tomé and Príncipe boundary snapshot.",
+          "de": "Das veröffentlichte Unabhängigkeitsabkommen belegt den Zeitpunkt und den historischen Kontext des Grenzverlaufs von São Tomé und Príncipe."
+        },
+        "url": "https://diariodarepublica.pt/"
+      },
+      {
+        "id": "portugal-overseas-archives",
+        "name": {"en": "Portugal · Arquivo Histórico Ultramarino", "de": "Portugal · Arquivo Histórico Ultramarino"},
+        "purpose": {
+          "en": "Period nautical charts document the islands included in the historical reconstruction of São Tomé and Príncipe.",
+          "de": "Zeitgenössische Seekarten belegen die Inseln, die in die historische Rekonstruktion von São Tomé und Príncipe eingehen."
+        },
+        "url": "https://ahu.dglab.gov.pt/"
+      },
+      {
+        "id": "uk-legislation",
+        "name": {"en": "United Kingdom · Legislation", "de": "Vereinigtes Königreich · Gesetzessammlung"},
+        "purpose": {
+          "en": "The Seychelles Act supplies evidence for the independence date and the islands administered separately before independence.",
+          "de": "Der Seychelles Act belegt das Datum der Unabhängigkeit und die zuvor getrennt verwalteten Inseln."
+        },
+        "url": "https://www.legislation.gov.uk/"
+      },
+      {
+        "id": "un-treaty-collection",
+        "name": {"en": "United Nations Treaty Collection", "de": "Vertragssammlung der Vereinten Nationen"},
+        "purpose": {
+          "en": "International agreements document the return of islands to the Seychelles at independence and the handover date and transition period of Macao.",
+          "de": "Internationale Abkommen belegen die Rückgabe von Inseln an die Seychellen bei der Unabhängigkeit sowie Übergabe und Übergangszeit Macaus."
+        },
+        "url": "https://treaties.un.org/"
+      },
+      {
+        "id": "hong-kong-handover-records",
+        "name": {"en": "Hong Kong Government · Sino-British Joint Declaration", "de": "Regierung Hongkongs · Chinesisch-britische Gemeinsame Erklärung"},
+        "purpose": {
+          "en": "Documents the handover date used to select the final snapshot under British administration.",
+          "de": "Belegt das Übergabedatum, anhand dessen der letzte Zeitschnitt unter britischer Verwaltung gewählt wurde."
+        },
+        "url": "https://www.cmab.gov.hk/en/issues/jd2.htm"
+      },
+      {
+        "id": "us-office-of-the-geographer",
+        "name": {"en": "U.S. Department of State · Office of the Geographer", "de": "US-Außenministerium · Office of the Geographer"},
+        "purpose": {
+          "en": "Cartographic guidance from 1997 documents the continuation of the former international boundary at the Hong Kong handover.",
+          "de": "Kartografische Hinweise von 1997 dokumentieren, wie der Verlauf der früheren internationalen Grenze bei der Übergabe Hongkongs beibehalten wurde."
+        },
+        "url": "https://data.geodata.state.gov/guidance/DoS_Bulletin_18-Hong-Kong-1997.pdf"
+      },
+      {
+        "id": "macao-historical-maps",
+        "name": {"en": "Macao Land and Urban Construction Bureau · Historical maps", "de": "Macau · Amt für Bodenverwaltung und Städtebau, historische Karten"},
+        "purpose": {
+          "en": "Provides cartographic context for reconstructing Macao’s earlier coastline and land extent.",
+          "de": "Liefert kartografische Vergleichsdaten zur Rekonstruktion der früheren Küstenlinie und Landfläche Macaus."
+        },
+        "url": "https://geomatics.dsscu.gov.mo/en/geographical_historicalMap.html"
+      },
+      {
+        "id": "macao-official-gazette",
+        "name": {"en": "Macao Official Gazette", "de": "Amtsblatt Macaus"},
+        "purpose": {
+          "en": "The handover-era official map provides a check on the reconstructed land extent of Macao in 1999.",
+          "de": "Die amtliche Karte aus der Zeit der Übergabe dient zur Überprüfung der rekonstruierten Landfläche Macaus von 1999."
+        },
+        "url": "https://bo.dsaj.gov.mo/"
+      },
+      {
+        "id": "china-statistical-yearbook",
+        "name": {"en": "National Bureau of Statistics of China · Statistical Yearbook", "de": "Nationales Statistikamt Chinas · Statistisches Jahrbuch"},
+        "purpose": {
+          "en": "Published area figures provide an independent check on the reconstructed land area of Macao in 1999.",
+          "de": "Veröffentlichte Flächenangaben dienen als unabhängige Kontrolle der rekonstruierten Landfläche Macaus von 1999."
+        },
+        "url": "https://www.stats.gov.cn/english/Statisticaldata/yearbook/"
+      }
+    ]
+  }
+]

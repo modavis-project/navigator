@@ -9,12 +9,13 @@ import ts from "typescript";
 import { LoadingContent, UpdatingContent } from "./loading-content-test-support.mjs";
 
 const require = createRequire(import.meta.url);
-function load(name, pathname, search = "") {
+function load(name, pathname, search = "", stubs = {}) {
   const source = readFileSync(new URL(`../src/${name}.tsx`, import.meta.url), "utf8");
   const location = { pathname, search, origin: "https://navigator.test" };
   const context = {
     exports: {}, URL, URLSearchParams, location, window: { location }, document: { title: "Navigator" },
     require: id => {
+      if (Object.hasOwn(stubs, id)) return stubs[id];
       if (id === "./uiLocale") return load("uiLocale", pathname, search).exports;
       if (id === "./LoadingContent") return { LoadingContent, UpdatingContent };
       if (id === "./activityVocabularySearch") return { ActivityVocabularyInput: () => null };
@@ -93,10 +94,39 @@ test("the German API reference preserves endpoint contracts, executable examples
 
 test("the public release guide owns its page h1 and the reviewer guide retains h2", () => {
   const module = load("releaseGuide", "/about/release");
-  assertPageHeading(render(module.exports.ReleaseGuideArea, { context: { ...release, dataProfile: "pod-1.5-public" } }), release.title);
+  const publicHtml = render(module.exports.ReleaseGuideArea, { context: { ...release, dataProfile: "pod-1.5-public" } });
+  assertPageHeading(publicHtml, release.title);
+  assert.match(publicHtml, /href="\/about\/sources"/);
   const privateHtml = render(module.exports.ReleaseGuideArea, { context: { ...release, dataProfile: "reviewer" } });
   assert.match(privateHtml, /<h2>Pipe Organ Dataset<\/h2>/);
   assert.doesNotMatch(privateHtml, /<h1\b/);
+});
+
+test("the sources guide groups collection links and purposes under accessible headings", () => {
+  const catalogue = { releaseVersion: "1.6.0", categories: [
+    { id: "organs", label: { en: "Organ collections", de: "Orgelsammlungen" }, sources: [
+      { id: "catalogue", name: { en: "Organ Catalogue", de: "Orgelkatalog" }, purpose: { en: "Organ records", de: "Orgeldatensätze" }, url: "https://catalogue.example/", recordCount: 1234 },
+    ] },
+    { id: "maps", label: { en: "Maps", de: "Karten" }, sources: [
+      { id: "map-data", name: { en: "Map data", de: "Kartendaten" }, purpose: { en: "Displays borders", de: "Stellt Grenzen dar" } },
+    ] },
+  ] };
+  const module = load("publicSourcesGuide", "/about/sources", "", {
+    "./usePublicRecord": { useRecord: path => {
+      assert.equal(path, "/api/about/sources");
+      return { data: catalogue };
+    } },
+  });
+  const html = render(module.exports.PublicSourcesGuide);
+  assert.equal([...html.matchAll(/<h1\b/g)].length, 1);
+  assert.match(html, /<h1[^>]*>Sources used in Navigator<\/h1>/);
+  assert.match(html, /aria-label="Source categories"/);
+  assert.match(html, /href="#sources-organs"/);
+  assert.match(html, /aria-labelledby="sources-organs"><h2 id="sources-organs">Organ collections<\/h2>/);
+  assert.match(html, /href="https:\/\/catalogue\.example\/">Organ Catalogue<\/a>/);
+  assert.match(html, /1,234 source records/);
+  assert.match(html, /<dd>Organ records<\/dd>/);
+  assert.match(html, /<dt>Map data<\/dt><dd>Displays borders<\/dd>/);
 });
 
 test("the public virtual instrument catalogue owns its page h1 without changing private heading depth", () => {

@@ -5,6 +5,7 @@ const publicSections: Record<string, string> = {
   persons: "Personen", map: "Karte", literature: "Literatur", scores: "Notenausgaben",
   iconography: "Ikonografie", temperaments: "Stimmungssysteme", vmi: "Virtuelle Instrumente",
   "use-cases": "Datenberichte", docs: "Dokumentation", "release-guide": "Über die Daten", "api-guide": "API-Leitfaden",
+  "sources-guide": "Quellen",
 };
 
 export function publicSectionLabel(t: UiText, id: string, label: string) {

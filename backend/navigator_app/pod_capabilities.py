@@ -67,6 +67,8 @@ class PodCapabilities:
         self._tables = None
         self._inventory = None
         self._lock = Lock()
+        self._source_collections = None
+        self._source_collections_lock = Lock()
         self._place_kinds = None
         self._place_kinds_lock = Lock()
 
@@ -94,14 +96,27 @@ class PodCapabilities:
                 primary.add('actor')
             counts = {name: manifest_counts[name] for name in primary if name in manifest_counts}
             missing = sorted(primary - counts.keys())
-            with connect(self.repo.settings) as conn:
-                if missing:
-                    sql = ' union all '.join(f"select '{table}' as name,count(*) as count from {SCHEMA}.{table}" for table in missing)
-                    counts.update((row['name'], row['count']) for row in conn.execute(sql).fetchall())
-                sources = conn.execute(f'select source_key,source_record_count,canonical_organ_count from {SCHEMA}.source_collection order by source_key').fetchall() if 'source_collection' in tables else []
-                exclusions = conn.execute(f'select category,rationale from {SCHEMA}.rights_exclusion where excluded_from_public=1 order by category').fetchall() if 'rights_exclusion' in tables else []
-            self._inventory = {'tables': sorted(tables), 'counts': counts, 'sources': sources, 'exclusions': exclusions}
+            if missing or 'rights_exclusion' in tables:
+                with connect(self.repo.settings) as conn:
+                    if missing:
+                        sql = ' union all '.join(f"select '{table}' as name,count(*) as count from {SCHEMA}.{table}" for table in missing)
+                        counts.update((row['name'], row['count']) for row in conn.execute(sql).fetchall())
+                    exclusions = conn.execute(f'select category,rationale from {SCHEMA}.rights_exclusion where excluded_from_public=1 order by category').fetchall() if 'rights_exclusion' in tables else []
+            else:
+                exclusions = []
+            self._inventory = {'tables': sorted(tables), 'counts': counts, 'sources': self.source_collections(), 'exclusions': exclusions}
             return deepcopy(self._inventory)
+
+    def source_collections(self):
+        if 'source_collection' not in self.tables():
+            return []
+        with self._source_collections_lock:
+            if self._source_collections is None:
+                with connect(self.repo.settings) as conn:
+                    self._source_collections = conn.execute(
+                        f'select source_key,source_record_count,canonical_organ_count from {SCHEMA}.source_collection order by source_key'
+                    ).fetchall()
+            return deepcopy(self._source_collections)
 
     def place_kinds(self):
         if 'place_detail' not in self.tables():

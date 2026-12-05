@@ -1,0 +1,202 @@
+{
+  "aeolianskinner": {
+    "name": "Aeolian-Skinner Archive",
+    "url": "https://archive.pipeorgandatabase.org/aeolianskinner/",
+    "purpose": {
+      "en": "Opus numbers, installation sites and specifications for Aeolian-Skinner instruments.",
+      "de": "Opusnummern, Standorte und Dispositionen von Instrumenten der Firma Aeolian-Skinner."
+    }
+  },
+  "arpschnitger": {
+    "name": "Arp Schnitger Organs",
+    "url": "https://arpschnitger.nl/",
+    "purpose": {
+      "en": "Sites, construction histories and specifications for organs associated with Arp Schnitger.",
+      "de": "Standorte, Baugeschichten und Dispositionen von Orgeln mit Bezug zu Arp Schnitger."
+    }
+  },
+  "estey": {
+    "name": "Estey Pipe Organ Archive",
+    "url": "https://archive.pipeorgandatabase.org/estey/",
+    "purpose": {
+      "en": "Opus and installation records identifying pipe organs made by the Estey Organ Company.",
+      "de": "Opusverzeichnisse und Aufstellungsdaten zu Pfeifenorgeln der Estey Organ Company."
+    }
+  },
+  "indo": {
+    "name": "Inventaire national des orgues (INdO)",
+    "url": "https://inventaire-des-orgues.fr/",
+    "purpose": {
+      "en": "The French national inventory contributes organ locations, builders, histories and specifications.",
+      "de": "Das französische Orgelinventar liefert Standorte, Orgelbauer, Baugeschichten und Dispositionen."
+    }
+  },
+  "iohio": {
+    "name": "Instituto de Órganos Históricos de Oaxaca (IOHIO)",
+    "url": "https://www.iohio.org.mx/",
+    "purpose": {
+      "en": "Inventory records for historic organs in Oaxaca, Mexico, including their sites and documented histories.",
+      "de": "Inventareinträge zu historischen Orgeln im mexikanischen Bundesstaat Oaxaca mit ihren Standorten und ihrer dokumentierten Geschichte."
+    }
+  },
+  "japan_organ_ex": {
+    "name": "Organ Explorer Japan (オルガン探検家)",
+    "url": "https://www5b.biglobe.ne.jp/~organ-ex/",
+    "purpose": {
+      "en": "A directory of pipe organs in Japan contributes venue and instrument records.",
+      "de": "Ein Verzeichnis der Pfeifenorgeln in Japan liefert Angaben zu Instrumenten und Standorten."
+    }
+  },
+  "musiqueorguequebec": {
+    "name": "Musique et musiciens – Orgues",
+    "url": "https://www.musiqueorguequebec.ca/orgues/orgueq.html",
+    "purpose": {
+      "en": "Organ profiles from Québec, elsewhere in Canada and other countries supply venue, history and stoplist evidence.",
+      "de": "Orgelporträts aus Québec, dem übrigen Kanada und weiteren Ländern liefern Angaben zu Standorten, Orgelgeschichte und Dispositionen."
+    }
+  },
+  "nomine": {
+    "name": "NOMINE – Norddeutsche Orgelmusikkultur in Niedersachsen und Europa",
+    "url": "https://nomine.net/",
+    "purpose": {
+      "en": "Organ portraits document North German instruments, their builders and surviving specifications.",
+      "de": "Orgelporträts dokumentieren norddeutsche Instrumente, ihre Erbauer und überlieferte Dispositionen."
+    }
+  },
+  "npor": {
+    "name": "National Pipe Organ Register (NPOR)",
+    "url": "https://npor.org.uk/",
+    "purpose": {
+      "en": "Surveys of organs in the British Isles provide venue references, dated accounts and specifications.",
+      "de": "Erhebungen zu Orgeln auf den Britischen Inseln liefern Standortnachweise, datierte Beschreibungen und Dispositionen."
+    }
+  },
+  "nycago": {
+    "name": "New York City Organ Project (NYCAGO)",
+    "url": "https://nycago.org/Organs/NYC/",
+    "purpose": {
+      "en": "Venue histories and stoplists document present and former organs in New York City.",
+      "de": "Standortgeschichten und Dispositionen dokumentieren heutige und ehemalige Orgeln in New York City."
+    }
+  },
+  "ohs": {
+    "name": "Organ Historical Society Pipe Organ Database",
+    "url": "https://pipeorgandatabase.org/",
+    "purpose": {
+      "en": "Predominantly North American provenance for organ locations, builders, interventions, specifications and media references.",
+      "de": "Vorwiegend nordamerikanische Quellenbelege zu Standorten, Orgelbauern, Eingriffen, Dispositionen und Medien."
+    }
+  },
+  "ohta": {
+    "name": "Organ Historical Trust of Australia (OHTA)",
+    "url": "https://ohta.org.au/",
+    "purpose": {
+      "en": "Australian organ profiles provide venue evidence, historical accounts and specifications.",
+      "de": "Australische Orgelporträts liefern Standortbelege, historische Beschreibungen und Dispositionen."
+    }
+  },
+  "orgbase": {
+    "name": "Orgbase",
+    "url": "https://www.orgbase.nl/",
+    "purpose": {
+      "en": "The international catalogue contributes organ sites, builders, dated changes and specifications.",
+      "de": "Der internationale Katalog liefert Standorte, Orgelbauer, datierte Veränderungen und Dispositionen."
+    }
+  },
+  "orgelarchiv_schmidt": {
+    "name": "Orgel-Archiv Schmidt",
+    "url": "https://orgel-verzeichnis.de/",
+    "purpose": {
+      "en": "Organ profiles document sites, builders, construction phases and stoplists, especially in German-speaking regions.",
+      "de": "Orgelporträts dokumentieren Standorte, Erbauer, Bauphasen und Dispositionen, besonders im deutschsprachigen Raum."
+    }
+  },
+  "orgeldb_bayern": {
+    "name": "Orgeldatenbank Bayern",
+    "url": "https://orgeldb.de/",
+    "purpose": {
+      "en": "The Bavarian inventory contributes records of instruments, venues, builders and alterations.",
+      "de": "Das bayerische Inventar liefert Angaben zu Instrumenten, Standorten, Erbauern und Umbauten."
+    }
+  },
+  "orgeldoc": {
+    "name": "Orgeldokumentationszentrum, Hochschule Luzern",
+    "url": "https://orgeldokumentationszentrum.ch/",
+    "purpose": {
+      "en": "The Lucerne collection contributes Swiss organ records, instrument descriptions and documentary references.",
+      "de": "Die Luzerner Sammlung liefert Datensätze, Instrumentenbeschreibungen und Quellenverweise zu Schweizer Orgeln."
+    }
+  },
+  "orgelsachsen": {
+    "name": "Orgeldatenbank Sachsen – Orgelforum Sachsen",
+    "url": "https://orgelforum-sachsen.de/orgeldatenbank-sachsen.html",
+    "purpose": {
+      "en": "Saxon organ entries supply locations, construction histories and specifications.",
+      "de": "Sächsische Orgeleinträge liefern Standorte, Baugeschichten und Dispositionen."
+    }
+  },
+  "orgelseite": {
+    "name": "Die Orgelseite",
+    "url": "https://die-orgelseite.de/",
+    "purpose": {
+      "en": "The catalogue contributes site, builder and stoplist evidence, particularly for organs in Germany.",
+      "de": "Der Katalog liefert Standort-, Erbauer- und Dispositionsangaben, insbesondere für Orgeln in Deutschland."
+    }
+  },
+  "orgelsite": {
+    "name": "Orgelsite.nl",
+    "url": "https://www.orgelsite.nl/",
+    "purpose": {
+      "en": "Selected Dutch organ profiles contribute instrument histories and specifications.",
+      "de": "Ausgewählte niederländische Orgelporträts liefern Angaben zur Instrumentengeschichte und zu Dispositionen."
+    }
+  },
+  "orgelverzeichnis_ch": {
+    "name": "Orgelverzeichnis Schweiz und Liechtenstein",
+    "url": "https://orgelverzeichnis.ch/",
+    "purpose": {
+      "en": "The directory records sites, histories and specifications of organs in Switzerland and Liechtenstein.",
+      "de": "Das Verzeichnis dokumentiert Standorte, Geschichte und Dispositionen von Orgeln in der Schweiz und in Liechtenstein."
+    }
+  },
+  "orguesch": {
+    "name": "Orgues.ch",
+    "url": "https://www.orgues.ch/orgues",
+    "purpose": {
+      "en": "Builder project descriptions provide evidence of new organs, restorations and revisions, mainly in Switzerland.",
+      "de": "Projektbeschreibungen des Orgelbaubetriebs belegen Neubauten, Restaurierungen und Revisionen, vor allem in der Schweiz."
+    }
+  },
+  "orguesfrance": {
+    "name": "Orgues France",
+    "url": "https://orguesfrance.com/",
+    "purpose": {
+      "en": "Organ profiles supplement the coverage of French instruments with venue, builder and stoplist details.",
+      "de": "Orgelporträts ergänzen die Erfassung französischer Instrumente um Angaben zu Standorten, Erbauern und Dispositionen."
+    }
+  },
+  "oswa": {
+    "name": "Organ Society of Western Australia (OSWA)",
+    "url": "https://www.oswa.org.au/",
+    "purpose": {
+      "en": "The Western Australian directory contributes venue histories and stoplists for instruments in the region.",
+      "de": "Das westaustralische Verzeichnis liefert Standortgeschichten und Dispositionen von Instrumenten in der Region."
+    }
+  },
+  "pipedreams": {
+    "name": "Pipedreams Organ Gallery",
+    "url": "https://www.pipedreams.org/gallery",
+    "purpose": {
+      "en": "Gallery profiles from the organ radio programme supply instrument, venue and specification evidence.",
+      "de": "Die Orgelporträts der Radiosendung liefern Angaben zu Instrumenten, Standorten und Dispositionen."
+    }
+  },
+  "pipeorganmap": {
+    "name": "Pipe Organ Map",
+    "url": "https://pipeorganmap.com/",
+    "purpose": {
+      "en": "Selected records from the international catalogue contribute organ locations, builder names and specifications.",
+      "de": "Ausgewählte Einträge des internationalen Katalogs liefern Standorte, Orgelbauernamen und Dispositionen."
+    }
+  }
+}

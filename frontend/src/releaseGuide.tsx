@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, Database, Eye, EyeOff, Info, MapPin, ShieldCheck } from "lucide-react";
+import { AlertCircle, CheckCircle2, Database, Eye, EyeOff, Info, Library, MapPin, ShieldCheck } from "lucide-react";
 import type { ReleaseContext } from "./api";
 import { useUiLocale } from "./uiLocale";
 
@@ -24,6 +24,11 @@ function PublicDataGuide({ context }: { context: ReleaseContext }) {
           <p>{t("guide.release.focus", context.changeFocus, "Durchsuchen Sie den Katalog, folgen Sie Verknüpfungen zwischen Datensätzen, vergleichen Sie dokumentierte Orgelgeschichten und Dispositionen und erkunden Sie Orte mit belegten Koordinaten auf der Karte.")}</p>
         </aside>
       </header>
+
+      <section className="release-guide-section">
+        <h3><Library size={19} aria-hidden="true" /> {t("guide.release.sources.title", "Sources", "Quellen")}</h3>
+        <p><a href="/about/sources">{t("guide.release.sources.link", "See which collections Navigator uses and what they contribute", "Nachlesen, welche Sammlungen der Navigator nutzt und welche Daten sie beisteuern")}</a></p>
+      </section>
 
       <section className="release-guide-section">
         <h3><Database size={19} aria-hidden="true" /> {t("guide.release.api.title", "Programmatic access", "Datenzugriff per Skript")}</h3>

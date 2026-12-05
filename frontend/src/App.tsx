@@ -374,6 +374,7 @@ const PipePositionDetailPage = lazy(() => import("./PipePositionDetailPage").the
 const PodExplorer = lazy(() => import("./PodExplorer").then(module => ({ default: module.PodExplorer })));
 const DocumentationArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.DocumentationArea })));
 const ReleaseGuideArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.ReleaseGuideArea })));
+const SourcesGuideArea = lazy(() => import("./publicSourcesGuide").then((module) => ({ default: module.PublicSourcesGuide })));
 const ApiGuideArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.PublicApiGuide })));
 const InternalDocumentationArea = lazy(() => import("./internalDocumentation").then((module) => ({ default: module.InternalDocumentationArea })));
 const UseCasesArea = lazy(() => import("./useCases").then((module) => ({ default: module.UseCasesArea })));
@@ -415,6 +416,7 @@ const SURFACE_ICONS: Record<MainSection, typeof Search> = {
   events: ListChecks,
   docs: BookOpen,
   "release-guide": ShieldCheck,
+  "sources-guide": Library,
   "api-guide": BookOpen,
   "internal-docs": FileArchive,
   persons: UserRound,
@@ -763,6 +765,7 @@ function navigatorPageTitle(activeSection: MainSection, selectedOrgan: OrganDeta
     "/use-cases/dalmatia-pipe-organs-fire-vulnerability": "Pipe organs and 2026 fires in Dalmatia",
     "/virtual-instruments": "Virtual Instruments",
     "/about/release": "About the data",
+    "/sources": "Sources",
   };
   let label = exactTitles[path] || SURFACES.find((surface) => surface.path === path)?.label;
   if (!label && path.startsWith("/people/")) label = "Person record";
@@ -845,6 +848,7 @@ function sectionFromPath(pathname: string): MainSection | null {
   if (normalized === "/applications" || normalized.startsWith("/applications/")) return "explore";
   if (normalized === "/internal/docs" || normalized.startsWith("/internal/docs/")) return "internal-docs";
   if (normalized === "/docs" || normalized.startsWith("/docs/")) return "docs";
+  if (normalized === "/sources") return "sources-guide";
   if (normalized === "/places") return "places";
   if (normalized === "/people") return "people";
   if (normalized === "/institutions") return "institutions";
@@ -4826,6 +4830,9 @@ export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBoo
         ? <Suspense fallback={<LoadingContent kind="article" label="Loading release scope…" />}><ReleaseGuideArea context={releaseContext} /></Suspense>
         : <p className="notice" role="status">Verifying the selected read-only release baseline…</p>;
     }
+    if (activeSection === "sources-guide") {
+      return <Suspense fallback={<LoadingContent kind="article" label={t("guide.sources.loading", "Loading sources…", "Quellen werden geladen …")} />}><SourcesGuideArea /></Suspense>;
+    }
     if (activeSection === "api-guide") {
       return <Suspense fallback={<LoadingContent kind="article" label={t("shell.loadingApiGuide", "Loading the API guide…", "API-Leitfaden wird geladen …")} />}><ApiGuideArea /></Suspense>;
     }
@@ -5167,10 +5174,11 @@ export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBoo
               })}
             </div>
           </details>}
-          {publicDatasetProfile && !workspaceMode && <details className="nav-group reference-nav" open={activeSection === "docs" || activeSection === "release-guide" || activeSection === "api-guide" || window.location.pathname.startsWith("/applications")}>
+          {publicDatasetProfile && !workspaceMode && <details className="nav-group reference-nav" open={activeSection === "docs" || activeSection === "release-guide" || activeSection === "sources-guide" || activeSection === "api-guide" || window.location.pathname.startsWith("/applications")}>
             <summary>{t("shell.aboutGroup", "About and guidance", "Information und Hilfe")}</summary>
             <nav className="nav-list compact" aria-label={t("shell.aboutGroup", "About and guidance", "Information und Hilfe")}>
               <a href="/about/release" className={activeSection === "release-guide" ? "active" : ""} aria-current={activeSection === "release-guide" ? "page" : undefined}><Info size={16} /> {t("shell.section.release-guide", "About the data", "Über die Daten")}</a>
+              <a href={SECTION_PATHS["sources-guide"]} className={activeSection === "sources-guide" ? "active" : ""} aria-current={activeSection === "sources-guide" ? "page" : undefined}><Library size={16} /> {t("shell.section.sources-guide", "Sources", "Quellen")}</a>
               <a href="/about/api" className={activeSection === "api-guide" ? "active" : ""} aria-current={activeSection === "api-guide" ? "page" : undefined}><BookOpen size={16} /> {t("shell.section.api-guide", "API guide", "API-Leitfaden")}</a>
               {publicCapabilities?.includes("documentation") && <a href="/docs" className={activeSection === "docs" ? "active" : ""} aria-current={activeSection === "docs" ? "page" : undefined}><BookOpen size={16} /> {t("shell.section.docs", "Documentation", "Dokumentation")}</a>}
               <a href="/applications" className={window.location.pathname.startsWith("/applications") ? "active" : ""} aria-current={window.location.pathname.startsWith("/applications") ? "page" : undefined}><Layers3 size={16} /> {t("shell.applications", "Related applications", "Verwandte Anwendungen")}</a>

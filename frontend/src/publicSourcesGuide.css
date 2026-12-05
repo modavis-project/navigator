@@ -1,0 +1,128 @@
+.sources-guide {
+  width: 100%;
+  max-width: 76rem;
+  margin-inline: auto;
+}
+
+.sources-guide-header {
+  padding-block: clamp(12px, 2.5vw, 28px) 2px;
+}
+
+.sources-guide-header h1 {
+  margin: 0;
+  color: #183936;
+  font-size: clamp(1.8rem, 3.3vw, 2.8rem);
+  line-height: 1.12;
+  letter-spacing: -.025em;
+}
+
+.sources-guide-header p {
+  max-width: 67ch;
+  margin: .65rem 0 0;
+  color: #435b52;
+  line-height: 1.55;
+}
+
+.sources-guide-index ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sources-guide-index a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 11px;
+  border: 1px solid #d2dcd5;
+  border-radius: 7px;
+  background: #f7faf4;
+  color: #214f45;
+  font-size: .875rem;
+  line-height: 1.3;
+}
+
+.sources-guide-index a:is(:hover, :focus-visible) {
+  border-color: #9ab0a0;
+  background: #eaf1e6;
+}
+
+.sources-guide-index .sources-index-narrow {
+  display: none;
+}
+
+.sources-guide-category {
+  min-width: 0;
+  padding: clamp(14px, 2.3vw, 24px);
+  border-color: #d5dfd8;
+  background: #fffdf8;
+}
+
+.sources-guide-category h2 {
+  margin: 0 0 .45rem;
+  color: #183936;
+  font-size: clamp(1.23rem, 2.3vw, 1.55rem);
+  scroll-margin-top: 85px;
+}
+
+.sources-guide-category dl {
+  margin: 0;
+}
+
+.sources-guide-category dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
+  gap: .3rem 1.3rem;
+  padding: .62rem 0;
+  border-top: 1px solid #d9e4dd;
+  overflow-wrap: anywhere;
+}
+
+.sources-guide-category dt {
+  font-weight: 700;
+}
+
+.sources-guide-count {
+  display: block;
+  margin-top: .13rem;
+  color: #435b52;
+  font-size: .82rem;
+  font-weight: 400;
+}
+
+.sources-guide-category dd {
+  margin: 0;
+  color: #435b52;
+  line-height: 1.45;
+}
+
+@media (max-width: 640px) {
+  .sources-guide-index .sources-index-wide {
+    display: none;
+  }
+
+  .sources-guide-index .sources-index-narrow {
+    display: block;
+  }
+
+  .sources-index-narrow summary {
+    width: fit-content;
+    padding: .6rem .75rem;
+    border: 1px solid #d2dcd5;
+    border-radius: 7px;
+    background: #f7faf4;
+    color: #214f45;
+    cursor: pointer;
+  }
+
+  .sources-index-narrow ul {
+    margin-top: .5rem;
+  }
+
+  .sources-guide-category dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

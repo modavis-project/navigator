@@ -1,0 +1,343 @@
+[
+  {
+    "id": "literature-and-temperaments",
+    "label": {"en": "Literature and tuning systems", "de": "Literatur und Stimmungssysteme"},
+    "sources": [
+      {
+        "id": "gdo-bibliography",
+        "name": {"en": "Gesellschaft der Orgelfreunde — Organ literature database", "de": "Gesellschaft der Orgelfreunde — Datenbank Orgelliteratur"},
+        "purpose": {"en": "Supplies bibliographic records on organ building and organ playing for the Literature catalogue.", "de": "Liefert bibliografische Nachweise zu Orgelbau und Orgelspiel für den Literaturkatalog."},
+        "url": "https://www.gdo.de/recherchen/literaturdatenbank"
+      },
+      {
+        "id": "bdo-temperament-lexicon",
+        "name": {"en": "Bund Deutscher Orgelbaumeister — Lexikon der Stimmungen", "de": "Bund Deutscher Orgelbaumeister — Lexikon der Stimmungen"},
+        "purpose": {"en": "The lexicon by Hans Eugen Frischknecht and Jakob Schmid supplies the historical temperaments, cent deviations and references for searching and comparing tuning systems.", "de": "Das Lexikon von Hans Eugen Frischknecht und Jakob Schmid liefert die historischen Stimmungssysteme, Cent-Abweichungen und Literaturangaben für Suche und Vergleich."},
+        "url": "https://bund-deutscher-orgelbaumeister.de/lexikon-der-stimmungen/"
+      }
+    ]
+  },
+  {
+    "id": "digital-scores",
+    "label": {"en": "Digital scores", "de": "Digitale Noten"},
+    "sources": [
+      {
+        "id": "pdmx",
+        "name": {"en": "PDMX — Public Domain MusicXML", "de": "PDMX — Public Domain MusicXML"},
+        "purpose": {"en": "Provides score metadata and links to MusicXML, MIDI and PDF files. The Scores catalogue distinguishes explicit mentions of the organ from candidates identified by MIDI instrument metadata.", "de": "Liefert Notenmetadaten und Links zu MusicXML-, MIDI- und PDF-Dateien. Der Notenkatalog unterscheidet ausdrückliche Orgelangaben von möglichen Treffern anhand der MIDI-Instrumentenmetadaten."},
+        "url": "https://zenodo.org/records/15571083"
+      },
+      {
+        "id": "little-organ-book",
+        "name": {"en": "Little Organ Book Dataset", "de": "Datensatz zu Bachs Orgelbüchlein"},
+        "purpose": {"en": "Provides digital editions of Bach’s Orgelbüchlein. Navigator links to the original files and uses MusicXML for pitch-range analysis.", "de": "Liefert digitale Ausgaben von Bachs Orgelbüchlein. Navigator verlinkt die Originaldateien und ermittelt den Tonumfang aus MusicXML."},
+        "url": "https://github.com/yui-u/little-organ-analyses"
+      },
+      {
+        "id": "mutopia-organ-scores",
+        "name": {"en": "Mutopia Project — Bach organ scores", "de": "Mutopia Project — Orgelnoten von Bach"},
+        "purpose": {"en": "Provides edition and licence information, with links to LilyPond, MIDI and PDF. MIDI files support pitch-range analysis.", "de": "Liefert Angaben zu Ausgaben und Lizenzen sowie Links zu LilyPond-, MIDI- und PDF-Dateien. MIDI-Dateien dienen zur Ermittlung des Tonumfangs."},
+        "url": "https://www.mutopiaproject.org/cgibin/make-table.cgi?collection=bachorgel&preview=1"
+      }
+    ]
+  },
+  {
+    "id": "vocabularies-and-ontologies",
+    "label": {"en": "Vocabularies and ontologies", "de": "Vokabulare und Ontologien"},
+    "sources": [
+      {
+        "id": "musixplora-vocabulary",
+        "name": {"en": "musiXplora — Vocabulary, data edition 1", "de": "musiXplora — Vokabular, Datenedition 1"},
+        "purpose": {"en": "Supplies terminology from the Musical Instrument Museum of Leipzig University, including terms for relationships and contribution roles. The vocabulary browser shows original labels and links to corresponding MODAVIS terms where documented.", "de": "Liefert Terminologie des Musikinstrumentenmuseums der Universität Leipzig, darunter Beziehungs- und Mitwirkungsrollen. Die Vokabularansicht zeigt die Originalbezeichnungen und verlinkt dokumentierte Entsprechungen im MODAVIS-Vokabular."},
+        "url": "https://musixplora.modavis.org/version/1/vocab"
+      },
+      {
+        "id": "modavis-ontology-network",
+        "name": {"en": "MODAVIS Ontology Network 0.1.0", "de": "MODAVIS Ontology Network 0.1.0"},
+        "purpose": {"en": "Provides reference concepts for instruments, components, events, evidence and representations. Its ontologies also supply terms for semantic exports.", "de": "Liefert Referenzbegriffe zu Instrumenten, Bauteilen, Ereignissen, Belegen und Repräsentationen. Die Ontologien liefern auch Begriffe für semantische Exporte."},
+        "url": "https://modavis-project.github.io/modavis-ontology-network/"
+      },
+      {
+        "id": "vao-vocabulary",
+        "name": {"en": "Virtual Acoustic Object (VAO) Standard", "de": "Virtual Acoustic Object (VAO) Standard"},
+        "purpose": {"en": "Supplies the published terminology for virtual acoustic object manifests and their RDF representations. Navigator displays version 0.6.0 and keeps version 0.5.0 available for earlier references.", "de": "Liefert das veröffentlichte Vokabular für Manifeste virtueller akustischer Objekte und deren RDF-Darstellung. Navigator zeigt Version 0.6.0 und stellt Version 0.5.0 für ältere Verweise bereit."},
+        "url": "https://modavis-project.github.io/vao-standard/"
+      },
+      {
+        "id": "vao-mmic",
+        "name": {"en": "VAO — MMIC ontology 1.0.0", "de": "VAO — MMIC-Ontologie 1.0.0"},
+        "purpose": {"en": "Supplies the reference vocabulary for mechanical music carriers, observations and reading models.", "de": "Liefert das Referenzvokabular für mechanische Musikträger, Beobachtungen und Auslesemodelle."},
+        "url": "https://github.com/modavis-project/vao-standard/tree/v0.6.0/Profiles/MMIC/1.0.0"
+      },
+      {
+        "id": "omaro-reference",
+        "name": {"en": "OMARO — Organological reference dataset", "de": "OMARO — Instrumentenkundlicher Referenzdatensatz"},
+        "purpose": {"en": "Provides a separate reference for multilingual instrument names, Hornbostel–Sachs classifications and the ontology for documenting instrument-related assertions.", "de": "Dient als eigenständige Referenz für mehrsprachige Instrumentennamen, Hornbostel–Sachs-Klassifikationen und die Ontologie zur Dokumentation instrumentenkundlicher Aussagen."},
+        "url": "https://modavis-project.github.io/omaro/"
+      },
+      {
+        "id": "mimo-vocabularies",
+        "name": {"en": "Musical Instrument Museums Online (MIMO) — Vocabularies", "de": "Musical Instrument Museums Online (MIMO) — Vokabulare"},
+        "purpose": {"en": "The thesaurus of musical instrument names and the Hornbostel–Sachs classification are the sources for the names and classification mappings shown through OMARO.", "de": "Der Thesaurus der Musikinstrumentennamen und die Hornbostel–Sachs-Klassifikation bilden die Grundlage für die in OMARO angezeigten Namen und Klassifikationszuordnungen."},
+        "url": "https://vocabulary.mimo-international.com/"
+      }
+    ]
+  },
+  {
+    "id": "technical-glossaries",
+    "label": {"en": "Organ-building terminology references", "de": "Fachquellen zur Orgelbauterminologie"},
+    "sources": [
+      {
+        "id": "greifenberger-organ-glossary",
+        "name": {"en": "Greifenberger Institut — Glossar zum Orgelbau", "de": "Greifenberger Institut — Glossar zum Orgelbau"},
+        "purpose": {"en": "Technical reference for the vocabulary of actions and windchests.", "de": "Fachreferenz für die Begriffe zu Trakturen und Windladen."},
+        "url": "https://greifenberger-institut.de/dt/wissensvermittlung/orgel/einleitung/glossar.php"
+      },
+      {
+        "id": "ago-organ-glossary",
+        "name": {"en": "American Guild of Organists — Glossary of Pipe Organ Terms", "de": "American Guild of Organists — Glossary of Pipe Organ Terms"},
+        "purpose": {"en": "Technical reference for stop designations and coupler functions.", "de": "Fachreferenz für Registerbezeichnungen und Koppelfunktionen."},
+        "url": "https://old.agohq.org/glossary-of-terms/"
+      },
+      {
+        "id": "ohs-organ-glossary",
+        "name": {"en": "Organ Historical Society — Organ History Glossary", "de": "Organ Historical Society — Organ History Glossary"},
+        "purpose": {"en": "Technical reference for action types, division names and stop designations.", "de": "Fachreferenz für Trakturarten, Werk- und Registerbezeichnungen."},
+        "url": "https://organhistoricalsociety.org/OrganHistory/glossary.htm"
+      },
+      {
+        "id": "harrison-organ-glossary",
+        "name": {"en": "Harrison & Harrison — Glossary", "de": "Harrison & Harrison — Glossar"},
+        "purpose": {"en": "Technical reference for actions, windchests and division names.", "de": "Fachreferenz für Trakturen, Windladen und Werkbezeichnungen."},
+        "url": "https://www.harrisonorgans.com/glossary-2/"
+      },
+      {
+        "id": "keinert-organ-glossary",
+        "name": {"en": "Orgelbau Keinert — Orgellexikon", "de": "Orgelbau Keinert — Orgellexikon"},
+        "purpose": {"en": "Technical reference for windchest types.", "de": "Fachreferenz für Windladenbauarten."},
+        "url": "https://www.orgelbau-keinert.de/informationen/lexikon/"
+      },
+      {
+        "id": "mann-organ-glossary",
+        "name": {"en": "Orgelbau Mann — Orgellexikon", "de": "Orgelbau Mann — Orgellexikon"},
+        "purpose": {"en": "Technical reference for action types and stop designations.", "de": "Fachreferenz für Trakturarten und Registerbezeichnungen."},
+        "url": "https://www.orgelbau-mann.de/orgellexikon/"
+      },
+      {
+        "id": "walcker-organ-dictionary",
+        "name": {"en": "Walcker Orgelbau — Dictionnaire des Orgues", "de": "Walcker Orgelbau — Dictionnaire des Orgues"},
+        "purpose": {"en": "Multilingual technical reference for coupler terminology.", "de": "Mehrsprachige Fachreferenz für Koppelbezeichnungen."},
+        "url": "https://www.walcker.com/downloads/dictionnaire-des-orgues.pdf"
+      },
+      {
+        "id": "craftsman-organ-couplers",
+        "name": {"en": "Craftsman Pipe Organs — How Pipe-Organ Couplers Work", "de": "Craftsman Pipe Organs — How Pipe-Organ Couplers Work"},
+        "purpose": {"en": "Technical introduction used as a reference for coupler functions.", "de": "Technische Einführung, die als Referenz für Koppelfunktionen dient."},
+        "url": "https://www.craftsmanpipeorgans.com/how-a-pipe-organ-works/pipes-and-tone-production/pipe-organ-couplers-work/"
+      }
+    ]
+  },
+  {
+    "id": "virtual-instrument-catalogues",
+    "label": {"en": "Virtual instrument catalogues", "de": "Kataloge virtueller Instrumente"},
+    "sources": [
+      {
+        "id": "hauptwerk-instrument-library",
+        "name": {"en": "Hauptwerk — Instrument library", "de": "Hauptwerk — Instrumentenkatalog"},
+        "purpose": {"en": "Documents third-party instruments for Hauptwerk, including their producers, physical models and compatible formats.", "de": "Dokumentiert Instrumente von Drittanbietern für Hauptwerk samt Herstellern, Orgelvorbildern und kompatiblen Formaten."},
+        "url": "https://www.hauptwerk.com/instruments/"
+      },
+      {
+        "id": "grandorgue-sample-set-index",
+        "name": {"en": "GrandOrgue — Sample Sets", "de": "GrandOrgue — Sample-Sets"},
+        "purpose": {"en": "Documents GrandOrgue compatibility and links to distributed sample sets and organ definition files.", "de": "Belegt die Kompatibilität mit GrandOrgue und verweist auf angebotene Sample-Sets und Orgeldefinitionsdateien."},
+        "url": "https://github.com/GrandOrgue/grandorgue/wiki/Sample-Sets"
+      },
+      {
+        "id": "mps-orgelseite-filebase",
+        "name": {"en": "MPS Orgelseite — Filebase", "de": "MPS Orgelseite — Filebase"},
+        "purpose": {"en": "Documents the titles and availability of community-distributed sample sets, conversions and organ definitions.", "de": "Belegt Titel und Verfügbarkeit von Sample-Sets, Konvertierungen und Orgeldefinitionen aus der Community."},
+        "url": "https://mps-orgelseite.de/home/filebase/"
+      },
+      {
+        "id": "pipe-organ-map-creators",
+        "name": {"en": "Pipe Organ Map — Creator directory", "de": "Pipe Organ Map — Anbieterverzeichnis"},
+        "purpose": {"en": "Provides corroborating listings for sample-set creators and the physical organs their releases reference.", "de": "Liefert ergänzende Angaben zu Anbietern von Sample-Sets und zu den Orgelvorbildern ihrer Veröffentlichungen."},
+        "url": "https://pipeorganmap.com/creators"
+      },
+      {
+        "id": "jorgan-recorded-samples",
+        "name": {"en": "jOrgan archive — Organs Using Recorded Samples", "de": "jOrgan-Archiv — Organs Using Recorded Samples"},
+        "purpose": {"en": "John Reimer’s catalogue documents legacy instruments, their sample packages and recording sources.", "de": "John Reimers Katalog dokumentiert ältere virtuelle Instrumente, ihre Sample-Pakete und die Herkunft der Aufnahmen."},
+        "url": "https://jorgan.info/base/arch/jr/re/Recorded_Samples.pdf"
+      },
+      {
+        "id": "jorgan-virtual-pioneer-series",
+        "name": {"en": "jOrgan archive — Virtual Pioneer Series", "de": "jOrgan-Archiv — Virtual Pioneer Series"},
+        "purpose": {"en": "Documents instruments and releases in the Virtual Pioneer Series.", "de": "Dokumentiert Instrumente und Veröffentlichungen der Virtual Pioneer Series."},
+        "url": "https://jorgan.info/base/arch/ps/jo/vi/Virtual_Pioneer_Series.html"
+      },
+      {
+        "id": "odfgrandorgue-pipe-organ-catalogue",
+        "name": {"en": "OdfGrandOrgue — Pipe-organ catalogue", "de": "OdfGrandOrgue — Pfeifenorgelkatalog"},
+        "purpose": {"en": "Documents openly licensed GrandOrgue instruments and the organ models or styles on which they are based.", "de": "Dokumentiert offen lizenzierte GrandOrgue-Instrumente und ihre Orgelvorbilder oder stilistischen Grundlagen."},
+        "url": "https://sites.google.com/view/orgues-a-tuyaux/home"
+      },
+      {
+        "id": "lars-palo-virtual-pipe-organs",
+        "name": {"en": "Lars Palo — Virtual Pipe Organs", "de": "Lars Palo — Virtual Pipe Organs"},
+        "purpose": {"en": "Documents the source instruments, sample sets and conversion releases, including SoundFont editions for jOrgan.", "de": "Dokumentiert die Orgelvorbilder, Sample-Sets und Konvertierungen, darunter SoundFont-Ausgaben für jOrgan."},
+        "url": "https://familjenpalo.se/vpo/download/"
+      },
+      {
+        "id": "virtual-pipe-organs-grandorgue-definitions",
+        "name": {"en": "Virtual Pipe Organs — Organ definitions for GrandOrgue", "de": "Virtual Pipe Organs — Orgeldefinitionen für GrandOrgue"},
+        "purpose": {"en": "Documents downloadable GrandOrgue configurations and the sample sets they require.", "de": "Dokumentiert herunterladbare GrandOrgue-Konfigurationen und die dafür erforderlichen Sample-Sets."},
+        "url": "https://virtualpipeorgans.wordpress.com/sample-sets/odfs-for-grandorgue/"
+      },
+      {
+        "id": "south-african-virtual-pipe-organ-project",
+        "name": {"en": "South African Virtual Pipe Organ Project", "de": "South African Virtual Pipe Organ Project"},
+        "purpose": {"en": "Documents theatre-organ sample sets, variations and separate releases for different platforms.", "de": "Dokumentiert Sample-Sets für Theaterorgeln, deren Varianten und separate Veröffentlichungen für verschiedene Plattformen."},
+        "url": "https://sites.google.com/site/savirtualorgans/south-african-virtual-pipe-organ-project"
+      },
+      {
+        "id": "pianobook-instrument-packs",
+        "name": {"en": "Pianobook — Instrument packs", "de": "Pianobook — Instrumentenpakete"},
+        "purpose": {"en": "Documents community-produced organ packs, including their creator credits and supported sample formats.", "de": "Dokumentiert Orgelpakete aus der Community samt Mitwirkenden und unterstützten Sample-Formaten."},
+        "url": "https://www.pianobook.co.uk/packs/"
+      },
+      {
+        "id": "sonus-paradisi-organ-catalogue",
+        "name": {"en": "Sonus Paradisi — Organ catalogue", "de": "Sonus Paradisi — Orgelkatalog"},
+        "purpose": {"en": "Documents virtual organ releases, sample-set editions and details of the organs recorded for them.", "de": "Dokumentiert virtuelle Orgeln, Ausgaben ihrer Sample-Sets und Angaben zu den aufgenommenen Orgeln."},
+        "url": "https://www.sonusparadisi.cz/en/organs.html"
+      },
+      {
+        "id": "augustine-virtual-organs",
+        "name": {"en": "Augustine’s Virtual Organs — Sample-set catalogue", "de": "Augustine’s Virtual Organs — Sample-Set-Katalog"},
+        "purpose": {"en": "Documents availability and instrument specifications for Augustine’s virtual organ releases.", "de": "Dokumentiert die Verfügbarkeit und Disposition der von Augustine veröffentlichten virtuellen Orgeln."},
+        "url": "https://hauptwerk-augustine.info/All_samples.php"
+      },
+      {
+        "id": "piotr-grabowski-instruments",
+        "name": {"en": "Piotr Grabowski — Instruments", "de": "Piotr Grabowski — Instrumente"},
+        "purpose": {"en": "Documents the sample sets’ source organs, platform editions and availability.", "de": "Dokumentiert die aufgenommenen Orgeln, plattformspezifischen Ausgaben und die Verfügbarkeit der Sample-Sets."},
+        "url": "https://piotrgrabowski.pl/instruments/"
+      },
+      {
+        "id": "hauptwerkshop-catalogue",
+        "name": {"en": "Hauptwerkshop — Sample-set catalogue", "de": "Hauptwerkshop — Sample-Set-Katalog"},
+        "purpose": {"en": "Provides distributor listings for commercial Hauptwerk releases.", "de": "Liefert Händlerangaben zu kommerziellen Veröffentlichungen für Hauptwerk."},
+        "url": "https://www.hauptwerkshop.de/"
+      },
+      {
+        "id": "pipeloops-sample-set-catalogue",
+        "name": {"en": "Pipeloops — Sample-set downloads", "de": "Pipeloops — Sample-Set-Downloads"},
+        "purpose": {"en": "Documents instrument packages and their download options.", "de": "Dokumentiert Instrumentenpakete und ihre Downloadmöglichkeiten."},
+        "url": "https://www.pipeloops.com/sampleset_downloads.php"
+      },
+      {
+        "id": "evensong-music-virtual-organs",
+        "name": {"en": "Evensong Music — Virtual organs", "de": "Evensong Music — Virtuelle Orgeln"},
+        "purpose": {"en": "Documents the virtual organ editions distributed by Evensong Music.", "de": "Dokumentiert die von Evensong Music vertriebenen Ausgaben virtueller Orgeln."},
+        "url": "https://www.evensongmusic.net/"
+      },
+      {
+        "id": "sweelinq-organ-catalogue",
+        "name": {"en": "Sweelinq — Organ library", "de": "Sweelinq — Orgelbibliothek"},
+        "purpose": {"en": "Documents the virtual instruments and represented organs available through Sweelinq.", "de": "Dokumentiert die über Sweelinq verfügbaren virtuellen Instrumente und ihre Orgelvorbilder."},
+        "url": "https://www.sweelinq.com/organs/"
+      },
+      {
+        "id": "organart-media-sample-sets",
+        "name": {"en": "OrganArt Media — Sample sets", "de": "OrganArt Media — Sample-Sets"},
+        "purpose": {"en": "Documents the recorded organs and published virtual organ editions in the OrganArt Media collection.", "de": "Dokumentiert die aufgenommenen Orgeln und veröffentlichten virtuellen Ausgaben im Katalog von OrganArt Media."},
+        "url": "https://www.organartmedia.com/en/"
+      },
+      {
+        "id": "hauptwerk-nl-sample-sets",
+        "name": {"en": "Hauptwerk.nl — Organ sample sets", "de": "Hauptwerk.nl — Orgel-Sample-Sets"},
+        "purpose": {"en": "Documents sample-set editions and their source instruments.", "de": "Dokumentiert Sample-Set-Ausgaben und die dafür aufgenommenen Instrumente."},
+        "url": "https://www.hauptwerk.nl/index_en.php"
+      },
+      {
+        "id": "milan-digital-audio-catalogue",
+        "name": {"en": "Milan Digital Audio — Virtual instruments", "de": "Milan Digital Audio — Virtuelle Instrumente"},
+        "purpose": {"en": "Provides producer information on published and archived virtual organ editions.", "de": "Liefert Herstellerangaben zu veröffentlichten und archivierten Ausgaben virtueller Orgeln."},
+        "url": "https://www.milandigitalaudio.com/"
+      },
+      {
+        "id": "silver-octopus-organ-libraries",
+        "name": {"en": "Silver Octopus Studios — Concert libraries", "de": "Silver Octopus Studios — Konzertbibliotheken"},
+        "purpose": {"en": "Documents the virtual organ libraries and their editions.", "de": "Dokumentiert virtuelle Orgelbibliotheken und ihre Ausgaben."},
+        "url": "https://www.silveroctopus.co.uk/concert-libraries"
+      },
+      {
+        "id": "inspired-acoustics-virtual-organs",
+        "name": {"en": "Inspired Acoustics — Product catalogue", "de": "Inspired Acoustics — Produktkatalog"},
+        "purpose": {"en": "Documents commercial virtual pipe organ releases, their variants and represented instruments.", "de": "Dokumentiert kommerzielle virtuelle Pfeifenorgeln, ihre Varianten und die dargestellten Instrumente."},
+        "url": "https://inspiredacoustics.com/en/products"
+      },
+      {
+        "id": "forestpipes-sample-sets",
+        "name": {"en": "Forestpipes — Sample sets", "de": "Forestpipes — Sample-Sets"},
+        "purpose": {"en": "Documents virtual organ packages and their availability.", "de": "Dokumentiert virtuelle Orgelpakete und ihre Verfügbarkeit."},
+        "url": "https://forestpipes.de/"
+      },
+      {
+        "id": "lavender-audio-sample-sets",
+        "name": {"en": "Lavender Audio — Sample sets", "de": "Lavender Audio — Sample-Sets"},
+        "purpose": {"en": "Documents the producer’s virtual organ editions and recorded instruments.", "de": "Dokumentiert die virtuellen Orgelausgaben des Anbieters und die aufgenommenen Instrumente."},
+        "url": "https://www.lavenderaudio.co.uk/"
+      },
+      {
+        "id": "andrea-bonzi-sample-sets",
+        "name": {"en": "Andrea Bonzi — Sample sets", "de": "Andrea Bonzi — Sample-Sets"},
+        "purpose": {"en": "Documents Italian organ sample-set releases and their source instruments.", "de": "Dokumentiert Veröffentlichungen von Sample-Sets italienischer Orgeln und die aufgenommenen Instrumente."},
+        "url": "https://www.hauptwerk.andreabonzi.it/pagine/SAMPLESET_english.html"
+      },
+      {
+        "id": "barritt-audio-instruments",
+        "name": {"en": "Barritt Audio — Virtual instrument catalogue", "de": "Barritt Audio — Katalog virtueller Instrumente"},
+        "purpose": {"en": "Documents virtual organ products and their availability.", "de": "Dokumentiert virtuelle Orgelprodukte und ihre Verfügbarkeit."},
+        "url": "https://barrittaudio.co.uk/collections/frontpage"
+      },
+      {
+        "id": "voxus-virtual-organs",
+        "name": {"en": "Voxus Virtual Organs — Sample-set catalogue", "de": "Voxus Virtual Organs — Sample-Set-Katalog"},
+        "purpose": {"en": "Documents sample-set editions and the pipe organs they represent.", "de": "Dokumentiert Sample-Set-Ausgaben und die darin nachgebildeten Pfeifenorgeln."},
+        "url": "https://voxusorgans.com/de/webshop"
+      },
+      {
+        "id": "paramount-organ-works-downloads",
+        "name": {"en": "Paramount Organ Works — Downloads", "de": "Paramount Organ Works — Downloads"},
+        "purpose": {"en": "Documents the distribution and variants of the producer’s virtual theatre organs.", "de": "Dokumentiert die Bereitstellung und die Varianten der virtuellen Theaterorgeln dieses Anbieters."},
+        "url": "https://paramountorganworks.com/scripts/downloads.html"
+      }
+    ]
+  },
+  {
+    "id": "research-case-studies",
+    "label": {"en": "Research case studies", "de": "Fallstudien"},
+    "sources": [
+      {
+        "id": "effis-burnt-areas",
+        "name": {"en": "European Forest Fire Information System (EFFIS) — Burnt areas", "de": "Europäisches Waldbrandinformationssystem (EFFIS) — Brandflächen"},
+        "purpose": {"en": "Provides the 2026 wildfire perimeters used to measure distances from organ sites in the Dalmatia case study.", "de": "Liefert die Grenzen der 2026 erfassten Brandflächen, zu denen die Entfernungen von Orgelstandorten in der Dalmatien-Fallstudie ermittelt werden."},
+        "url": "https://data.jrc.ec.europa.eu/dataset/022cdeed-159f-407d-be18-0dface69ef92"
+      },
+      {
+        "id": "gisco-nuts-case-study",
+        "name": {"en": "Eurostat GISCO — NUTS 2024 boundaries", "de": "Eurostat GISCO — NUTS-Grenzen 2024"},
+        "purpose": {"en": "Defines the four Croatian NUTS 3 regions used as the study area in the Dalmatia wildfire case study.", "de": "Liefert die Grenzen der vier kroatischen Regionen auf NUTS-Ebene 3, die das Untersuchungsgebiet der Waldbrand-Fallstudie zu Dalmatien bilden."},
+        "url": "https://ec.europa.eu/eurostat/web/gisco/geodata/statistical-units/territorial-units-statistics"
+      },
+      {
+        "id": "dalmatia-pod-map-snapshot",
+        "name": {"en": "MODAVIS Pipe Organ Dataset 1.5.5 — Map snapshot", "de": "MODAVIS Pipe Organ Dataset 1.5.5 — Kartenstand"},
+        "purpose": {"en": "Supplies organ sites with documented coordinates for the Dalmatia wildfire case study. The analysis retains this dataset snapshot for reproducibility.", "de": "Liefert Orgelstandorte mit dokumentierten Koordinaten für die Waldbrand-Fallstudie zu Dalmatien. Die Auswertung behält diesen Datenstand bei, damit sich ihre Ergebnisse nachvollziehen lassen."}
+      }
+    ]
+  }
+]

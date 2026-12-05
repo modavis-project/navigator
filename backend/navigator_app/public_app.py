@@ -456,6 +456,8 @@ def create_public_app(
     register_public_graphql(app, repo, export_record)
     from .pod_capabilities import register_pod_capabilities
     register_pod_capabilities(app, repo)
+    from .sources_guide import register_sources_guide
+    register_sources_guide(app, app.extensions["pod_capabilities"])
     from .capability_health import register_capability_health
     capability_health = register_capability_health(app, repo, settings, readiness, dataset_catalog)
 
@@ -637,6 +639,7 @@ def create_public_app(
             "/applications",
             "/about/release",
             "/about/api",
+            "/about/sources",
         )
         urls = "\n".join(
             f"  <url><loc>{xml_escape(base_url + path)}</loc></url>"

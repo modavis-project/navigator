@@ -12,6 +12,7 @@ export type MainSection =
   | "events"
   | "docs"
   | "release-guide"
+  | "sources-guide"
   | "api-guide"
   | "internal-docs"
   | "persons"
@@ -60,6 +61,7 @@ export const SECTION_PATHS: Record<MainSection, string> = {
   events: "/events",
   docs: "/docs",
   "release-guide": "/about/release",
+  "sources-guide": "/about/sources",
   "api-guide": "/about/api",
   "internal-docs": "/internal/docs",
   persons: "/persons",
@@ -88,6 +90,7 @@ export const SURFACES: SurfaceDefinition[] = [
   { id: "events", path: SECTION_PATHS.events, label: "Events", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "docs", path: SECTION_PATHS.docs, label: "Documentation", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "release-guide", path: SECTION_PATHS["release-guide"], label: "About the data", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "direct_link", directLink: true, endpointSensitivity: "public_read" },
+  { id: "sources-guide", path: SECTION_PATHS["sources-guide"], label: "Sources", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "direct_link", directLink: true, endpointSensitivity: "public_read" },
   { id: "api-guide", path: SECTION_PATHS["api-guide"], label: "API guide", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "direct_link", directLink: true, endpointSensitivity: "public_read" },
   { id: "persons", path: SECTION_PATHS.persons, label: "People", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "map", path: SECTION_PATHS.map, label: "Map", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
@@ -142,7 +145,7 @@ export function surfaceAvailableForCapabilities(
   capabilities?: readonly string[] | null,
 ): boolean {
   if (!capabilities) return true;
-  if (surface === "release-guide" || surface === "api-guide") return true;
+  if (surface === "release-guide" || surface === "sources-guide" || surface === "api-guide") return true;
   const required = SURFACE_CAPABILITY[surface];
   return required ? capabilities.includes(required) : false;
 }

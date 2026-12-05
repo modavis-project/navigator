@@ -289,7 +289,7 @@ function attachMarkerInspection(map, regionOverlay) {
   });
   map.on("resize", () => { visible = undefined; });
   map.on("sourcedata", event => {
-    if (event.sourceDataType === "content" && siteSource.test(event.sourceId)) visible = undefined;
+    if ((event.tile || event.sourceDataType === "content") && siteSource.test(event.sourceId)) visible = undefined;
   });
   map.on("idle", refreshAvailability);
   install();

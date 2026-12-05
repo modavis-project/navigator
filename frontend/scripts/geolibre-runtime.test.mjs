@@ -100,6 +100,7 @@ test("the regional count fits the selected area at overview zoom and gives way t
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
   };
   const listeners = new Map();
+  const tileListeners = [];
   const sources = new Map();
   const markerLayer = "navigator-marker-modavis-reviewed-current-places-v1";
   const badgeLayer = "navigator-region-count-circle";
@@ -119,7 +120,7 @@ test("the regional count fits the selected area at overview zoom and gives way t
     setPaintProperty() {},
     getSource: id => sources.get(id),
     addSource: (id, { data }) => sources.set(id, { data, setData(next) { this.data = next; } }),
-    on() {},
+    on(event, listener) { if (event === "sourcedata") tileListeners.push(listener); },
     loaded: () => false,
     isMoving: () => false,
     getCenter: () => ({ lng: 28.83, lat: 47.02 }),
@@ -130,7 +131,7 @@ test("the regional count fits the selected area at overview zoom and gives way t
     getRenderWorldCopies: () => false,
     unproject: () => ({ lng: 28.83, lat: 47.02 }),
     project: () => ({ x: 100, y: 100 }),
-    queryRenderedFeatures: (_point, { layers }) => {
+    queryRenderedFeatures: (pointOrOptions, { layers } = pointOrOptions) => {
       if (layers.includes(badgeLayer)) {
         badgeQueries += 1;
         return badgeHit ? [{ properties: { areaId: area.properties.id } }] : [];
@@ -168,9 +169,34 @@ test("the regional count fits the selected area at overview zoom and gives way t
   assert.equal(badgeQueries, previousBadgeQueries);
   assert.equal(fits.length, 1);
 
-  sites = [{ layer: { id: markerLayer }, geometry: { type: "Point", coordinates: [28.8345281, 47.0260616] },
-    properties: { siteGroupId: "cathedral", entityCount: 1 } }];
+  const cathedral = {
+    layer: { id: markerLayer },
+    geometry: { type: "Point", coordinates: [28.8345281, 47.0260616] },
+    properties: { siteGroupId: "cathedral", entityCount: 1 },
+  };
+  sites = [cathedral];
   click();
   assert.equal(messages.findLast(message => message.type === "geolibre:event").payload.features[0].properties.siteGroupId, "cathedral");
   assert.equal(fits.length, 1);
+
+  const inspectNext = () => {
+    windowListeners.get("message")({ origin, source: parent,
+      data: { type: "navigator:map-regions", event: "marker-step", direction: 1 },
+    });
+    return messages.findLast(message => message.event === "marker").marker;
+  };
+  sites = [{
+    layer: { id: markerLayer },
+    geometry: { type: "Point", coordinates: area.properties.label },
+    properties: { aggregate: true, point_count: 4, entityCount: 4 },
+  }];
+  assert.equal(inspectNext().siteCount, 4);
+
+  sites = [cathedral];
+  for (const listener of tileListeners) listener({
+    dataType: "source",
+    sourceId: "source-modavis-combined-places-v1",
+    tile: { tileID: { canonical: { z: 12, x: 2376, y: 1440 } } },
+  });
+  assert.equal(inspectNext().siteGroupId, "cathedral");
 });

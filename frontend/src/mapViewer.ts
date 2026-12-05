@@ -145,7 +145,7 @@ async function startMap(): Promise<void> {
   };
   map.on("sourcedata", (event) => {
     if (event.sourceId !== organSource) return;
-    if (event.tile && event.sourceDataType === "content") {
+    if (event.tile) {
       const { z, x, y } = event.tile.tileID.canonical;
       failedTiles.delete(`${z}/${x}/${y}`);
     }

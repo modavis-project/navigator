@@ -397,7 +397,12 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
                 assert request(alias)[0] == 429
             assert request("/api/health/ready")[0] == 200
             assert request("/api/discovery/context")[0] == 200
-            # Let the shared bucket refill. A full viewport can request
+            # One zoom gesture can replace several tile viewports in quick
+            # succession. Their admission is independent of the resolver.
+            for tile_x in range(28):
+                assert request(f"/api/map/tiles/12/{2370 + tile_x}/1440.mvt")[0] == 200
+            assert request("/api/map/summary.json")[0] == 200
+            # Let the tile bucket refill. A full viewport can request
             # sixteen live tiles in parallel, even with stricter limits
             # on concurrent map summaries and other costly route families.
             time.sleep(2)

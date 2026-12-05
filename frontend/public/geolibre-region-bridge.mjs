@@ -5,6 +5,7 @@ const focusSource = "navigator-region-focus";
 const markerFocusSource = "navigator-marker-focus";
 const regionHitLayer = "navigator-region-hit";
 const regionBadgeLayer = "navigator-region-count-circle";
+const siteDetailZoom = 12;
 const collection = features => ({ type: "FeatureCollection", features });
 const empty = collection([]);
 const send = (event, fields) => parent.postMessage({ type: "navigator:map-regions", event, ...fields }, origin);
@@ -329,11 +330,11 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = 
     map.addLayer({ id: "navigator-region-outline", source: focusSource, type: "line", paint: {
       "line-color": "#176453", "line-width": 2.5, "line-opacity": 0.94,
     } }, before);
-    map.addLayer({ id: regionBadgeLayer, source: focusSource, type: "circle", filter: ["==", ["geometry-type"], "Point"], paint: {
+    map.addLayer({ id: regionBadgeLayer, source: focusSource, type: "circle", maxzoom: siteDetailZoom, filter: ["==", ["geometry-type"], "Point"], paint: {
       "circle-color": "#225e55", "circle-radius": 17, "circle-stroke-color": "#fffdf6", "circle-stroke-width": 1.8,
       "circle-translate": [0, -20], "circle-translate-anchor": "viewport",
     } }, placeLabels);
-    map.addLayer({ id: "navigator-region-count-label", source: focusSource, type: "symbol", filter: ["==", ["geometry-type"], "Point"], layout: {
+    map.addLayer({ id: "navigator-region-count-label", source: focusSource, type: "symbol", maxzoom: siteDetailZoom, filter: ["==", ["geometry-type"], "Point"], layout: {
       "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": 12,
       "text-allow-overlap": true, "text-ignore-placement": true,
     }, paint: { "text-color": "#fffdf6", "text-translate": [0, -20], "text-translate-anchor": "viewport" } }, placeLabels);
@@ -444,7 +445,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = 
   }
   function badgeAt(point) {
     const active = hovered ?? selected;
-    return selectable(active) && map.getLayer(regionBadgeLayer)
+    return map.getZoom() < siteDetailZoom && selectable(active) && map.getLayer(regionBadgeLayer)
       && map.queryRenderedFeatures(point, { layers: [regionBadgeLayer] }).length ? active : null;
   }
   function hover(feature) {
@@ -509,7 +510,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = 
     const feature = badge ?? at(point, true);
     if (!feature) return;
     event.stopImmediatePropagation();
-    select(feature);
+    if (badge || feature.properties.id !== selected?.properties.id) select(feature);
   }, true);
   window.addEventListener("message", event => {
     if (event.origin !== origin || event.source !== parent || event.data?.type !== "navigator:map-regions") return;

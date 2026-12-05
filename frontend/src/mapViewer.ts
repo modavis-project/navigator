@@ -1,6 +1,6 @@
 import {
   FullscreenControl, GlobeControl, LngLat, Map as MapLibreMap, Marker, NavigationControl,
-  ScaleControl, getVersion, setWorkerUrl, type StyleSpecification,
+  ScaleControl, getVersion, setWorkerUrl, type StyleSpecification, type VectorTileSource,
 } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -103,29 +103,69 @@ async function startMap(): Promise<void> {
 
   // Bind the existing Navigator inspection to the native map. The full
   // GeoLibre shell continues to handle legacy and research project types.
-  const bridgeUrl = new URL("/geolibre-region-bridge.mjs?v=4", origin);
+  const bridgeUrl = new URL("/geolibre-region-bridge.mjs?v=8", origin);
   const bridge = import(/* @vite-ignore */ bridgeUrl.href).then(({ observeNavigatorMap }) =>
     observeNavigatorMap(map, { projectUrl: appliedUrl.href }) as { clearSelection: (projectUrl: string) => void });
   let markerState: "loading" | "ready" | "partial" = "loading";
-  const failedTiles = new Map<string, { z: number; x: number; y: number }>();
+  const failedTiles = new Map<string, { z: number; x: number; y: number; retryAt: number; retried: boolean }>();
+  let markerRetry: number | undefined;
+  const viewportFailures = () => {
+    if (!failedTiles.size) return [];
+    return map.coveringTiles({ tileSize: 512, maxzoom: 14 }).flatMap(({ canonical: { z, x, y } }) => {
+      const tile = failedTiles.get(`${z}/${x}/${y}`);
+      return tile ? [tile] : [];
+    });
+  };
   const reportMarkers = () => send("navigator:map-markers", { state: markerState, projectUrl: appliedUrl.href });
-  map.on("sourcedata", (event) => {
-    if (event.sourceId === organSource && event.isSourceLoaded
-        && (event.tile || event.sourceDataType === "idle") && markerState === "loading") {
-      markerState = "ready";
+
+  function retryViewport(manual = false) {
+    if (!map.getSource(organSource) || (!manual && map.isMoving())) return;
+    const now = Date.now();
+    const visible = viewportFailures().filter(tile => manual || (!tile.retried && tile.retryAt <= now));
+    if (visible.length) {
+      for (const tile of visible) tile.retried = true;
+      map.refreshTiles(organSource, visible.map(({ z, x, y }) => ({ z, x, y })));
+    }
+    refreshMarkerState();
+  }
+
+  const refreshMarkerState = () => {
+    window.clearTimeout(markerRetry);
+    if (!map.getSource(organSource)) return;
+    const failures = viewportFailures();
+    const next = failures.length ? "partial" : map.isSourceLoaded(organSource) ? "ready" : "loading";
+    if (markerState !== next) {
+      markerState = next;
       reportMarkers();
     }
+    if (!map.isMoving()) {
+      const retryAt = Math.min(...failures.filter(tile => !tile.retried).map(tile => tile.retryAt));
+      if (Number.isFinite(retryAt)) markerRetry = window.setTimeout(retryViewport, Math.max(0, retryAt - Date.now()));
+    }
+  };
+  map.on("sourcedata", (event) => {
+    if (event.sourceId !== organSource) return;
+    if (event.tile && event.sourceDataType === "content") {
+      const { z, x, y } = event.tile.tileID.canonical;
+      failedTiles.delete(`${z}/${x}/${y}`);
+    }
+    if (!map.isMoving()) refreshMarkerState();
   });
   map.on("error", (event) => {
-    const url = (event.error as { url?: string }).url;
+    const { url, status } = event.error as { url?: string; status?: number };
     if (!url) return;
     const tile = new URL(url, origin);
     const coordinates = /^\/api\/map\/tiles\/(\d+)\/(\d+)\/(\d+)\.mvt$/.exec(tile.pathname);
-    if (tile.origin !== origin || !coordinates) return;
+    const template = map.getSource<VectorTileSource>(organSource)?.tiles?.[0];
+    if (tile.origin !== origin || !coordinates || !template || new URL(template, origin).search !== tile.search) return;
     const [z, x, y] = coordinates.slice(1).map(Number);
-    failedTiles.set(tile.pathname, { z, x, y });
-    markerState = "partial";
-    reportMarkers();
+    const key = `${z}/${x}/${y}`;
+    const retried = failedTiles.get(key)?.retried ?? false;
+    if (!failedTiles.has(key) && failedTiles.size >= 128) failedTiles.delete(failedTiles.keys().next().value!);
+    // Let Navigator's rate bucket recover before asking for the same tile.
+    const retryAt = Date.now() + (status === 429 ? 10_000 : 1_500);
+    failedTiles.set(key, { z, x, y, retryAt, retried });
+    refreshMarkerState();
   });
   const localBasemap = map.on("sourcedata", (event) => {
     if (event.sourceId === "navigator-geography" && event.sourceDataType === "content") {
@@ -151,8 +191,10 @@ async function startMap(): Promise<void> {
   }
 
   const inspection = await bridge;
+  map.on("moveend", refreshMarkerState);
   const state = () => {
     send("geolibre:state", { project, projectUrl: appliedUrl.href });
+    refreshMarkerState();
     reportMarkers();
   };
   let pending: AbortController | undefined;
@@ -229,17 +271,7 @@ async function startMap(): Promise<void> {
       return;
     }
     if (data.type === "navigator:retry-map-markers") {
-      if (map.getSource(organSource) && markerState === "partial") {
-        const tiles = [...failedTiles.values()];
-        failedTiles.clear();
-        markerState = "loading";
-        reportMarkers();
-        map.refreshTiles(organSource, tiles);
-        if (map.isSourceLoaded(organSource)) {
-          markerState = "ready";
-          reportMarkers();
-        }
-      }
+      if (markerState === "partial") retryViewport(true);
       return;
     }
     if (data.type !== "geolibre:command" || typeof data.requestId !== "string") return;

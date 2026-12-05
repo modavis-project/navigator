@@ -66,3 +66,111 @@ test("missing runtime keeps the controlled guard and existing public/runtime fal
   const existing = await serve(t, { runtimeRoot: join(root, "absent"), publicIndex: join(runtime, "index.html") });
   assert.equal((await existing("/geolibre/index.html")).body, "next middleware");
 });
+
+test("the regional count fits the selected area at overview zoom and gives way to sites at detail zoom", async t => {
+  const origin = "http://navigator.test";
+  const messages = [];
+  const parent = { postMessage: message => messages.push(message) };
+  const windowListeners = new Map();
+  let readViewport;
+  const globals = {
+    location: { origin, pathname: "/map-viewer.html" },
+    parent,
+    window: {
+      addEventListener: (type, listener) => windowListeners.set(type, listener),
+      setTimeout(callback) { readViewport = callback; },
+      clearTimeout,
+      matchMedia: () => ({ matches: true }),
+    },
+  };
+  Object.assign(globalThis, globals);
+  t.after(() => { for (const key of Object.keys(globals)) delete globalThis[key]; });
+  const { observeNavigatorMap } = await import("../public/geolibre-region-bridge.mjs");
+  const area = {
+    type: "Feature",
+    geometry: { type: "Polygon", coordinates: [[[26, 45], [31, 45], [31, 49], [26, 49], [26, 45]]] },
+    properties: {
+      id: "locadmin:moldova", title: "Moldova", rank: 0, url: "/areas/moldova",
+      label: [28.82328, 46.97122], bounds: [26, 45, 31, 49],
+    },
+  };
+  t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => ({ type: "FeatureCollection", features: [area] }) }));
+  const canvas = {
+    style: {}, clientWidth: 400, clientHeight: 300, addEventListener() {},
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+  };
+  const listeners = new Map();
+  const sources = new Map();
+  const markerLayer = "navigator-marker-modavis-reviewed-current-places-v1";
+  const badgeLayer = "navigator-region-count-circle";
+  const layers = new Map([[markerLayer, { id: markerLayer, type: "circle" }]]);
+  const fits = [];
+  let zoom = 7;
+  let badgeHit = false;
+  let badgeQueries = 0;
+  let sites = [];
+  const map = {
+    getCanvas: () => canvas,
+    getCanvasContainer: () => ({ addEventListener: (type, listener) => listeners.set(type, listener) }),
+    getStyle: () => ({ layers: [...layers.values()] }),
+    getLayer: id => layers.get(id),
+    addLayer: layer => layers.set(layer.id, layer),
+    getPaintProperty() {},
+    setPaintProperty() {},
+    getSource: id => sources.get(id),
+    addSource: (id, { data }) => sources.set(id, { data, setData(next) { this.data = next; } }),
+    on() {},
+    loaded: () => false,
+    isMoving: () => false,
+    getCenter: () => ({ lng: 28.83, lat: 47.02 }),
+    getBounds: () => ({ getWest: () => 26, getSouth: () => 45, getEast: () => 31, getNorth: () => 49 }),
+    getZoom: () => zoom,
+    getBearing: () => 0,
+    getPitch: () => 0,
+    getRenderWorldCopies: () => false,
+    unproject: () => ({ lng: 28.83, lat: 47.02 }),
+    project: () => ({ x: 100, y: 100 }),
+    queryRenderedFeatures: (_point, { layers }) => {
+      if (layers.includes(badgeLayer)) {
+        badgeQueries += 1;
+        return badgeHit ? [{ properties: { areaId: area.properties.id } }] : [];
+      }
+      if (layers.includes("navigator-region-hit")) return [area];
+      return sites;
+    },
+    fitBounds: bounds => fits.push(bounds),
+  };
+  observeNavigatorMap(map);
+  await readViewport();
+  windowListeners.get("message")({ origin, source: parent,
+    data: { type: "navigator:map-regions", event: "choose", id: area.properties.id },
+  });
+  assert.deepEqual(fits.splice(0), [[[26, 45], [31, 49]]]);
+  windowListeners.get("message")({ origin, source: parent,
+    data: { type: "navigator:map-regions", event: "count", id: area.properties.id, count: "4" },
+  });
+  assert.equal(layers.get(badgeLayer).maxzoom, 12);
+  assert.equal(layers.get("navigator-region-count-label").maxzoom, 12);
+  assert.ok(sources.get("navigator-region-focus").data.features.some(feature => feature.properties.label === "4"));
+
+  const click = () => listeners.get("click")({
+    target: canvas, detail: 1, pointerType: "mouse", clientX: 100, clientY: 100, stopImmediatePropagation() {},
+  });
+  click();
+  assert.deepEqual(fits, []);
+  badgeHit = true;
+  click();
+  assert.deepEqual(fits, [[[26, 45], [31, 49]]]);
+
+  zoom = 12;
+  const previousBadgeQueries = badgeQueries;
+  click();
+  assert.equal(badgeQueries, previousBadgeQueries);
+  assert.equal(fits.length, 1);
+
+  sites = [{ layer: { id: markerLayer }, geometry: { type: "Point", coordinates: [28.8345281, 47.0260616] },
+    properties: { siteGroupId: "cathedral", entityCount: 1 } }];
+  click();
+  assert.equal(messages.findLast(message => message.type === "geolibre:event").payload.features[0].properties.siteGroupId, "cathedral");
+  assert.equal(fits.length, 1);
+});

@@ -9,7 +9,7 @@ export function installMapBridge(frame: HTMLIFrameElement | null, regionOverlay 
   if (!doc || doc.location.pathname === "/map-viewer.html") return;
   const script = doc.createElement("script");
   script.type = "module";
-  script.src = regionOverlay ? "/geolibre-region-bridge.mjs?v=4" : "/geolibre-region-bridge.mjs?v=4&areas=0";
+  script.src = regionOverlay ? "/geolibre-region-bridge.mjs?v=8" : "/geolibre-region-bridge.mjs?v=8&areas=0";
   doc.head.append(script);
   return () => script.remove();
 }

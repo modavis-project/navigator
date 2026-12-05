@@ -24901,7 +24901,6 @@ function GeoLibreMap({
   const pendingClusterZooms = useRef(new Map<string, {
     center: [number, number];
     verifyAgainstGroups: boolean;
-    pointCount?: number;
   }>());
   const initialTemporalFilter = useMemo(
     () => new URLSearchParams(window.location.search).get("datetime") || "",
@@ -25302,14 +25301,6 @@ function GeoLibreMap({
         const view = isRecord(message.value) ? message.value : {};
         const currentZoom = typeof view.zoom === "number" ? view.zoom : 4;
         const flyToCluster = () => {
-          const pointCount = pending.pointCount ?? 0;
-          const zoomDelta = pointCount >= 1000
-            ? 2.2
-            : pointCount >= 100
-              ? 2.8
-              : pointCount >= 20
-                ? 3.2
-                : 3.8;
           frameRef.current?.contentWindow?.postMessage(
             {
               type: "geolibre:command",
@@ -25317,8 +25308,8 @@ function GeoLibreMap({
               method: "flyTo",
               params: {
                 center: pending.center,
-                zoom: Math.min(currentZoom + zoomDelta, 17),
-                duration: 520,
+                zoom: Math.min(Math.floor(currentZoom) + 1.15, 17),
+                duration: 0,
               },
             },
             window.location.origin,
@@ -25458,14 +25449,6 @@ function GeoLibreMap({
           );
       });
       if (clusterHit && clickCoordinates) {
-        const clusterProperties = isRecord(clusterHit.properties)
-          ? clusterHit.properties
-          : {};
-        const clusterPointCount = Number(
-          clusterProperties.point_count
-          ?? clusterProperties.pointCount
-          ?? 0,
-        );
         setSelectedSiteGroupId("");
         setSelectedSiteGroupProperties(null);
         setSiteGroupMembers(null);
@@ -25477,9 +25460,6 @@ function GeoLibreMap({
         pendingClusterZooms.current.set(requestId, {
           center: clickCoordinates,
           verifyAgainstGroups: false,
-          pointCount: Number.isFinite(clusterPointCount)
-            ? clusterPointCount
-            : 0,
         });
         frameRef.current?.contentWindow?.postMessage(
           {

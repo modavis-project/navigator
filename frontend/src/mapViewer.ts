@@ -94,6 +94,8 @@ async function startMap(): Promise<void> {
     pitch: project.mapView.pitch,
     bounds,
     fitBoundsOptions: bounds ? { padding: 48, maxZoom: 14 } : undefined,
+    // Keep detail tiles keyed by the server coordinates used for recovery.
+    zoomLevelsToOverscale: undefined,
     ...worldSettings(bounds),
   });
   map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");

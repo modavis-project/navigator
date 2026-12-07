@@ -655,12 +655,12 @@ def public_tiled_geolibre_project(
     summary: Mapping[str, Any],
     map_view: Mapping[str, Any] | None = None,
     basemap_style_url: str = NAVIGATOR_BASEMAP_STYLE,
+    selectable_grid: bool = False,
 ) -> dict[str, Any]:
     """Build a tiny public project backed by zoom-dependent vector tiles.
 
-    The source returns sparse density cells at broad scales and persisted site
-    groups only at close scales. This keeps the initial project independent of
-    catalog size while preserving the exact/fallback layer distinction.
+    Broad scales use grid cells. A selectable grid preserves singleton IDs and
+    bounds for clickable groups. Close scales use persisted sites throughout.
     """
     coordinate_scope = parse_coordinate_scope(coordinate_scope)
     native_markers = basemap_style_url not in {NAVIGATOR_BASEMAP_STYLE, NAVIGATOR_BASEMAP_STYLE_PATH}
@@ -720,8 +720,11 @@ def public_tiled_geolibre_project(
                     else "persisted-position-density-to-site-groups"
                 ),
                 "renderingSemantics": (
-                    "unnumbered-site-groups-through-zoom-11; individual-sites-from-zoom-12"
-                    if native_markers else "density-cells-through-zoom-11; individual-sites-from-zoom-12"
+                    "selectable-singletons-and-groups-through-zoom-11; individual-sites-from-zoom-12"
+                    if selectable_grid else (
+                        "unnumbered-site-groups-through-zoom-11; individual-sites-from-zoom-12"
+                        if native_markers else "density-cells-through-zoom-11; individual-sites-from-zoom-12"
+                    )
                 ),
                 **({"precisionSemantics": "per-feature-coordinatePrecision"} if fallback else {}),
             },
@@ -777,6 +780,9 @@ def public_tiled_geolibre_project(
             "tileMaxZoom": 14,
             "individualSiteMinZoom": 12,
             "groupCount": int(summary.get("groupCount") or 0),
+            "siteCount": int(summary.get("siteCount", summary.get("groupCount")) or 0),
+            "organSiteOccurrences": int(summary.get("organSiteOccurrences", summary.get("entityCount")) or 0),
+            "positionCount": int(summary.get("positionCount", summary.get("locationCount")) or 0),
             "exactCoordinateCount": int(summary.get("exactEntityCount") or 0),
             "fallbackCoordinateCount": int(summary.get("fallbackEntityCount") or 0),
             "exactGroupCount": int(summary.get("exactGroupCount") or 0),

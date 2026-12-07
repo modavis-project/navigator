@@ -6,7 +6,9 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from navigator_app import public_areas
+from navigator_app.config import Settings
 from navigator_app.db import query_deadline
+from navigator_app.public_app import create_public_app
 from navigator_app.public_repository import PublicReleaseRepository
 
 
@@ -118,18 +120,20 @@ def test_startup_warmup_restores_the_budget_and_a_failed_read_can_retry(monkeypa
 
 def test_detail_returns_distinct_counts_and_independent_pages(index, monkeypatch):
     observed_queries = []
+    organs = [
+        {"id": "MDVS:ENTY:TEST-0001-A", "title": "Example Organ"},
+        {"id": "MDVS:ENTY:TEST-0002-B", "title": "Second Organ"},
+    ]
 
     class Connection:
         def execute(self, sql, bound):
             observed_queries.append((sql, bound))
+            offset = bound["organ_offset"]
             return SimpleNamespace(fetchone=lambda: {
                 "parents": [GERMANY], "children": [WINTERHUDE],
-                "organ_count": 2, "place_count": 1, "site_count": 1,
+                "organ_count": 2, "place_count": 1, "organ_total": len(organs),
                 "map_data": {"group_count": 1, "exact_group_count": 1, "fallback_group_count": 0, "inline_groups": []},
-                "organs": [
-                    {"id": "MDVS:ENTY:TEST-0001-A", "title": "Example Organ"},
-                    {"id": "MDVS:ENTY:TEST-0002-B", "title": "Second Organ"},
-                ],
+                "organs": organs[offset:offset + bound["organ_limit"]],
             })
 
     @contextmanager
@@ -150,8 +154,10 @@ def test_detail_returns_distinct_counts_and_independent_pages(index, monkeypatch
     assert [parent["title"] for parent in area["parents"]] == ["Deutschland"]
     assert observed_queries[0][1] == {
         "identifier": HAMBURG, "inline_limit": public_areas.INLINE_MAP_SITES,
+        "organ_offset": 1, "organ_limit": public_areas.ORGAN_PAGE_SIZE,
         "place_ids": ["MDVS:LOCN:PLACE-01"],
     }
+    assert "limit %(organ_limit)s offset %(organ_offset)s" in observed_queries[0][0]
     first = areas.detail(HAMBURG, child_offset=0, organ_offset=0)
     assert first["statistics"] == area["statistics"]
     assert [child["id"] for child in first["children"]["items"]] == [WINTERHUDE]
@@ -161,7 +167,8 @@ def test_detail_returns_distinct_counts_and_independent_pages(index, monkeypatch
         "group_count": 1, "exact_group_count": 1, "fallback_group_count": 0, "inline_groups": [],
     }
     assert areas.detail("unknown", child_offset=0, organ_offset=0) is None
-    assert len(observed_queries) == 1
+    assert areas.detail(HAMBURG, child_offset=1, organ_offset=1) == area
+    assert len(observed_queries) == 3
 
 
 def test_area_records_load_without_map_and_are_reused_for_full_detail(index, monkeypatch):
@@ -178,7 +185,7 @@ def test_area_records_load_without_map_and_are_reused_for_full_detail(index, mon
                 assert sql == public_areas.AREA_DETAIL_WITHOUT_MAP_SQL
                 row = {
                     "parents": [GERMANY], "children": [WINTERHUDE],
-                    "organ_count": 1, "place_count": 1,
+                    "organ_count": 1, "place_count": 1, "organ_total": 1,
                     "organs": [{"id": "MDVS:ENTY:TEST-0001-A", "title": "Example organ"}],
                 }
             return SimpleNamespace(fetchone=lambda: row)
@@ -211,7 +218,90 @@ def test_area_records_load_without_map_and_are_reused_for_full_detail(index, mon
     assert full["children"] == detail["children"]
     assert areas.detail(HAMBURG, child_offset=0, organ_offset=0, include_map=False) == detail
     assert areas.map_data(index.by_id[HAMBURG]) == map_data
+    assert areas.snapshot_area(index.by_id[HAMBURG]) == {"overview": detail, "map": map_data}
     assert queries == [public_areas.AREA_DETAIL_WITHOUT_MAP_SQL, public_areas.AREA_MAP_SQL]
+
+
+def test_area_tile_queries_bound_geography_before_documented_membership(monkeypatch):
+    observed = []
+
+    class Connection:
+        def execute(self, sql, bound):
+            observed.append((sql, bound))
+            return SimpleNamespace(fetchall=lambda: [])
+
+    @contextmanager
+    def read(_settings):
+        yield Connection()
+
+    monkeypatch.setattr("navigator_app.public_repository.connect", read)
+    repo = PublicReleaseRepository(Settings())
+    assert repo.public_map_tile_features(zoom=5, tile_x=16, tile_y=10, coordinate_scope="exact",
+                                         area_identifier=HAMBURG) == []
+    sql, bound = observed.pop()
+    assert "with tile_sites as materialized" in sql
+    assert "g.longitude between %(min_lon)s and %(max_lon)s" in sql
+    assert "from tile_sites g" in sql
+    assert "join lateral" in sql and "limit 1) area_member on true" in sql
+    assert "r.source_location_mdvs_id, r.canonical_target_mdvs_id" in sql
+    assert bound["identifier"] == HAMBURG
+    assert repo.public_map_tile_features(zoom=5, tile_x=16, tile_y=10, coordinate_scope="exact") == []
+    assert "tile_sites" not in observed.pop()[0]
+
+
+def test_area_panel_routes_search_full_membership_and_keep_the_lists_independent(index, monkeypatch):
+    child_names = [f"Area {number:02}" for number in range(13)] + ["Rödelsee"]
+    children = [
+        {"id": f"locadmin:child-{number}", "title": name, "type": "town", "url": f"/areas/child-{number}"}
+        for number, name in enumerate(child_names)
+    ]
+    organs = [
+        {"id": f"MDVS:ENTY:{number:04}", "title": f"Example Church Organ {number:02}"}
+        for number in range(13)
+    ] + [{"id": "MDVS:ENTY:TEST", "title": "Katholische Kirche, Prichsenstadt"}]
+    areas = public_areas.PublicAreas(None)
+    areas._index = index
+
+    def projection(area, *, organ_offset, include_map):
+        assert area.identifier == WINTERHUDE and organ_offset == 0 and include_map is False
+        return {"children": children}
+
+    class Connection:
+        def execute(self, sql, bound):
+            assert sql == public_areas.AREA_ORGAN_SEARCH_SQL
+            assert bound["identifier"] == WINTERHUDE
+            return SimpleNamespace(fetchall=lambda: organs)
+
+    @contextmanager
+    def read(_settings):
+        yield Connection()
+
+    monkeypatch.setattr(areas, "_projection", projection)
+    monkeypatch.setattr(public_areas, "connect", read)
+    repo = SimpleNamespace(assert_ready=lambda: {}, public_areas=areas)
+    client = create_public_app(Settings(uri_release_version="1.6.0"), repository=repo).test_client()
+    path = "/api" + index.by_id[WINTERHUDE].link()["url"]
+    assert all(item["title"] != "Rödelsee" for item in client.get(f"{path}/children").json["items"])
+    children_result = client.get(f"{path}/children", query_string={"q": "RODELSEE"}).json
+    assert children_result == {"items": children[-1:], "total": 1, "offset": 0, "limit": 12}
+    assert client.get(f"{path}/children?q=prichsenstadt").json["total"] == 0
+    assert client.get(f"{path}/organs?q=rodel").json["total"] == 0
+    organ_result = client.get(f"{path}/organs", query_string={"q": "prichsen KIRCHE"}).json
+    assert organ_result["items"] == [
+        {"id": "MDVS:ENTY:TEST", "title": "Katholische Kirche, Prichsenstadt", "url": "/organs/TEST"},
+    ]
+    assert organ_result["total"] == 1
+    assert client.get(f"{path}/organs?q=organ&offset=12").json == {
+        "items": [{"id": "MDVS:ENTY:0012", "title": "Example Church Organ 12", "url": "/organs/0012"}],
+        "total": 13, "offset": 12, "limit": 12,
+    }
+    assert client.get(f"{path}/organs?q=organ&offset=36").json["total"] == 13
+    assert client.get(f"{path}/organs?q=organ&offset=36").json["items"] == []
+    assert client.get(f"{path}/organs", query_string={"q": "%_"}).json["total"] == 0
+    for query in ("q=one&q=two", "offset=-1", "offset=0&offset=1", "offset=1000001",
+                  "q=" + "a" * 201, "include_map=1"):
+        assert client.get(f"{path}/organs?{query}").status_code == 400
+    assert client.get("/api/areas/locadmin:missing/children").status_code == 404
 
 
 @pytest.mark.parametrize("args", [

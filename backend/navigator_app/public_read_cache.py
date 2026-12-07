@@ -20,7 +20,7 @@ PUBLIC_READS = frozenset({
     "explore", "entity_search", "discovery_context", "organ_list", "organ_facets",
     "organ_detail", "organ_citation", "organ_sources", "organ_specification",
     "organ_history", "organ_related", "public_place", "public_area", "public_area_map",
-    "public_area_map_site", "public_area_map_style", "persons",
+    "public_area_map_site", "public_area_map_style", "public_area_map_summary", "persons",
     "actor_detail", "actor_collection", "event_list", "event_detail", "literature_list",
     "literature_detail", "digital_score_list", "digital_score_detail",
     "tuning_system_list", "tuning_system_detail", "tuning_system_organs",

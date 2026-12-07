@@ -26,6 +26,7 @@ DEFAULT_DATASET_DISTRIBUTION_MANIFEST_PATH: str | None = None
 class Settings:
     data_profile: str = "pod-1.5-public"
     public_database_manifest_path: str | None = None
+    area_startup_db_path: str | None = None
     public_release_history_path: str | None = None
     db_host: str = ""
     db_port: int = 5432
@@ -140,6 +141,7 @@ def load_settings() -> Settings:
         public_database_manifest_path=(
             os.getenv("NAVIGATOR_PUBLIC_DATABASE_MANIFEST") or None
         ),
+        area_startup_db_path=os.getenv("NAVIGATOR_AREA_STARTUP_DB") or None,
         public_release_history_path=os.getenv("NAVIGATOR_PUBLIC_RELEASE_HISTORY") or None,
         db_host=os.getenv("DB_HOST", ""),
         db_port=_int_env("DB_PORT", 5432),

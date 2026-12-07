@@ -5,6 +5,66 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { geoLibreMiddleware, resolveGeoLibreFile } from "../geolibreRuntime.mjs";
+import { areaMapConfiguration, areaMapIdentifier, areaStyle } from "../src/areaMapProject.ts";
+
+test("the area viewer uses one source with the requested precision and area tile route", () => {
+  const id = "locadmin:abc123";
+  const root = `/api/areas/${encodeURIComponent(id)}/map`;
+  const projectUrl = new URL(`${root}.geolibre.json?precision=exact`, "https://navigator.test");
+  const layer = { id: "modavis-reviewed-current-places-v1", type: "vector-tiles", visible: true };
+  const project = {
+    metadata: { areaId: id, coordinateScope: "exact", remoteGroupedSources: true },
+    basemapStyleUrl: `${root}/style.json?precision=exact`, layers: [layer],
+  };
+  assert.equal(areaMapIdentifier(projectUrl.pathname), id);
+  for (const pathname of ["/api/map/project.geolibre.json", "/api/areas/%2F/map.geolibre.json", "/api/areas/%z/map.geolibre.json"]) {
+    assert.equal(areaMapIdentifier(pathname), undefined);
+  }
+  const configuration = areaMapConfiguration(project, projectUrl, id);
+  assert.equal(configuration.style.searchParams.get("basemap_detail"), "viewport-v1");
+  assert.equal(configuration.sourceId, `source-${layer.id}`);
+  assert.throws(() => areaMapConfiguration(project, projectUrl, "locadmin:different"), /Unsupported area/);
+  assert.throws(() => areaMapConfiguration({ ...project, basemapStyleUrl: "https://other.test/style.json" }, projectUrl, id), /Unsupported area/);
+  const style = {
+    version: 8, layers: [], sources: {
+      [configuration.sourceId]: { type: "vector", tiles: [`${root}/tiles/{z}/{x}/{y}.mvt?precision=exact`] },
+    },
+  };
+  assert.equal(areaStyle(style, configuration), style);
+  style.sources[configuration.sourceId].tiles[0] = `${root}/tiles/{z}/{x}/{y}.mvt?precision=fallback`;
+  assert.throws(() => areaStyle(style, configuration), /Unsupported area marker tiles/);
+});
+
+test("inline area sites retain identity and organ totals through native clustering below place labels", () => {
+  const id = "locadmin:abc123";
+  const projectUrl = new URL(`/api/areas/${encodeURIComponent(id)}/map.geolibre.json`, "https://navigator.test");
+  const geojson = {
+    type: "FeatureCollection", features: [{
+      type: "Feature", geometry: { type: "Point", coordinates: [10, 50] },
+      properties: { siteGroupId: "example-site", entityCount: 2, coordinateFallback: true },
+    }],
+  };
+  const project = {
+    metadata: { areaId: id, coordinateScope: "fallback", remoteGroupedSources: false },
+    basemapStyleUrl: "/basemap/assets-v2/style.json",
+    layers: [{ id: "modavis-locality-fallback-places-v1", type: "geojson", visible: true, geojson }],
+  };
+  const configuration = areaMapConfiguration(project, projectUrl, id);
+  const style = areaStyle({
+    version: 8, layers: [{ type: "symbol", id: "places" }],
+    sources: { "navigator-geography": { type: "geojson", data: "full-geography.json" } },
+    sprite: "/basemap/sprite",
+  }, configuration);
+  assert.equal(style.sprite, "https://navigator.test/basemap/sprite");
+  assert.match(style.sources["navigator-geography"].data, /geography-overview/);
+  const markers = style.sources[configuration.sourceId];
+  assert.equal(markers.cluster, true);
+  assert.deepEqual(markers.clusterProperties, { entityCount: ["+", ["get", "entityCount"]] });
+  assert.equal(markers.data, geojson);
+  assert.deepEqual(style.layers.map(({ id }) => id), [
+    "navigator-marker-modavis-locality-fallback-places-v1", "navigator-marker-modavis-locality-fallback-places-v1-overview", "places",
+  ]);
+});
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "navigator-map-test-"));

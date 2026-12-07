@@ -58,6 +58,40 @@ def _name_key(text):
 
 
 @lru_cache(maxsize=4096)
+def _panel_search_key(text):
+    key = _name_key(text)
+    if key.isascii():
+        return key
+    return "".join(character for character in unicodedata.normalize("NFD", key)
+                   if not unicodedata.combining(character))
+
+
+def _matches_panel_terms(item, terms):
+    aliases = AREA_ALIASES.get((item["id"], item.get("type"), item["title"]), ())
+    names = _panel_search_key(" ".join((item["title"] or "", item["id"], *aliases)))
+    return all(term in names for term in terms)
+
+
+def _area_panel_page(items, panel, offset, query=""):
+    terms = _panel_search_key(query).split()
+    if terms:
+        items = [item for item in items if _matches_panel_terms(item, terms)]
+    limit = CHILD_PAGE_SIZE if panel == "children" else ORGAN_PAGE_SIZE
+    page = items[offset:offset + limit]
+    return {
+        "items": page if panel == "children" else [_organ_link(organ) for organ in page],
+        "total": len(items), "offset": offset, "limit": limit,
+    }
+
+
+def _organ_page(row, offset):
+    return {
+        "items": [_organ_link(organ) for organ in row["organs"]],
+        "total": row["organ_total"], "offset": offset, "limit": ORGAN_PAGE_SIZE,
+    }
+
+
+@lru_cache(maxsize=4096)
 def _parent_name_keys(alternatives_by_level):
     parents = tuple(tuple(_name_key(name) for name in alternatives) for alternatives in alternatives_by_level)
     keys = {name for alternatives in parents for name in alternatives}
@@ -265,37 +299,72 @@ class PublicAreas:
         area = self.resolve(identifier)
         if not area:
             return None
-        row = self._projection(area, include_map=include_map)
-        organs = [_organ_link(organ) for organ in row["organs"][organ_offset:organ_offset + ORGAN_PAGE_SIZE]]
-        children = row["children"]
-        result = {
-            **area.link(),
-            "parents": row["parents"],
-            "statistics": {"organs": row["organ_count"], "places": row["place_count"]},
-            "children": {
-                "items": children[child_offset:child_offset + CHILD_PAGE_SIZE],
-                "total": len(children), "offset": child_offset, "limit": CHILD_PAGE_SIZE,
-            },
-            "organs": {"items": organs, "total": row["organ_count"], "offset": organ_offset, "limit": ORGAN_PAGE_SIZE},
-        }
+        row = self._projection(area, organ_offset=organ_offset, include_map=include_map)
+        result = self._detail_response(area, row, child_offset=child_offset, organ_offset=organ_offset)
         if include_map:
-            map_data = row.get("map_data") or self.map_data(area)
+            map_data = self.map_data(area)
             result["statistics"]["mappedSites"] = map_data["group_count"]
             result["mapCoordinates"] = {"exact": map_data["exact_group_count"], "fallback": map_data["fallback_group_count"]}
         return result
 
+    @staticmethod
+    def _detail_response(area, row, *, child_offset, organ_offset):
+        return {
+            **area.link(),
+            "parents": row["parents"],
+            "statistics": {"organs": row["organ_count"], "places": row["place_count"]},
+            "children": _area_panel_page(row["children"], "children", child_offset),
+            "organs": _organ_page(row, organ_offset),
+        }
+
+    def snapshot_area(self, area):
+        row = self._projection(area, organ_offset=0, include_map=True)
+        return {
+            "overview": self._detail_response(area, row, child_offset=0, organ_offset=0),
+            "map": self.map_data(area),
+        }
+
+    def snapshot_sites(self, area):
+        with connect(self.settings) as conn:
+            yield from conn.execute(AREA_MAP_SITES_SQL, {
+                "identifier": area.identifier,
+                "place_ids": self.index().candidate_places.get(area.identifier, []),
+            })
+
+    def panel(self, area, panel, *, query, offset):
+        if panel == "children":
+            row = self._projection(area, organ_offset=0, include_map=False)
+            return _area_panel_page(row["children"], panel, offset, query)
+        if not _panel_search_key(query):
+            row = self._projection(area, organ_offset=offset, include_map=False)
+            return _organ_page(row, offset)
+        # Preserve Python's Unicode search normalization without making an
+        # ordinary page load read every title in a large area.
+        key = f"{area.identifier}/organ-search"
+
+        def read_members():
+            with connect(self.settings) as conn:
+                rows = conn.execute(AREA_ORGAN_SEARCH_SQL, {
+                    "identifier": area.identifier,
+                    "place_ids": self.index().candidate_places.get(area.identifier, []),
+                }).fetchall()
+            return json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()
+
+        members, _ = self._projections.get_or_create(key, read_members)
+        return _area_panel_page(json.loads(members), panel, offset, query)
+
     def _projection_lock(self, identifier):
         return self._projection_locks[hash(identifier) % len(self._projection_locks)]
 
-    def _projection(self, area, *, include_map):
-        # A repository is pinned to one public snapshot. The canonical area
-        # ID lets alternate URLs and both offsets share the ordered index.
+    def _projection(self, area, *, organ_offset, include_map):
+        # Alternate URLs and child offsets share each cached organ page.
         identifier = area.identifier
-        cached = self._projections.get(identifier)
+        key = f"{identifier}/organs/{organ_offset}"
+        cached = self._projections.get(key)
         if cached is not None:
             return json.loads(cached)
         with self._projection_lock(identifier):
-            cached = self._projections.get(identifier)
+            cached = self._projections.get(key)
             if cached is not None:
                 return json.loads(cached)
             map_data = self._map_data.get(identifier) if include_map else None
@@ -303,18 +372,17 @@ class PublicAreas:
             with connect(self.settings) as conn:
                 row = conn.execute(sql, {
                     "identifier": identifier, "inline_limit": INLINE_MAP_SITES,
+                    "organ_limit": ORGAN_PAGE_SIZE, "organ_offset": organ_offset,
                     "place_ids": self.index().candidate_places.get(identifier, []),
                 }).fetchone()
             if "map_data" in row:
-                self._remember_map_data(identifier, row["map_data"])
-            elif map_data is not None:
-                row["map_data"] = json.loads(map_data)
+                self._remember_map_data(identifier, row.pop("map_data"))
             index = self.index()
             parents = sorted(index.linked(row["parents"]), key=index.sort_key)
             children = sorted(index.linked(row["children"]), key=lambda child: (_name_key(child.title), child.identifier))
             row["parents"] = [parent.link() for parent in parents]
             row["children"] = [child.link() for child in children]
-            self._projections.put(identifier, json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode())
+            self._projections.put(key, json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode())
             return row
 
     def map_data(self, area):
@@ -326,14 +394,11 @@ class PublicAreas:
             cached = self._map_data.get(identifier)
             if cached is not None:
                 return json.loads(cached)
-            projection = self._projections.get(identifier)
-            value = json.loads(projection).get("map_data") if projection is not None else None
-            if value is None:
-                with connect(self.settings) as conn:
-                    value = conn.execute(AREA_MAP_SQL, {
-                        "identifier": identifier, "inline_limit": INLINE_MAP_SITES,
-                        "place_ids": self.index().candidate_places.get(identifier, []),
-                    }).fetchone()
+            with connect(self.settings) as conn:
+                value = conn.execute(AREA_MAP_SQL, {
+                    "identifier": identifier, "inline_limit": INLINE_MAP_SITES,
+                    "place_ids": self.index().candidate_places.get(identifier, []),
+                }).fetchone()
             self._remember_map_data(identifier, value)
             return value
 
@@ -401,23 +466,39 @@ def validate_lookup(args):
     return query
 
 
+def _area_offset(args, key):
+    values = args.getlist(key)
+    if not values:
+        return 0
+    value = values[0]
+    if (len(values) != 1 or not value.isascii() or not value.isdecimal()
+            or len(value) > len(str(MAX_OFFSET)) or int(value) > MAX_OFFSET):
+        raise ValueError("Invalid area page offset.")
+    return int(value)
+
+
+def area_evidence_offset(args):
+    if set(args) - {"offset"}:
+        raise ValueError("Unsupported area evidence filter.")
+    return _area_offset(args, "offset")
+
+
+def area_panel_options(args):
+    if set(args) - {"q", "offset"} or len(args.getlist("q")) > 1:
+        raise ValueError("Use one query and offset for the area panel.")
+    query = normalize_search_text(args.get("q"))
+    if len(query) > MAX_SEARCH_TEXT_LENGTH:
+        raise ValueError(f"Area search is limited to {MAX_SEARCH_TEXT_LENGTH} characters.")
+    return {"query": query, "offset": _area_offset(args, "offset")}
+
+
 def area_detail_options(args):
     if set(args) - {"child_offset", "organ_offset", "include_map"}:
         raise ValueError("Unsupported area filter.")
     map_options = args.getlist("include_map")
     if map_options not in ([], ["0"], ["1"]):
         raise ValueError("include_map must be 0 or 1.")
-    offsets = {}
-    for key in ("child_offset", "organ_offset"):
-        values = args.getlist(key)
-        if not values:
-            offsets[key] = 0
-            continue
-        value = values[0]
-        if (len(values) != 1 or not value.isascii() or not value.isdecimal()
-                or len(value) > len(str(MAX_OFFSET)) or int(value) > MAX_OFFSET):
-            raise ValueError("Invalid area page offset.")
-        offsets[key] = int(value)
+    offsets = {key: _area_offset(args, key) for key in ("child_offset", "organ_offset")}
     return {**offsets, "include_map": map_options != ["0"]}
 
 
@@ -500,23 +581,23 @@ _AREA_SITE_MEMBERS = f"""
     )
 """
 
-# A tile already has a geographic index on its candidate map groups. Test
-# their members against the same place assertions without rescanning all
-# administrative nodes in the release for every viewport tile.
-AREA_MAP_MEMBER_EXISTS = f"""
-    exists (
-        select from {SCHEMA}.coordinate_assertion c
-        join {SCHEMA}.place_assertion p on p.organ_mdvs_id = c.organ_mdvs_id and p.temporal_scope = 'current'
-        join {SCHEMA}.place_route r on r.assertion_id = p.assertion_id and r.route_id = c.place_route_id
-        where c.source_organ_mdvs_id = m.source_organ_mdvs_id and c.organ_mdvs_id = m.organ_mdvs_id
-          and c.marker_layer = m.marker_layer and c.marker_layer in ('current_exact', 'current_fallback')
-          and exists (
-              select from {SCHEMA}.place_detail d
-              where d.mdvs_id in (p.place_mdvs_id, r.source_location_mdvs_id, r.canonical_target_mdvs_id)
-                and {_AREA_CONTAINMENT}
-          )
-    )
+AREA_MAP_MEMBERS_CTES = f"{_AREA_PLACES}, {_AREA_CURRENT_LINKS}, {_AREA_SITE_MEMBERS}"
+
+# Area membership must use the recorded place assertion and route for this
+# coordinate, including original and reconciled location identities.
+AREA_MAP_MEMBER_MATCH = f"""
+    select 1 from {SCHEMA}.coordinate_assertion c
+    join {SCHEMA}.place_assertion p on p.organ_mdvs_id = c.organ_mdvs_id and p.temporal_scope = 'current'
+    join {SCHEMA}.place_route r on r.assertion_id = p.assertion_id and r.route_id = c.place_route_id
+    where c.source_organ_mdvs_id = m.source_organ_mdvs_id and c.organ_mdvs_id = m.organ_mdvs_id
+      and c.marker_layer = m.marker_layer and c.marker_layer in ('current_exact', 'current_fallback')
+      and exists (
+          select from {SCHEMA}.place_detail d
+          where d.mdvs_id in (p.place_mdvs_id, r.source_location_mdvs_id, r.canonical_target_mdvs_id)
+            and {_AREA_CONTAINMENT}
+      )
 """
+AREA_MAP_MEMBER_EXISTS = f"exists ({AREA_MAP_MEMBER_MATCH})"
 
 _MAPPED_ORGAN_COUNTS = """
     count(distinct organ_mdvs_id) as mapped_organ_count,
@@ -524,7 +605,7 @@ _MAPPED_ORGAN_COUNTS = """
     count(distinct organ_mdvs_id) filter(where coordinate_fallback = 1) as fallback_mapped_organ_count
 """
 
-_AREA_MAP_DATA = f"""
+_AREA_GROUPED_SITES = f"""
     grouped_sites as materialized (
         select g.site_group_id, g.latitude, g.longitude, g.coordinate_fallback, g.coordinate_precision,
                min(m.title) as title, min(m.organ_mdvs_id) as representative_organ_mdvs_id,
@@ -532,7 +613,11 @@ _AREA_MAP_DATA = f"""
         from area_site_members m
         join {SCHEMA}.map_site_group g on g.site_group_id = m.site_group_id
         group by g.site_group_id
-    ),
+    )
+"""
+
+_AREA_MAP_DATA = f"""
+    {_AREA_GROUPED_SITES},
     map_data as materialized (
         select count(*) as group_count,
                count(*) filter(where g.coordinate_fallback = 0) as exact_group_count,
@@ -560,6 +645,13 @@ _AREA_MAP_DATA = f"""
     )
 """
 
+_AREA_ORGAN_MEMBERS = f"""
+    organ_members as materialized (
+        select o.mdvs_id, o.label from {SCHEMA}.organ o
+        join (select distinct organ_mdvs_id from current_links) links on links.organ_mdvs_id = o.mdvs_id
+    )
+"""
+
 _AREA_DETAIL_SQL = f"""
     with recursive {_AREA_PLACES_WITH_CONTAINMENT},
     administrative_edges as materialized (
@@ -577,20 +669,22 @@ _AREA_DETAIL_SQL = f"""
         where edge.parent_id <> %(identifier)s
     ),
     {_AREA_CURRENT_LINKS},
-    organ_members as (
-        select o.mdvs_id, o.label from {SCHEMA}.organ o
-        join (select distinct organ_mdvs_id from current_links) links on links.organ_mdvs_id = o.mdvs_id
-    )
+    {_AREA_ORGAN_MEMBERS}
     {{map_ctes}}
     select
         (select count(distinct organ_mdvs_id) from current_links) as organ_count,
         (select count(distinct mdvs_id) from current_links) as place_count,
+        (select count(*) from organ_members) as organ_total,
         {{map_column}}
         array(select identifier from ancestors where identifier <> %(identifier)s) as parents,
         array(select child_id from administrative_edges where parent_id = %(identifier)s) as children,
         coalesce((
           select jsonb_agg(jsonb_build_object('id', mdvs_id, 'title', label) order by lower(label), mdvs_id)
-          from organ_members
+          from (
+              select mdvs_id, label from organ_members
+              order by lower(label), mdvs_id
+              limit %(organ_limit)s offset %(organ_offset)s
+          ) page
         ), '[]'::jsonb) as organs
 """
 
@@ -600,9 +694,19 @@ AREA_DETAIL_SQL = _AREA_DETAIL_SQL.format(
 )
 AREA_DETAIL_WITHOUT_MAP_SQL = _AREA_DETAIL_SQL.format(map_ctes="", map_column="")
 
+AREA_ORGAN_SEARCH_SQL = f"""
+    with {_AREA_PLACES}, {_AREA_CURRENT_LINKS}, {_AREA_ORGAN_MEMBERS}
+    select mdvs_id as id, label as title from organ_members order by lower(label), mdvs_id
+"""
+
 AREA_MAP_SQL = f"""
     with {_AREA_PLACES}, {_AREA_CURRENT_LINKS}, {_AREA_SITE_MEMBERS}, {_AREA_MAP_DATA}
     select * from map_data
+"""
+
+AREA_MAP_SITES_SQL = f"""
+    with {AREA_MAP_MEMBERS_CTES}, {_AREA_GROUPED_SITES}
+    select * from grouped_sites order by site_group_id
 """
 
 AREA_SITE_SQL = f"""

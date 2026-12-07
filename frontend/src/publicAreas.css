@@ -50,7 +50,7 @@ details[open] > .area-disclosure-button svg:last-child { transform: rotate(180de
 .area-matches a { position: relative; padding: 9px 32px 9px 10px; border: 1px solid var(--nav-line); border-radius: 7px; text-decoration: none; }
 .area-matches a:hover { background: #f0f4ed; border-color: #a9bfb0; }
 .area-matches a svg { position: absolute; inset-inline-end: 10px; inset-block-start: 50%; transform: translateY(-50%); }
-.area-parents, .area-parents span, .area-pagination { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.area-parents, .area-parents span { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .area-parents { margin-bottom: 14px; font-size: .86rem; }
 .area-statistics dl { display: flex; flex-wrap: wrap; gap: 10px 28px; margin: 0; }
 .area-statistics dl div { display: flex; flex-direction: column-reverse; }
@@ -58,9 +58,11 @@ details[open] > .area-disclosure-button svg:last-child { transform: rotate(180de
 .area-statistics dd { margin: 0; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
 .area-statistics p { margin-bottom: 0; }
 .area-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); list-style: none; padding: 0; margin: 0; gap: 2px 14px; }
-.area-links a { display: grid; gap: 2px; padding-block: 8px; border-bottom: 1px solid var(--nav-line); overflow-wrap: anywhere; }
+.area-links:not(.area-matches) > li { border-block-end: 1px solid var(--nav-line); }
+.area-links a { display: grid; gap: 2px; padding-block: 8px; overflow-wrap: anywhere; }
 .area-links span { color: var(--nav-muted); }
-.area-pagination { gap: 12px; margin-top: 12px; font-size: .85rem; }
+.area-pagination, .area-pagination-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.area-pagination { margin-block-start: .75rem; column-gap: .75rem; color: var(--nav-muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
 .area-page section[id] { scroll-margin-top: 90px; }
 .area-map { padding-block-start: 14px; }
 .area-map .area-disclosure-button small { padding: 3px 7px; border-radius: 20px; background: #dde9dd; color: #435d51; font-size: .74rem; white-space: nowrap; }

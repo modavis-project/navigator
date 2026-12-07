@@ -93,7 +93,7 @@ export function TemperamentComparison({
           {!item && <small>{failed.has(id)
             ? t("tuning.compare.unavailable", "Record unavailable", "Datensatz nicht verfügbar")
             : t("tuning.compare.loading", "Loading record…", "Datensatz wird geladen …")}</small>}
-          <button type="button" onClick={() => onRemove(id)} aria-label={t("tuning.compare.removeNamed", "Remove {title} from comparison", "{title} aus dem Vergleich entfernen", { title })}>
+          <button type="button" className="text-link-button" onClick={() => onRemove(id)} aria-label={t("tuning.compare.removeNamed", "Remove {title} from comparison", "{title} aus dem Vergleich entfernen", { title })}>
             {t("tuning.compare.remove", "Remove", "Entfernen")}
           </button>
         </li>;

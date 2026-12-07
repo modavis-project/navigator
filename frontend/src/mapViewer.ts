@@ -5,11 +5,12 @@ import {
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./mapViewer.css";
+import { areaMapConfiguration, areaMapIdentifier, areaStyle } from "./areaMapProject";
 
 const origin = location.origin;
 const projectPath = "/api/map/project.geolibre.json";
 const stylePath = "/api/map/marker-style.json";
-const organSource = "source-modavis-combined-places-v1";
+const worldOrganSource = "source-modavis-combined-places-v1";
 
 function send(type: string, details?: object): void {
   if (parent !== window) parent.postMessage({ type, ...details }, origin);
@@ -31,7 +32,7 @@ function projectBounds(value: unknown): [[number, number], [number, number]] | u
   return [[west, south], [east, north]];
 }
 
-async function loadProject(projectUrl: URL, signal: AbortSignal) {
+async function loadProject(projectUrl: URL, signal: AbortSignal, areaId?: string) {
   const response = await fetch(projectUrl, {
     credentials: "same-origin",
     redirect: "error",
@@ -39,12 +40,18 @@ async function loadProject(projectUrl: URL, signal: AbortSignal) {
   });
   if (!response.ok) throw new Error("Navigator map project unavailable");
   const project = await response.json();
-  const style = new URL(project.basemapStyleUrl, origin);
-  if (style.origin !== origin || style.pathname !== stylePath
-    || project.metadata?.visibility !== "public" || !Array.isArray(project.layers)
+  if (project.metadata?.visibility !== "public" || !Array.isArray(project.layers)
     || !validCenter(project.mapView?.center) || !validZoom(project.mapView?.zoom)) {
     throw new Error("Unsupported Navigator map project");
   }
+  if (areaId) {
+    const area = areaMapConfiguration(project, projectUrl, areaId);
+    const result = await fetch(area.style, { credentials: "same-origin", redirect: "error", signal });
+    if (!result.ok) throw new Error("Navigator area style unavailable");
+    return { project, style: area.style, area, preparedStyle: areaStyle(await result.json(), area) };
+  }
+  const style = new URL(project.basemapStyleUrl, origin);
+  if (style.origin !== origin || style.pathname !== stylePath) throw new Error("Unsupported Navigator map style");
   style.searchParams.set("source_layout", "combined");
   style.searchParams.set("basemap_detail", "viewport-v1");
   return { project, style };
@@ -74,26 +81,31 @@ function catalogSelection(url: URL): string {
 }
 
 async function startMap(): Promise<void> {
-  const URLParameter = new URLSearchParams(location.search).get("url");
-  let appliedUrl = new URL(URLParameter ?? "", origin);
-  if (appliedUrl.origin !== origin || appliedUrl.pathname !== projectPath) {
+  const parameters = new URLSearchParams(location.search);
+  const isArea = parameters.get("mode") === "area";
+  let appliedUrl = new URL(parameters.get("url") ?? "", origin);
+  const areaId = isArea ? areaMapIdentifier(appliedUrl.pathname) : undefined;
+  if (appliedUrl.origin !== origin || (isArea ? !areaId : appliedUrl.pathname !== projectPath)) {
     throw new Error("Unsupported Navigator map");
   }
-  const initial = await loadProject(appliedUrl, AbortSignal.timeout(15000));
+  const initial = await loadProject(appliedUrl, AbortSignal.timeout(15000), areaId);
   let project = initial.project;
   let appliedStyle = initial.style.href;
+  const organSource = initial.area?.sourceId ?? worldOrganSource;
+  const tilePrefix = initial.area?.tilePrefix ?? "/api/map/tiles/";
 
   setWorkerUrl(workerUrl);
   const bounds = projectBounds(project.mapView.bbox);
   const map = new MapLibreMap({
     container: "map",
-    style: appliedStyle,
+    style: initial.preparedStyle ?? appliedStyle,
     center: project.mapView.center,
     zoom: project.mapView.zoom,
     bearing: project.mapView.bearing,
     pitch: project.mapView.pitch,
     bounds,
     fitBoundsOptions: bounds ? { padding: 48, maxZoom: 14 } : undefined,
+    cooperativeGestures: isArea,
     // Keep detail tiles keyed by the server coordinates used for recovery.
     zoomLevelsToOverscale: undefined,
     ...worldSettings(bounds),
@@ -107,7 +119,12 @@ async function startMap(): Promise<void> {
   // GeoLibre shell continues to handle legacy and research project types.
   const bridgeUrl = new URL("/geolibre-region-bridge.mjs?v=8", origin);
   const bridge = import(/* @vite-ignore */ bridgeUrl.href).then(({ observeNavigatorMap }) =>
-    observeNavigatorMap(map, { projectUrl: appliedUrl.href }) as { clearSelection: (projectUrl: string) => void });
+    observeNavigatorMap(map, { projectUrl: appliedUrl.href, regionOverlay: !isArea, navigateGroups: isArea }) as {
+      clearSelection: (projectUrl: string) => void;
+    });
+  if (isArea) map.getCanvas().addEventListener("keydown", event => {
+    if (event.key === "Escape") send("navigator:context-escape");
+  });
   let markerState: "loading" | "ready" | "partial" = "loading";
   const failedTiles = new Map<string, { z: number; x: number; y: number; retryAt: number; retried: boolean }>();
   let markerRetry: number | undefined;
@@ -157,9 +174,10 @@ async function startMap(): Promise<void> {
     const { url, status } = event.error as { url?: string; status?: number };
     if (!url) return;
     const tile = new URL(url, origin);
-    const coordinates = /^\/api\/map\/tiles\/(\d+)\/(\d+)\/(\d+)\.mvt$/.exec(tile.pathname);
+    if (tile.origin !== origin || !tile.pathname.startsWith(tilePrefix)) return;
+    const coordinates = /^(\d+)\/(\d+)\/(\d+)\.mvt$/.exec(tile.pathname.slice(tilePrefix.length));
     const template = map.getSource<VectorTileSource>(organSource)?.tiles?.[0];
-    if (tile.origin !== origin || !coordinates || !template || new URL(template, origin).search !== tile.search) return;
+    if (!coordinates || !template || new URL(template, origin).search !== tile.search) return;
     const [z, x, y] = coordinates.slice(1).map(Number);
     const key = `${z}/${x}/${y}`;
     const retried = failedTiles.get(key)?.retried ?? false;
@@ -267,7 +285,7 @@ async function startMap(): Promise<void> {
       state();
       return;
     }
-    if (data.type === "navigator:map-project" && typeof data.url === "string") {
+    if (!isArea && data.type === "navigator:map-project" && typeof data.url === "string") {
       const url = new URL(data.url, origin);
       if (url.origin === origin && url.pathname === projectPath) void changeProject(url);
       return;

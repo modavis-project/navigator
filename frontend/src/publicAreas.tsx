@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Map as MapIcon, MapPin, Search } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Map as MapIcon, MapPin, Search } from "lucide-react";
 import { useRecord } from "./usePublicRecord";
 import { useUiLocale } from "./uiLocale";
 import { LoadingContent, UpdatingContent } from "./LoadingContent";
-import { readMapRuntime } from "./mapPreload";
 import { MapMarkerInspector } from "./mapMarkers";
 import "./publicAreas.css";
 
@@ -30,10 +29,13 @@ interface Area extends AreaLink {
   organs: Page<{ id: string; title: string; url: string }>;
 }
 
-const AREA_SITE_LAYERS = ["modavis-reviewed-current-places-v1", "modavis-locality-fallback-places-v1"];
-
-type MapSite = { id: string; title: string; approximate: boolean };
+type MapSite = { id: string; title: string; approximate: boolean; focus: boolean };
 type AreaMapPrecision = "exact" | "fallback";
+type AreaMapSummary = {
+  areaId: string;
+  mappedSites: number;
+  mapCoordinates: { exact: number; fallback: number };
+};
 
 function areaType(type: string, locale: "en" | "de") {
   const labels: Record<string, [string, string]> = {
@@ -114,30 +116,36 @@ function AreaPagination({ area, field }: { area: Area; field: "children" | "orga
     if (organs) parameters.set("organ_offset", String(organs));
     return area.url + (parameters.size ? `?${parameters}` : "") + `#area-${field}`;
   };
-  return <div className="area-pagination">
-    {page.offset > 0 && <a href={href(Math.max(0, page.offset - page.limit))}>{t("area.previous", "Previous", "Zurück")}</a>}
+  return <nav className="area-pagination" aria-label={field === "children"
+    ? t("area.children.pages", "Smaller area result pages", "Ergebnisseiten für untergeordnete Gebiete")
+    : t("area.organs.pages", "Organ result pages", "Ergebnisseiten für Orgeln")}>
     {page.items.length > 0 && <span>{formatNumber(page.offset + 1)}–{formatNumber(page.offset + page.items.length)} / {formatNumber(page.total)}</span>}
-    {page.offset + page.limit < page.total && <a href={href(page.offset + page.limit)}>{t("area.next", "Next", "Weiter")}</a>}
-  </div>;
+    <div className="area-pagination-actions">
+      {page.offset > 0 && <a className="secondary" href={href(Math.max(0, page.offset - page.limit))} rel="prev">
+        <ChevronLeft size={16} aria-hidden="true" />{t("area.previous", "Previous", "Zurück")}
+      </a>}
+      {page.offset + page.limit < page.total && <a className="secondary" href={href(page.offset + page.limit)} rel="next">
+        {t("area.next", "Next", "Weiter")}<ChevronRight size={16} aria-hidden="true" />
+      </a>}
+    </div>
+  </nav>;
 }
 
-function AreaMapFrame({ area, precision, onRetry }: { area: Area; precision: AreaMapPrecision; onRetry: () => void }) {
+function AreaMapFrame({ area, precision, onRetry }: { area: Area; precision?: AreaMapPrecision; onRetry: () => void }) {
   const { t } = useUiLocale();
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const [runtime, setRuntime] = useState(false);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [markerState, setMarkerState] = useState<"loading" | "ready" | "partial">("loading");
   const [site, setSite] = useState<MapSite | null>(null);
-  const frame = new URL("/geolibre/index.html", window.location.origin);
-  frame.searchParams.set("url", new URL(`/api/areas/${encodeURIComponent(area.id)}/map.geolibre.json?precision=${precision}`, frame.origin).href);
-  frame.searchParams.set("maponly", "true");
-  frame.searchParams.set("embed", "1");
-  frame.searchParams.set("welcome", "0");
+  const frame = new URL("/map-viewer.html", window.location.origin);
+  const projectUrl = new URL(`/api/areas/${encodeURIComponent(area.id)}/map.geolibre.json`, frame.origin);
+  if (precision) projectUrl.searchParams.set("precision", precision);
+  frame.searchParams.set("mode", "area");
+  frame.searchParams.set("url", projectUrl.href);
   const send = (message: Record<string, unknown>) => frameRef.current?.contentWindow?.postMessage(message, window.location.origin);
   const requestState = () => send({ type: "geolibre:request-state" });
 
   useEffect(() => {
-    let active = true;
-    let zoomTarget: [number, number] | null = null;
     const timeout = window.setTimeout(() => setStatus("error"), 20000);
     const updateStatus = (next: "ready" | "error") => {
       window.clearTimeout(timeout);
@@ -146,43 +154,33 @@ function AreaMapFrame({ area, precision, onRetry }: { area: Area; precision: Are
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== frameRef.current?.contentWindow) return;
       const message = event.data;
-      if (message?.type === "geolibre:ready") {
-        requestState();
-      } else if (message?.type === "geolibre:error") {
+      if (message?.type === "geolibre:error") {
         updateStatus("error");
-      } else if (message?.type === "geolibre:state" && Array.isArray(message.project?.layers)
-        && message.project.layers.some((layer: { id?: string }) => layer?.id && AREA_SITE_LAYERS.includes(layer.id))) {
+      } else if (message?.type === "navigator:context-escape") {
+        setSite(null);
+        frameRef.current?.closest(".area-map")?.querySelector<HTMLButtonElement>(".map-marker-step")?.focus();
+      } else if (message?.type === "geolibre:state" && message.projectUrl === projectUrl.href
+        && message.project?.metadata?.areaId === area.id) {
         updateStatus("ready");
-      } else if (message?.type === "geolibre:result" && message.requestId === "area-map-zoom" && zoomTarget) {
-        const zoom = Number(message.value?.zoom);
-        if (!Number.isFinite(zoom)) return;
-        const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 440;
-        send({ type: "geolibre:command", requestId: "area-map-fly", method: "flyTo", params: { center: zoomTarget, zoom: Math.min(zoom + 2.5, 17), duration } });
-        zoomTarget = null;
+      } else if (message?.type === "navigator:map-markers" && message.projectUrl === projectUrl.href
+        && ["loading", "ready", "partial"].includes(message.state)) {
+        setMarkerState(message.state);
       } else if (message?.type === "geolibre:event" && message.event === "click") {
-        const { features, lngLat } = message.payload ?? {};
-        const hit = Array.isArray(features) ? features.find(feature => AREA_SITE_LAYERS.includes(feature?.layerId)) : undefined;
-        const properties = hit?.properties;
-        if (!properties) return;
-        if ([true, "true"].includes(properties.aggregate) || [true, "true"].includes(properties.cluster)) {
-          if (Array.isArray(lngLat) && lngLat.length === 2 && lngLat.every(Number.isFinite)) {
-            zoomTarget = [lngLat[0], lngLat[1]];
-            setSite(null);
-            send({ type: "geolibre:command", requestId: "area-map-zoom", method: "getView", params: {} });
-          }
-        } else if (typeof properties.siteGroupId === "string") {
-          setSite({ id: properties.siteGroupId, title: typeof properties.title === "string" ? properties.title : "",
-            approximate: hit.layerId === AREA_SITE_LAYERS[1] || [true, "true", 1].includes(properties.coordinateFallback) });
+        const { features, clusterNavigation, focusRecords } = message.payload ?? {};
+        if (clusterNavigation === true) {
+          setSite(null);
+          return;
+        }
+        const properties = Array.isArray(features)
+          ? features.find(feature => typeof feature?.properties?.siteGroupId === "string")?.properties : undefined;
+        if (typeof properties?.siteGroupId === "string") {
+          setSite({ id: properties.siteGroupId, title: typeof properties.title === "string" ? properties.title : "", focus: focusRecords === true,
+            approximate: [true, "true", 1].includes(properties.coordinateFallback) });
         }
       }
     };
     window.addEventListener("message", onMessage);
-    void readMapRuntime().then(
-      () => { if (active) setRuntime(true); },
-      () => { if (active) updateStatus("error"); },
-    );
     return () => {
-      active = false;
       window.clearTimeout(timeout);
       window.removeEventListener("message", onMessage);
     };
@@ -191,28 +189,42 @@ function AreaMapFrame({ area, precision, onRetry }: { area: Area; precision: Are
   return <>
     {status === "ready" && <MapMarkerInspector frameRef={frameRef} regionOverlay={false} />}
     <div className={`area-map-shell ${status === "ready" ? "is-ready" : ""}`}>
-      {runtime && status !== "error" && <iframe ref={frameRef} className="area-map-frame" src={frame.href}
+      {status !== "error" && <iframe ref={frameRef} className="area-map-frame" src={frame.href}
         title={t("area.map.title", "Map of organ locations in {area}", "Karte der Orgelstandorte in {area}", { area: area.title })}
         sandbox="allow-scripts allow-same-origin allow-downloads" onLoad={requestState} aria-hidden={status !== "ready"} tabIndex={status === "ready" ? 0 : -1} />}
       {status === "loading" && <LoadingContent className="area-map-placeholder" label={t("area.map.loading", "Loading area map…", "Gebietskarte wird geladen …")} />}
       {status === "error" && <div className="area-map-error" role="alert">
         <p>{t("area.map.failed", "The area map is temporarily unavailable.", "Die Gebietskarte ist derzeit nicht verfügbar.")}</p>
         <button type="button" className="secondary" onClick={onRetry}>{t("area.retry", "Try again", "Erneut versuchen")}</button>
+        <a href="#area-organs">{t("area.map.browseRecords", "Browse area records", "Datensätze des Gebiets durchsuchen")}</a>
       </div>}
     </div>
-    {site && status === "ready" && <AreaMapSite key={site.id} areaId={area.id} site={site} onClose={() => setSite(null)} />}
+    {status === "ready" && markerState !== "ready" && <p className="muted" role="status">
+      {markerState === "partial" ? <>
+        {t("map.markers.partial", "Some organ markers could not be loaded", "Einige Orgelstandorte konnten nicht geladen werden")}{" "}
+        <button type="button" className="secondary" onClick={() => send({ type: "navigator:retry-map-markers" })}>
+          {t("map.markers.retry", "Retry organ markers", "Orgelstandorte erneut laden")}
+        </button>
+      </> : t("map.markers.loading", "Loading organ markers…", "Orgelstandorte werden geladen …")}
+    </p>}
+    {site && status === "ready" && <AreaMapSite key={site.id} areaId={area.id} site={site} onClose={() => {
+      if (site.focus) frameRef.current?.closest(".area-map")?.querySelector<HTMLButtonElement>(".map-marker-step")?.focus();
+      setSite(null);
+    }} />}
   </>;
 }
 
 function AreaMapSite({ areaId, site, onClose }: { areaId: string; site: MapSite; onClose: () => void }) {
   const { t } = useUiLocale();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (site.focus) heading.current?.focus(); }, [site.focus]);
   const { data, error, retry } = useRecord<{ items: Area["organs"]["items"]; total: number }>(
     `/api/areas/${encodeURIComponent(areaId)}/map/sites/${encodeURIComponent(site.id)}`,
   );
   return <aside className="area-map-site" aria-live="polite">
     <header>
       <div>
-        <h3>{site.approximate
+        <h3 ref={heading} tabIndex={-1}>{site.approximate
           ? t("map.marker.approximate", "Approximate locality", "Ungefähre Ortsangabe")
           : site.title || t("area.map.selected", "Selected site", "Ausgewählter Standort")}</h3>
       </div>
@@ -226,34 +238,39 @@ function AreaMapSite({ areaId, site, onClose }: { areaId: string; site: MapSite;
   </aside>;
 }
 
-function AreaMap({ area }: { area: Area }) {
+function AreaMap({ area, mappedSites, coordinates }: {
+  area: Area; mappedSites: number | null | undefined; coordinates: Area["mapCoordinates"];
+}) {
   const { t, formatNumber } = useUiLocale();
   const [opened, setOpened] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const coordinates = area.mapCoordinates;
-  const [precision, setPrecision] = useState<AreaMapPrecision>(coordinates?.exact === 0 ? "fallback" : "exact");
-  const sites = coordinates?.[precision] ?? area.statistics.mappedSites ?? 0;
-  const count = formatNumber(sites);
+  const [selectedPrecision, setPrecision] = useState<AreaMapPrecision>();
+  const precision = selectedPrecision ?? (coordinates?.exact === 0 ? "fallback" : "exact");
+  const sites = coordinates?.[precision] ?? mappedSites;
+  if (mappedSites === 0 && !opened) return null;
   return <details className="area-map" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
     <summary className="area-disclosure-button">
       <MapIcon size={18} aria-hidden="true" />
       <span>{t("area.map.show", "Map of organ locations", "Karte der Orgelstandorte")}</span>
-      <small>{sites === 1 ? t("area.map.site", "1 site", "1 Standort") : t("area.map.sites", "{count} sites", "{count} Standorte", { count })}</small>
+      {sites != null && <small>{sites === 1 ? t("area.map.site", "1 site", "1 Standort")
+        : t("area.map.sites", "{count} sites", "{count} Standorte", { count: formatNumber(sites) })}</small>}
       <ChevronDown size={15} aria-hidden="true" />
     </summary>
-    {opened && <>
+    {opened && (mappedSites === 0
+      ? <p className="muted">{t("map.empty", "No mapped records match this selection", "Keine kartierten Datensätze für diese Auswahl")}</p>
+      : <>
       <div className="area-map-controls">
         <p className="muted">{t("area.map.scope", "Hover or tap a marker for counts. Select a site for its records or a group to zoom.", "Für Anzahlen über einen Marker fahren oder ihn antippen. Standorte für Datensätze oder Gruppen zum Vergrößern auswählen.")}</p>
         {coordinates && coordinates.exact > 0 && coordinates.fallback > 0 && <label>
           <span>{t("area.map.showPrecision", "Show", "Anzeigen")}</span>
           <select value={precision} onChange={event => setPrecision(event.currentTarget.value === "fallback" ? "fallback" : "exact")}>
             <option value="exact">{t("area.map.exact", "Current positions", "Aktuelle Positionen")} ({formatNumber(coordinates.exact)})</option>
-            <option value="fallback">{t("area.map.fallback", "Approximate localities", "Ungefähre Orte")} ({formatNumber(coordinates.fallback)})</option>
+            <option value="fallback">{t("area.map.fallback", "Approximate positions", "Ungefähre Positionen")} ({formatNumber(coordinates.fallback)})</option>
           </select>
         </label>}
       </div>
-      <AreaMapFrame key={`${precision}:${attempt}`} area={area} precision={precision} onRetry={() => setAttempt(value => value + 1)} />
-    </>}
+      <AreaMapFrame key={`${selectedPrecision}:${attempt}`} area={area} precision={selectedPrecision} onRetry={() => setAttempt(value => value + 1)} />
+    </>)}
   </details>;
 }
 
@@ -272,7 +289,10 @@ export function PublicAreaPage({ id }: { id: string }) {
   // Older public readers reject the optional parameter. Their complete response is usable directly.
   const legacyReader = overview.status === 400;
   const needsMap = overview.data !== null && overview.data.statistics.mappedSites == null;
-  const complete = useRecord<Area>(legacyReader || needsMap ? `${path}${parameters.size ? `?${parameters}` : ""}` : null);
+  const summary = useRecord<AreaMapSummary>(overview.data && needsMap
+    ? `/api/areas/${encodeURIComponent(overview.data.id)}/map/summary.json` : null);
+  const legacySummary = summary.status === 404;
+  const complete = useRecord<Area>(legacyReader || legacySummary ? `${path}${parameters.size ? `?${parameters}` : ""}` : null);
   const area = overview.data ?? complete.data;
   useEffect(() => {
     if (!area) return;
@@ -292,8 +312,10 @@ export function PublicAreaPage({ id }: { id: string }) {
     <p>{initialRead.error}</p><button type="button" className="secondary" onClick={initialRead.retry}>{t("area.retry", "Try again", "Erneut versuchen")}</button>
   </section>;
   if (!area) return <LoadingContent kind="article" label={t("area.loading", "Loading area…", "Gebiet wird geladen …")} />;
-  const areaWithMap = needsMap ? (complete.data?.id === area.id ? complete.data : null) : area;
-  const mappedSites = areaWithMap?.statistics.mappedSites;
+  const mapSummary = summary.data?.areaId === area.id ? summary.data : null;
+  const completeArea = complete.data?.id === area.id ? complete.data : null;
+  const mappedSites = area.statistics.mappedSites ?? mapSummary?.mappedSites ?? completeArea?.statistics.mappedSites;
+  const mapRead = legacySummary ? complete : summary;
   const metrics = [
     [t("area.stat.organs", "Organ records", "Orgeldatensätze"), area.statistics.organs],
     [t("area.stat.places", "Documented places", "Dokumentierte Orte"), area.statistics.places],
@@ -310,9 +332,9 @@ export function PublicAreaPage({ id }: { id: string }) {
     <section className="panel-block area-statistics" aria-label={t("area.statistics", "Catalogue coverage", "Katalogabdeckung")}>
       <dl>{metrics.map(([label, value]) => value != null && <div key={label}><dt>{label}</dt><dd>{formatNumber(value)}</dd></div>)}</dl>
       <p className="muted">{t("area.scope", "Counts cover records with a documented current location in this area. They depend on the administrative hierarchy recorded in the dataset.", "Die Zahlen umfassen Datensätze mit einem dokumentierten aktuellen Standort in diesem Gebiet. Grundlage ist die im Datensatz erfasste Verwaltungshierarchie.")}</p>
-      {needsMap && !areaWithMap && (complete.error ? <p role="alert">
+      {needsMap && mappedSites == null && (mapRead.error ? <p role="alert">
         {t("area.map.coverageFailed", "Mapped sites could not be loaded.", "Kartierte Standorte konnten nicht geladen werden.")}{" "}
-        <button type="button" className="secondary" onClick={complete.retry}>{t("area.retry", "Try again", "Erneut versuchen")}</button>
+        <button type="button" className="secondary" onClick={mapRead.retry}>{t("area.retry", "Try again", "Erneut versuchen")}</button>
       </p> : <UpdatingContent label={t("area.map.coverageLoading", "Loading mapped sites…", "Kartierte Standorte werden geladen …")} />)}
     </section>
     {area.children.total > 0 && <section className="panel-block" id="area-children">
@@ -325,7 +347,8 @@ export function PublicAreaPage({ id }: { id: string }) {
       <ul className="area-links">{area.organs.items.map(organ => <li key={organ.id}><a href={organ.url}>{organ.title}</a></li>)}</ul>
       {!area.organs.total && <p className="muted">{t("area.organs.empty", "No organ records have a documented current location here.", "Hier sind keine aktuellen Orgelstandorte dokumentiert.")}</p>}
       <AreaPagination area={area} field="organs" />
-      {areaWithMap && mappedSites != null && mappedSites > 0 && <AreaMap key={area.id} area={areaWithMap} />}
+      <AreaMap key={area.id} area={area} mappedSites={mappedSites}
+        coordinates={area.mapCoordinates ?? mapSummary?.mapCoordinates ?? completeArea?.mapCoordinates} />
     </section>
   </article>;
 }

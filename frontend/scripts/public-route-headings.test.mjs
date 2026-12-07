@@ -129,6 +129,28 @@ test("the sources guide groups collection links and purposes under accessible he
   assert.match(html, /<dt>Map data<\/dt><dd>Displays borders<\/dd>/);
 });
 
+test("area overview renders the catalogue and map control while compact map counts are pending", () => {
+  const area = {
+    id: "locadmin:abc123", title: "Example area", type: "country", url: "/areas/example", parents: [],
+    statistics: { organs: 100, places: 32, mappedSites: null },
+    children: { total: 0, items: [], offset: 0, limit: 12 },
+    organs: { total: 100, items: [{ id: "example", title: "Example organ", url: "/organs/example" }], offset: 0, limit: 12 },
+  };
+  const paths = [];
+  const module = load("publicAreas", area.url, "", { "./usePublicRecord": { useRecord: path => {
+    if (path) paths.push(path);
+    return { data: path === "/api/areas/example?include_map=0" ? area : null };
+  } } });
+  const html = render(module.exports.PublicAreaPage, { id: "example" });
+  assertPageHeading(html, area.title);
+  assert.deepEqual(paths, ["/api/areas/example?include_map=0", "/api/areas/locadmin%3Aabc123/map/summary.json"]);
+  assert.match(html, /Example organ/);
+  assert.match(html, /Map of organ locations/);
+  assert.doesNotMatch(html, /<iframe/);
+  assert.match(html, /<nav[^>]*aria-label="Organ result pages"/);
+  assert.match(html, /href="\/areas\/example\?organ_offset=12#area-organs"/);
+});
+
 test("the public virtual instrument catalogue owns its page h1 without changing private heading depth", () => {
   const module = load("virtualInstruments", "/virtual-instruments");
   assertPageHeading(render(module.exports.VirtualInstrumentsArea, { publicProjection: true }), "Virtual instruments");

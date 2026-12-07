@@ -778,10 +778,10 @@ function TemperamentOrgansPanel({
         </div>
       )}
       {!error && !loading && (data.offset > 0 || data.hasMore) && (
-        <nav className="pagination-controls" aria-label={t("tuning.organs.pages", "Temperament organ pages", "Ergebnisseiten der verknüpften Orgeldatensätze")}>
-          <button type="button" disabled={data.offset === 0} onClick={() => onPage(data.offset - data.limit)}>{t("tuning.organs.previous", "Previous", "Zurück")}</button>
+        <nav className="catalog-pagination" aria-label={t("tuning.organs.pages", "Temperament organ pages", "Ergebnisseiten der verknüpften Orgeldatensätze")}>
+          <button type="button" className="secondary" disabled={data.offset === 0} onClick={() => onPage(data.offset - data.limit)}>{t("tuning.organs.previous", "Previous", "Zurück")}</button>
           <span>{data.items.length ? t("tuning.organs.pageRange", "Showing {from, number}–{to, number} of {total, number}", "{from, number}–{to, number} von {total, number}", { from: data.offset + 1, to: data.offset + data.items.length, total: data.total }) : t("tuning.organs.emptyPage", "No records on this page", "Keine Datensätze auf dieser Seite")}</span>
-          <button type="button" disabled={!data.hasMore} onClick={() => onPage(data.offset + data.limit)}>{t("tuning.organs.next", "Next", "Weiter")}</button>
+          <button type="button" className="secondary" disabled={!data.hasMore} onClick={() => onPage(data.offset + data.limit)}>{t("tuning.organs.next", "Next", "Weiter")}</button>
         </nav>
       )}
     </section>

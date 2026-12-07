@@ -50,7 +50,7 @@ if (isSameOriginEmbed() && location.pathname === "/geolibre/index.html") {
   void observeLegacyFrame();
 }
 
-function attachMarkerInspection(map, regionOverlay) {
+function attachMarkerInspection(map, regionOverlay, navigateGroups) {
   const canvas = map.getCanvas();
   let markerIds = [];
   let visible;
@@ -62,6 +62,7 @@ function attachMarkerInspection(map, regionOverlay) {
   let currentReadout;
   let timer;
   let touch = false;
+  let navigation = 0;
   const clusterCounts = new Map();
   function install() {
     if (markerIds.length && markerIds.every(id => map.getLayer(id)) && map.getSource(markerFocusSource)) return;
@@ -205,12 +206,14 @@ function attachMarkerInspection(map, regionOverlay) {
   }
 
   function pin(marker) {
+    navigation += 1;
     pinned = marker;
     pinnedCamera = cameraKey();
     clearPreview();
   }
 
   function clear() {
+    navigation += 1;
     pinned = undefined;
     pinnedCamera = undefined;
     clearPreview();
@@ -222,12 +225,38 @@ function attachMarkerInspection(map, regionOverlay) {
     clear();
   }
 
-  function open(marker = pinned) {
+  async function zoomGroup(marker) {
+    const request = navigation;
+    const camera = cameraKey();
+    const zoom = map.getZoom();
+    const { bounds, cluster_id } = marker.properties;
+    const extent = typeof bounds === "string" && bounds.split(",").map(value => value / 100000);
+    let target;
+    const source = map.getSource(marker.source);
+    if (cluster_id != null && source?.getClusterExpansionZoom) {
+      const expansion = await source.getClusterExpansionZoom(cluster_id).catch(() => undefined);
+      if (Number.isFinite(expansion)) target = { center: marker.coordinates, zoom: expansion };
+    } else if (extent?.length === 4 && extent.every(Number.isFinite) && extent[2] >= 0 && extent[3] >= 0) {
+      const [west, south, width, height] = extent;
+      const shift = Math.round((marker.coordinates[0] - west - width / 2) / 360) * 360;
+      target = map.cameraForBounds([[west + shift, south], [west + width + shift, south + height]], {
+        padding: 48, maxZoom: siteDetailZoom,
+      });
+    }
+    if (request !== navigation || camera !== cameraKey() || map.isMoving()) return;
+    if (!target || target.zoom <= zoom + 0.05) target = { center: marker.coordinates, zoom: Math.floor(zoom) + 1.15 };
+    parent.postMessage({ type: "geolibre:event", event: "click", payload: { clusterNavigation: true } }, origin);
+    map.jumpTo(target);
+  }
+
+  function open(marker = pinned, focusRecords = false) {
     if (!marker) return;
     clear();
+    if (navigateGroups && marker.aggregate) return void zoomGroup(marker);
     parent.postMessage({ type: "geolibre:event", event: "click", payload: {
       lngLat: marker.coordinates,
       features: [{ layerId: marker.layerId, properties: marker.properties }],
+      focusRecords: navigateGroups && focusRecords,
     } }, origin);
   }
 
@@ -236,7 +265,7 @@ function attachMarkerInspection(map, regionOverlay) {
     const marker = nearest(point, tapped ? 13 : 0);
     if (!marker) return false;
     event.stopImmediatePropagation();
-    if (tapped && pinned?.key !== marker.key) {
+    if (tapped && (!navigateGroups || marker.aggregate) && pinned?.key !== marker.key) {
       pin(marker);
     } else {
       open(marker);
@@ -298,10 +327,10 @@ function attachMarkerInspection(map, regionOverlay) {
   return { track, clearPreview, clear, reset, open, click, step, replay };
 }
 
-export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = {}) {
+export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, navigateGroups = false } = {}) {
   if (activeMaps.has(map)) return;
   activeMaps.add(map);
-  const markers = attachMarkerInspection(map, regionOverlay);
+  const markers = attachMarkerInspection(map, regionOverlay, navigateGroups);
   const originalOpacity = [];
   const counts = new Map();
   let features = new Map();
@@ -530,7 +559,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl } = 
     } else if (action === "marker-step" && (event.data.direction === 1 || event.data.direction === -1)) {
       markers.step(event.data.direction);
     } else if (action === "marker-open") {
-      markers.open();
+      markers.open(undefined, true);
     } else if (action === "marker-clear") {
       markers.clear();
     } else if (action === "request-state") {

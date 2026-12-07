@@ -116,6 +116,7 @@ def encode_public_map_tile(
     rows: Iterable[Mapping[str, Any]],
     *,
     bounds: PublicMapTileBounds,
+    overview_site_limit: int | None = None,
 ) -> bytes:
     features: list[dict[str, Any]] = []
     for row in rows:
@@ -150,12 +151,17 @@ def encode_public_map_tile(
             site_group_id = str(row.get("site_group_id") or "").strip()
             if not site_group_id:
                 continue
-            properties.update(
-                {
-                    "siteGroupId": site_group_id,
-                    "title": str(row.get("title") or "Mapped organ site"),
-                }
-            )
+            properties["siteGroupId"] = site_group_id
+            if overview_site_limit is None:
+                properties["title"] = str(row.get("title") or "Mapped organ site")
+        elif row.get("west") is not None and (overview_site_limit is None or group_count <= overview_site_limit):
+            # One MVT scalar holds the lower corner and outward-rounded span,
+            # in hundred-thousandths of a degree.
+            west = math.floor(row["west"] * 100_000)
+            south = math.floor(row["south"] * 100_000)
+            width = math.ceil(row["east"] * 100_000) - west
+            height = math.ceil(row["north"] * 100_000) - south
+            properties["bounds"] = f"{west},{south},{width},{height}"
         features.append(
             {
                 "geometry": {

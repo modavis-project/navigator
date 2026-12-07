@@ -11,6 +11,43 @@
 .public-shell .entity-workspace a { color: var(--nav-accent); text-underline-offset: .2em; }
 .public-shell .entity-workspace a:hover { color: #153d2e; }
 .public-shell .entity-workspace :focus-visible { outline: 3px solid #a58236; outline-offset: 3px; }
+:where(.public-shell) :is(button, a):where(.primary, .secondary) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-block-size: 40px;
+  padding: .5rem .75rem;
+  border: 1px solid #b8cbbd;
+  border-radius: 7px;
+  background: var(--nav-paper);
+  color: var(--nav-accent);
+  font-size: .86rem;
+  font-weight: 650;
+  line-height: 1.3;
+  text-decoration: none;
+  cursor: pointer;
+}
+:where(.public-shell) :is(button, a):where(.secondary:hover:not(:disabled)) {
+  border-color: #8fa89a;
+  background: #e8f0e5;
+}
+:where(.public-shell) button:where(.primary) {
+  border-color: var(--nav-accent);
+  background: var(--nav-accent);
+  color: white;
+}
+:where(.public-shell) button:where(.primary:enabled:hover) {
+  border-color: #153d2e;
+  background: #153d2e;
+}
+:where(.public-shell) :is(button, a):where(.primary, .secondary):where(:disabled) {
+  opacity: .58;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  :where(.public-shell) :is(button, a):where(.primary, .secondary) { min-block-size: 44px; }
+}
 .public-shell select:where(:not([multiple], [size])) {
   min-inline-size: 0;
   max-inline-size: 100%;

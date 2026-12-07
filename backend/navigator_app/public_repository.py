@@ -32,7 +32,7 @@ from .config import Settings
 from .public_source_actors import PublicSourceActorsMixin
 from .public_actor_pages import PublicActorPagesMixin
 from .public_actor_directory import PublicActorDirectoryMixin
-from .public_areas import AREA_MAP_MEMBER_EXISTS, PublicAreas
+from .public_areas import AREA_MAP_MEMBER_EXISTS, AREA_MAP_MEMBER_MATCH, PublicAreas
 from .public_discovery import EventSearchTerms
 from .db import connect
 from .identity_ledger import IdentityLedgerError, cached_ledger_resolver
@@ -3441,26 +3441,46 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             params["site_group_id"] = site_group_id
         organ_clauses, organ_params = self._organ_filter_sql(**self._public_map_organ_filters(filters))
         params.update(organ_params)
+        prefix = area_match = ""
+        site_groups = f"{SCHEMA}.map_site_group g"
+        grouping = "g.site_group_id"
         if area_identifier:
-            organ_clauses.append(AREA_MAP_MEMBER_EXISTS)
             params["identifier"] = area_identifier
-        if not organ_clauses:
+            if bbox:
+                # Bound the candidates before checking their documented
+                # membership. Flattening EXISTS lets the planner join the
+                # whole place/coordinate corpus before applying the tile box.
+                prefix = f"""with tile_sites as materialized (
+                    select g.site_group_id, g.latitude, g.longitude, g.coordinate_fallback, g.coordinate_precision
+                    from {site_groups}
+                    where {" and ".join(clauses)}
+                )"""
+                site_groups = "tile_sites g"
+                grouping += ", g.latitude, g.longitude, g.coordinate_fallback, g.coordinate_precision"
+                area_match = f"join lateral ({AREA_MAP_MEMBER_MATCH} limit 1) area_member on true"
+                clauses = []
+            else:
+                organ_clauses.append(AREA_MAP_MEMBER_EXISTS)
+        if not organ_clauses and not area_match:
             where = "where " + " and ".join(clauses) if clauses else ""
-            return f"{SCHEMA}.map_site_group g", where, params
-        where = "where " + " and ".join([*clauses, *organ_clauses])
+            return site_groups, where, params
+        conditions = [*clauses, *organ_clauses]
+        where = "where " + " and ".join(conditions) if conditions else ""
         # Count and label only members that satisfy every filter together.
         relation = f"""(
+            {prefix}
             select g.site_group_id, g.latitude, g.longitude,
                    g.coordinate_fallback, g.coordinate_precision,
                    min(m.title) as title,
                    min(m.organ_mdvs_id) as representative_organ_mdvs_id,
                    count(distinct m.organ_mdvs_id)::int as entity_count,
                    count(*)::int as location_count
-            from {SCHEMA}.map_site_group g
+            from {site_groups}
             join {SCHEMA}.map_site_member m on m.site_group_id=g.site_group_id
             join {SCHEMA}.organ o on o.mdvs_id=m.organ_mdvs_id
+            {area_match}
             {where}
-            group by g.site_group_id
+            group by {grouping}
         ) g"""
         return relation, "", params
 
@@ -3499,6 +3519,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         tile_y: int,
         coordinate_scope: str = "exact",
         density_version: str | None = None,
+        selectable_grid: bool = False,
         query: str | None = None,
         builder: str | None = None,
         source: str | None = None,
@@ -3563,6 +3584,16 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                 tile_projected_y_min=(bounds.projected_y_min / WEB_MERCATOR_RADIUS),
                 tile_projected_y_span=(bounds.projected_y_span / WEB_MERCATOR_RADIUS),
             )
+            # Grid cells are local to the tile, so these bounds cannot wrap
+            # across the antimeridian. Keep their true extent for a fitted
+            # zoom and preserve the persisted identity of one-site cells.
+            grid_selection = """
+                    case when count(*) = 1 then min(g.site_group_id) end as site_group_id,
+                    case when count(*) = 1 then min(g.title) end as title,
+                    min(g.longitude) as west, min(g.latitude) as south,
+                    max(g.longitude) as east, max(g.latitude) as north,
+                    count(*) > 1 as aggregate,
+            """ if selectable_grid else "true as aggregate,"
             sql = f"""select
                     avg(g.longitude)::double precision as longitude,
                     avg(g.latitude)::double precision as latitude,
@@ -3576,7 +3607,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                     count(*)::int as group_count,
                     coalesce(sum(g.entity_count), 0)::bigint as entity_count,
                     coalesce(sum(g.location_count), 0)::bigint as location_count,
-                    true as aggregate,
+                    {grid_selection}
                     least(%(grid_size)s - 1, greatest(0, floor(
                         (g.longitude - %(tile_longitude_min)s)
                         / %(tile_longitude_span)s * %(grid_size)s

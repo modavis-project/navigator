@@ -56,7 +56,9 @@ from .map_tiles import (
     public_map_density_version,
     public_map_tile_bounds,
 )
-from .public_areas import AREA_MAP_CONTRACT, LOOKUP_LIMIT, area_detail_options, area_map_view, validate_lookup
+from .public_areas import (
+    AREA_MAP_CONTRACT, LOOKUP_LIMIT, area_detail_options, area_map_view, area_panel_options, validate_lookup,
+)
 from .pipework import (
     build_pipe_position_detail_record,
     build_register_pipe_position_page,
@@ -337,6 +339,11 @@ def create_public_app(
     binding = repo.snapshot_binding() if hasattr(repo, "snapshot_binding") else {}
     read_snapshot = public_read_snapshot(binding, settings)
     initial_catalogue_snapshot = catalogue_snapshot(binding)
+    from .area_startup import AreaStartup, area_map_summary
+    area_startup = AreaStartup(
+        settings.area_startup_db_path, release=repo.source_release_version,
+        public_core_sha256=binding.get("publicCoreSha256"),
+    ) if settings.area_startup_db_path else None
     if initial_catalogue_snapshot and not settings.historical_release_mode and isinstance(repo, PublicReleaseRepository):
         try:
             repo.public_areas.warm_index()
@@ -526,11 +533,12 @@ def create_public_app(
         catalog_filters: tuple[tuple[str, str | None], ...],
         *,
         density_version: str | None = None,
+        selectable_grid: bool = False,
     ) -> tuple[bytes, str, float]:
         started = monotonic()
         bounds = public_map_tile_bounds(zoom, tile_x, tile_y)
         binding = repo.snapshot_binding() if hasattr(repo, "snapshot_binding") else {}
-        key = json.dumps([binding, zoom, tile_x, tile_y, coordinate_scope, catalog_filters, density_version], sort_keys=True)
+        key = json.dumps([binding, zoom, tile_x, tile_y, coordinate_scope, catalog_filters, density_version, selectable_grid], sort_keys=True)
 
         def render():
             rows = repo.public_map_tile_features(
@@ -539,6 +547,7 @@ def create_public_app(
                 tile_y=tile_y,
                 coordinate_scope=coordinate_scope,
                 density_version=density_version,
+                **({"selectable_grid": True} if selectable_grid else {}),
                 **dict(catalog_filters),
             )
             return encode_public_map_tile(rows, bounds=bounds)
@@ -853,17 +862,60 @@ def create_public_app(
             return jsonify({"error": "invalid_area_query", "message": str(exc)}), 400
         return jsonify({"items": [area.link() for area, _ in repo.public_areas.suggest(query, LOOKUP_LIMIT)]})
 
+    def exact_area_snapshot():
+        return bool(read_snapshot and request.args.getlist("snapshot") == [read_snapshot])
+
+    def wrong_area_snapshot():
+        return "snapshot" in request.args and not exact_area_snapshot()
+
     @app.get("/api/areas/<identifier>")
     def public_area(identifier: str):
         try:
             options = area_detail_options(request.args)
         except ValueError as exc:
             return jsonify({"error": "invalid_area_query", "message": str(exc)}), 400
-        value = repo.get_public_area(identifier, **options)
-        return (jsonify(value), 200) if value else (jsonify({"error": "area_not_found"}), 404)
+        indexed = area_startup and not (options["child_offset"] or options["organ_offset"])
+        value = area_startup.overview(identifier, include_map=options["include_map"]) if indexed else None
+        prepared = value is not None
+        if not prepared:
+            value = repo.get_public_area(identifier, **options)
+        if not value:
+            return jsonify({"error": "area_not_found"}), 404
+        response = jsonify(value)
+        if prepared:
+            response.headers["X-Navigator-Area-Startup"] = "snapshot"
+        return response
 
-    def area_map_payload(area, precision):
-        data = repo.public_areas.map_data(area)
+    @app.get("/api/areas/<identifier>/children", defaults={"panel": "children"})
+    @app.get("/api/areas/<identifier>/organs", defaults={"panel": "organs"})
+    def public_area_panel(identifier: str, panel: str):
+        try:
+            options = area_panel_options(request.args)
+        except ValueError as exc:
+            return jsonify({"error": "invalid_area_query", "message": str(exc)}), 400
+        area = repo.public_areas.resolve(identifier)
+        if area is None:
+            return jsonify({"error": "area_not_found"}), 404
+        return jsonify(repo.public_areas.panel(area, panel, **options))
+
+    def area_site_data(area):
+        indexed = area_startup.map_data(area.identifier) if area_startup else None
+        return (indexed, True) if indexed is not None else (repo.public_areas.map_data(area), False)
+
+    @app.get("/api/areas/<identifier>/map/summary.json")
+    def public_area_map_summary(identifier: str):
+        if request.args:
+            return jsonify({"error": "invalid_area_map_query"}), 400
+        area = repo.public_areas.resolve(identifier)
+        if area is None:
+            return jsonify({"error": "area_not_found"}), 404
+        data, indexed = area_site_data(area)
+        response = jsonify(area_map_summary(area.identifier, data))
+        if indexed:
+            response.headers["X-Navigator-Area-Startup"] = "snapshot"
+        return response
+
+    def area_map_payload(area, precision, marker_version, data):
         scope = precision or ("exact" if data["exact_group_count"] else "fallback")
         site_count = data[f"{scope}_group_count"]
         if not site_count:
@@ -875,7 +927,7 @@ def create_public_app(
             "fallbackEntityCount": data["fallback_entity_count"],
         }
         extent = data[f"{scope}_bounds"]
-        view = area_map_view(extent)
+        view = {**area_map_view(extent), "bbox": extent}
         if data["inline_groups"] is not None:
             project = geolibre_project(
                 public_site_groups_geojson(data["inline_groups"], coordinate_scope=scope),
@@ -891,13 +943,24 @@ def create_public_app(
             map_api = f"/api/areas/{quote(area.identifier, safe='')}/map"
 
             def tile_url(scope):
-                query = urlencode({"precision": scope, "release": settings.uri_release_version})
+                parameters = {"precision": scope, "release": settings.uri_release_version}
+                if marker_version:
+                    parameters["markers"] = marker_version
+                if read_snapshot:
+                    parameters["snapshot"] = read_snapshot
+                query = urlencode(parameters)
                 return f"{map_api}/tiles/{{z}}/{{x}}/{{y}}.mvt?{query}"
 
+            style_parameters = {"precision": scope, "style": PUBLIC_MAP_STYLE_VERSION}
+            if marker_version:
+                style_parameters["markers"] = marker_version
+            if read_snapshot:
+                style_parameters["snapshot"] = read_snapshot
             project = public_tiled_geolibre_project(
                 exact_tile_url=tile_url("exact"), fallback_tile_url=tile_url("fallback"),
                 coordinate_scope=scope, summary=summary, map_view=view,
-                basemap_style_url=f"{map_api}/style.json?precision={scope}&style={PUBLIC_MAP_STYLE_VERSION}",
+                basemap_style_url=f"{map_api}/style.json?{urlencode(style_parameters)}",
+                selectable_grid=marker_version == str(PUBLIC_MAP_MARKER_VERSION),
             )
             # Suppress requests for tiles that cannot contain a matching site.
             west, south, east, north = extent
@@ -918,33 +981,62 @@ def create_public_app(
     @app.get("/api/areas/<identifier>/map/style.json", defaults={"as_style": True}, endpoint="public_area_map_style")
     @app.get("/api/areas/<identifier>/map.geolibre.json")
     def public_area_map(identifier: str, as_style: bool = False):
+        if wrong_area_snapshot():
+            return jsonify({"error": "dataset_snapshot_not_found"}), 404
         precision = request.args.get("precision")
         if precision not in {None, "exact", "fallback"} or len(request.args.getlist("precision")) > 1:
             return jsonify({"error": "invalid_area_map_precision"}), 400
         area = repo.public_areas.resolve(identifier)
         if area is None:
             return jsonify({"error": "area_not_found"}), 404
-        project = area_map_payload(area, precision)
+        current_markers = str(PUBLIC_MAP_MARKER_VERSION)
+        marker_version = current_markers if not as_style or request.args.get("markers") == current_markers else None
+        data, indexed = area_site_data(area)
+        project = area_map_payload(area, precision, marker_version, data)
         if not as_style:
-            return (jsonify(project), 200) if project else (jsonify({"error": "area_map_has_no_sites"}), 404)
+            if not project:
+                return jsonify({"error": "area_map_has_no_sites"}), 404
+            response = jsonify(project)
+            if indexed:
+                response.headers["X-Navigator-Area-Startup"] = "snapshot"
+            return response
         if not project or not project["metadata"]["remoteGroupedSources"]:
             return jsonify({"error": "area_map_style_not_found"}), 404
         scheme = "https" if request.headers.get("X-Forwarded-Proto") == "https" else request.scheme
-        return jsonify(public_map_marker_style(project=project, origin=f"{scheme}://{request.host}"))
+        viewport = request.args.get("basemap_detail") == "viewport-v1"
+        response = jsonify(public_map_marker_style(
+            project=project, origin=f"{scheme}://{request.host}", viewport_basemap=viewport,
+        ))
+        if exact_area_snapshot() and request.args.get("style") == str(PUBLIC_MAP_STYLE_VERSION):
+            response.headers["Cache-Control"] = "private, max-age=86400, immutable"
+        else:
+            response.headers["Cache-Control"] = "private, no-cache"
+        response.add_etag()
+        return response.make_conditional(request)
 
     @app.get("/api/areas/<identifier>/map/tiles/<int:zoom>/<int:tile_x>/<int:tile_y>.mvt")
     def public_area_map_tile(identifier: str, zoom: int, tile_x: int, tile_y: int):
         if request.args.get("release") != settings.uri_release_version:
             return jsonify({"error": "dataset_release_not_found"}), 404
+        if wrong_area_snapshot():
+            return jsonify({"error": "dataset_snapshot_not_found"}), 404
         area = repo.public_areas.resolve(identifier)
         if area is None:
             return jsonify({"error": "area_not_found"}), 404
         try:
             scope = parse_coordinate_scope(request.args.get("precision"))
-            tile = cached_public_map_tile(zoom, tile_x, tile_y, scope, (("area_identifier", area.identifier),))
+            started = monotonic()
+            indexed = area_startup.tile(
+                area.identifier, scope, zoom, tile_x, tile_y,
+                selectable_grid=request.args.get("markers") == str(PUBLIC_MAP_MARKER_VERSION),
+            ) if area_startup else None
+            tile = (*indexed, (monotonic() - started) * 1000) if indexed is not None else cached_public_map_tile(
+                zoom, tile_x, tile_y, scope, (("area_identifier", area.identifier),),
+                selectable_grid=request.args.get("markers") == str(PUBLIC_MAP_MARKER_VERSION),
+            )
         except ValueError as exc:
             return jsonify({"error": "invalid_map_tile", "detail": str(exc)}), 400
-        return public_map_tile_response(tile, versioned=True)
+        return public_map_tile_response(tile, versioned=exact_area_snapshot())
 
     @app.get("/api/areas/<identifier>/map/sites/<path:site_group_id>")
     def public_area_map_site(identifier: str, site_group_id: str):

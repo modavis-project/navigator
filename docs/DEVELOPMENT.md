@@ -96,6 +96,22 @@ first pages for the same snapshot. Use one reviewed capture for both
 reproducibility builds and regenerate it when the snapshot or default catalogue
 output changes. A browser with missing or mismatched assets uses the list APIs.
 
+For predictable first visits to large areas, build the area startup database
+with the verified public reader's database and manifest settings:
+
+```bash
+.venv/bin/python scripts/build_area_startup.py --countries --large-regions 12 \
+  --output "$NAVIGATOR_RUNTIME/artifacts/area-startup.sqlite"
+```
+
+Use repeated `--area` options to include specific administrative areas. Set
+`NAVIGATOR_AREA_STARTUP_DB=/artifacts/area-startup.sqlite` for the Compose reader,
+or use the full file path for a native reader. The database supplies area first
+pages, map counts, indexed site groups, and first-view marker tiles. The reader
+verifies its binding to the public core. Areas outside the file use the live
+paginated and spatially bounded queries. Build a fresh file for a new snapshot
+and keep the artifacts mount read-only.
+
 For an active read-only public deployment, seal the built shell with the exact
 reader it will use. Supply the verified `readSnapshot` from the candidate
 reader's release context. Run the following after the frontend builds and

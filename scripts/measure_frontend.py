@@ -16,7 +16,7 @@ MAX_REGION_MAP_GZIP_BYTES = 11 * 1024
 MAX_MAP_VIEWER_GZIP_BYTES = 420 * 1024
 MAX_SOURCES_GUIDE_GZIP_BYTES = 4 * 1024
 REGION_MAP_ASSET = re.compile(r"(?:assets/map(?:Regions|Markers)-[A-Za-z0-9_-]+\.(?:js|css)|geolibre-region-bridge\.mjs)")
-MAP_VIEWER_ASSET = re.compile(r"(?:map-viewer\.html|assets/(?:map-viewer(?:-status)?|maplibre-gl-worker)-[A-Za-z0-9_-]+\.(?:js|css))")
+MAP_VIEWER_ASSET = re.compile(r"(?:map-viewer\.html|assets/(?:map-viewer(?:-status)?|maplibre-gl-worker|publicAreas|areaSelectionExport)-[A-Za-z0-9_-]+\.(?:js|css))")
 VOCABULARY_ASSET = re.compile(r"assets/(?:vocabulary(?:Hub|Records|Edition)|activityVocabularySearch|eventTypePicker)-[A-Za-z0-9_-]+\.(?:js|css)")
 # The catalogue and public record pages share a reader that is split into its own lazy chunk.
 SOURCES_GUIDE_ASSET = re.compile(r"assets/(?:publicSourcesGuide|usePublicRecord)-[A-Za-z0-9_-]+\.(?:js|css)")

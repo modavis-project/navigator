@@ -64,7 +64,7 @@ details[open] > .area-disclosure-button svg:last-child { transform: rotate(180de
 .area-pagination, .area-pagination-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .area-pagination { margin-block-start: .75rem; column-gap: .75rem; color: var(--nav-muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
 .area-page section[id] { scroll-margin-top: 90px; }
-.area-map { padding-block-start: 14px; }
+.area-map, .area-export { padding-block-start: 14px; }
 .area-map .area-disclosure-button small { padding: 3px 7px; border-radius: 20px; background: #dde9dd; color: #435d51; font-size: .74rem; white-space: nowrap; }
 .area-map-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0 8px; font-size: .84rem; }
 .area-map-controls p { margin: 0; }

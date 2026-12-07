@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Map as MapIcon, MapPin, Search } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Download, Map as MapIcon, MapPin, Search } from "lucide-react";
 import { useRecord } from "./usePublicRecord";
 import { useUiLocale } from "./uiLocale";
 import { LoadingContent, UpdatingContent } from "./LoadingContent";
 import { MapMarkerInspector } from "./mapMarkers";
 import "./publicAreas.css";
+
+const AreaSelectionExport = lazy(() => import("./areaSelectionExport"));
 
 interface AreaLink {
   id: string;
@@ -276,6 +278,7 @@ function AreaMap({ area, mappedSites, coordinates }: {
 
 export function PublicAreaPage({ id }: { id: string }) {
   const { t, locale, formatNumber } = useUiLocale();
+  const [exportOpened, setExportOpened] = useState(false);
   const source = new URLSearchParams(window.location.search);
   const parameters = new URLSearchParams();
   for (const key of ["child_offset", "organ_offset"]) {
@@ -347,6 +350,18 @@ export function PublicAreaPage({ id }: { id: string }) {
       <ul className="area-links">{area.organs.items.map(organ => <li key={organ.id}><a href={organ.url}>{organ.title}</a></li>)}</ul>
       {!area.organs.total && <p className="muted">{t("area.organs.empty", "No organ records have a documented current location here.", "Hier sind keine aktuellen Orgelstandorte dokumentiert.")}</p>}
       <AreaPagination area={area} field="organs" />
+      <details className="area-export" onToggle={event => {
+        if (event.currentTarget.open) setExportOpened(true);
+      }}>
+        <summary className="area-disclosure-button">
+          <Download size={18} aria-hidden="true" />
+          <span>{t("map.export.selection", "Cite or export selection", "Auswahl zitieren oder exportieren")}</span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        {exportOpened && <Suspense fallback={<UpdatingContent label={t("map.export.loading", "Loading export options…", "Exportoptionen werden geladen…")} />}>
+          <AreaSelectionExport key={area.id} areaId={area.id} />
+        </Suspense>}
+      </details>
       <AreaMap key={area.id} area={area} mappedSites={mappedSites}
         coordinates={area.mapCoordinates ?? mapSummary?.mapCoordinates ?? completeArea?.mapCoordinates} />
     </section>

@@ -146,6 +146,7 @@ test("area overview renders the catalogue and map control while compact map coun
   assert.deepEqual(paths, ["/api/areas/example?include_map=0", "/api/areas/locadmin%3Aabc123/map/summary.json"]);
   assert.match(html, /Example organ/);
   assert.match(html, /Map of organ locations/);
+  assert.match(html, /Cite or export selection/);
   assert.doesNotMatch(html, /<iframe/);
   assert.match(html, /<nav[^>]*aria-label="Organ result pages"/);
   assert.match(html, /href="\/areas\/example\?organ_offset=12#area-organs"/);

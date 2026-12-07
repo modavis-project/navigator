@@ -244,6 +244,7 @@ An accepted lexical mapping does not promote a candidate to a controlled concept
 | `/api/map/group-at.json`, `/api/map/groups/{site_group_id}` | Site group at `longitude` and `latitude`, or page through an identified group with `offset` and `limit`. |
 | `/api/map/tiles/{z}/{x}/{y}.mvt` | Vector tile, optionally bound by `release`. Uses map precision and supported catalogue filters. |
 | `/api/map/movements.geojson`, `/api/map/coordinate-relocation-summary.json` | Retained movement and relocation evidence. Movement filters include `datetime`, `movement` and `movement_type`. |
+| `/api/map/selection/export` | Map selection receipts and downloads. For a documented area, use `kind=area&area={id}` and `format=citation`, `json`, `csv` or `geojson`. |
 | `/api/map/project.geolibre.json` | GeoLibre project for `mode=places` or `mode=events`. |
 | `/api/organs/{id}/map-context.geolibre.json`, `/api/actors/{id}/activity-map.geolibre.json` | Record-specific map project where geographic evidence is available. |
 | `/api/id/{identifier}`, `/api/id/{identifier}/publication-status` | Public identity resolution and publication state. |
@@ -251,6 +252,10 @@ An accepted lexical mapping does not promote a candidate to a controlled concept
 | `/resolve/{family}/{token}`, `/resolve/alias/{kind}/{slug}` | HTTP resolver routes. Follow the redirect and preserve the returned canonical identity. |
 
 Map site groups, approximate localities, coordinates and organ records have distinct count units. An approximate coordinate does not identify an instrument’s precise location. Movement lines retain qualified source observations and do not reconstruct travelled paths.
+
+An area citation includes a replay URL bound to the area selection contract and the verified POD. Follow that URL to replay the selection, and retain the selection checksum from a downloaded receipt to verify its records. Area replay links remain valid across application updates that preserve this binding. An unavailable snapshot returns HTTP 404.
+
+A complete area download is limited to 1,000 records. For larger selections, follow the `partitionUrl` in the HTTP 422 response. Parts are sorted by the byte order of the organ’s MDVS identifier. Follow the `Link` header with `rel="next"` for each additional part, keeping the advertised area, format and snapshot.
 
 ## Entity exports and evidence
 

@@ -362,8 +362,8 @@ const ActorResearchPanel = lazy(() => import("./organologicalResearch").then(mod
 const ResourcePage = lazy(() => import("./resourceView").then(module => ({ default: module.ResourcePage })));
 const PublicPlacePage = lazy(() => import("./publicRecordPages").then(module => ({ default: module.PublicPlacePage })));
 const PublicSourcePage = lazy(() => import("./publicRecordPages").then(module => ({ default: module.PublicSourcePage })));
-const PublicAreaPage = lazy(() => import("./publicRecordPages").then(module => ({ default: module.PublicAreaPage })));
-const AreaLookup = lazy(() => import("./publicRecordPages").then(module => ({ default: module.AreaLookup })));
+const PublicAreaPage = lazy(() => import("./publicAreas").then(module => ({ default: module.PublicAreaPage })));
+const AreaLookup = lazy(() => import("./publicAreas").then(module => ({ default: module.AreaLookup })));
 const OrganSpecificationDescriptions = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.OrganSpecificationDescriptions })));
 const DescriptionHistory = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.DescriptionHistory })));
 const SourceReportedTotals = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.SourceReportedTotals })));

@@ -854,6 +854,10 @@ def create_public_app(
         value = repo.get_public_place(identifier)
         return (jsonify(value), 200) if value else (jsonify({"error": "place_not_found"}), 404)
 
+    from .area_selection_export import register_area_selection_export
+
+    register_area_selection_export(app, repo, settings, binding, read_snapshot)
+
     @app.get("/api/areas")
     def search_public_areas():
         try:

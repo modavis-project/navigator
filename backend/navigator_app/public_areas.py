@@ -132,6 +132,18 @@ def _organ_link(organ):
     }
 
 
+def map_position_accuracy(precision, fallback=False):
+    unspecified = "locality" if fallback else ("other-recorded" if precision else "unknown")
+    accuracy = {
+        "venue": "venue", "exact_venue": "venue", "source_grid_cell": "source-grid", "locality": "locality",
+    }.get(precision, unspecified)
+    return {
+        "positionAccuracy": accuracy,
+        "coordinateFallback": bool(fallback),
+        "coordinateApproximate": {"venue": False, "source-grid": True, "locality": True}.get(accuracy),
+    }
+
+
 @dataclass(frozen=True)
 class Area:
     identifier: str
@@ -426,6 +438,36 @@ class PublicAreas:
     def _remember_map_data(self, identifier, value):
         self._map_data.put(identifier, json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
 
+    def selection_export_records(self, area, *, limit, partition=False, after=None):
+        """Return a bounded page of documented area members with optional public sites."""
+        with connect(self.settings) as conn:
+            rows = conn.execute(AREA_SELECTION_EXPORT_SQL, {
+                "identifier": area.identifier,
+                "place_ids": self.index().candidate_places.get(area.identifier, []),
+                "limit": limit,
+                "lookahead": limit + 1,
+                "partition": partition,
+                "after": after,
+            }).fetchall()
+        if after and not rows:
+            raise ValueError("The area cursor does not identify a preceding member of this selection.")
+        has_more = len(rows) > limit
+        items = [{
+            **_organ_link(row),
+            "site": {
+                "id": row["site_group_id"], "title": row["site_title"],
+                "approximate": bool(row["coordinate_fallback"]), "precision": row["coordinate_precision"],
+                **map_position_accuracy(row["coordinate_precision"], row["coordinate_fallback"]),
+                "longitude": row["longitude"], "latitude": row["latitude"],
+                "coordinateSource": row["coordinate_source"],
+            } if row["site_group_id"] else None,
+        } for row in rows[:limit]] if partition or not has_more else []
+        return {
+            "area": area.link(), "items": items,
+            "complete": not has_more and after is None,
+            "next": items[-1]["id"] if partition and has_more else None,
+        }
+
     def map_site(self, area, site_group_id):
         with connect(self.settings) as conn:
             rows = conn.execute(AREA_SITE_SQL, {
@@ -707,6 +749,63 @@ AREA_MAP_SQL = f"""
 AREA_MAP_SITES_SQL = f"""
     with {AREA_MAP_MEMBERS_CTES}, {_AREA_GROUPED_SITES}
     select * from grouped_sites order by site_group_id
+"""
+
+_AREA_EXPORT_SITE_MEMBERS_SQL = f"""
+    area_site_members as (
+        select distinct m.site_group_id, m.organ_mdvs_id, m.source_organ_mdvs_id, m.title, m.coordinate_source,
+                        m.marker_layer, m.coordinate_precision, m.coordinate_state
+        from ({{current_links}}) links
+        join {SCHEMA}.coordinate_assertion c on c.organ_mdvs_id = links.organ_mdvs_id
+            and c.place_route_id = links.route_id and c.marker_layer in ('current_exact', 'current_fallback')
+        join {SCHEMA}.map_site_member m on m.source_organ_mdvs_id = c.source_organ_mdvs_id
+            and m.organ_mdvs_id = c.organ_mdvs_id and m.marker_layer = c.marker_layer
+    )
+"""
+
+_AREA_EXPORT_SITE_MEMBERS = _AREA_EXPORT_SITE_MEMBERS_SQL.format(current_links="""
+    select distinct links.organ_mdvs_id, links.route_id
+    from current_links links
+    join export_page page on page.id = links.organ_mdvs_id
+    where links.route_id is not null
+""")
+
+AREA_SELECTION_EXPORT_SQL = f"""
+    with {_AREA_PLACES}, {_AREA_CURRENT_LINKS},
+    export_members as materialized (
+        select o.mdvs_id as id, o.label as title,
+               case when not %(partition)s then lower(o.label) end as sort_title,
+               case when %(partition)s then o.mdvs_id collate "C" end as sort_id
+        from (select distinct organ_mdvs_id from current_links) links
+        join {SCHEMA}.organ o on o.mdvs_id = links.organ_mdvs_id
+        where %(after)s::text is null
+           or (o.mdvs_id collate "C" > %(after)s::text collate "C"
+               and exists (select from current_links link where link.organ_mdvs_id = %(after)s))
+        order by sort_title, sort_id, o.mdvs_id
+        limit %(lookahead)s
+    ),
+    export_page as materialized (
+        select id from export_members
+        where %(partition)s or (select count(*) <= %(limit)s from export_members)
+        order by sort_title, sort_id, id
+        limit %(limit)s
+    ),
+    {_AREA_EXPORT_SITE_MEMBERS},
+    export_sites as (
+        select distinct on (m.organ_mdvs_id)
+               m.organ_mdvs_id, g.site_group_id, g.title as site_title, g.coordinate_fallback,
+               coalesce(m.coordinate_precision, g.coordinate_precision) as coordinate_precision,
+               g.longitude, g.latitude, m.coordinate_source
+        from area_site_members m
+        join {SCHEMA}.map_site_group g on g.site_group_id = m.site_group_id
+        order by m.organ_mdvs_id, g.coordinate_fallback,
+                 (m.coordinate_precision = 'source_grid_cell') desc nulls last,
+                 g.site_group_id, m.source_organ_mdvs_id
+    )
+    select o.id, o.title, site.*
+    from export_members o
+    left join export_sites site on site.organ_mdvs_id = o.id
+    order by o.sort_title, o.sort_id, o.id
 """
 
 AREA_SITE_SQL = f"""

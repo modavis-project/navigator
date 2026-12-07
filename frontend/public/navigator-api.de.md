@@ -254,6 +254,7 @@ Eine akzeptierte Wortlautzuordnung macht aus einem Begriffskandidaten keinen kon
 | `/api/map/group-at.json`, `/api/map/groups/{site_group_id}` | Standortgruppe zu `longitude` und `latitude` oder Seitennavigation in einer bekannten Standortgruppe mit `offset` und `limit`. |
 | `/api/map/tiles/{z}/{x}/{y}.mvt` | Vektorkachel, optional an `release` gebunden. Verwendet die gewählte Koordinatengenauigkeit und die unterstützten Katalogfilter. |
 | `/api/map/movements.geojson`, `/api/map/coordinate-relocation-summary.json` | Erhaltene Belege zu Bewegungen und Ortswechseln. Zu den Filtern gehören `datetime`, `movement` und `movement_type`. |
+| `/api/map/selection/export` | Nachweise und Downloads zu Kartenauswahlen. Für ein Gebiet legen `kind=area&area={id}` das Gebiet und `format=citation`, `json`, `csv` oder `geojson` das Ausgabeformat fest. |
 | `/api/map/project.geolibre.json` | GeoLibre-Projekt für `mode=places` oder `mode=events`. |
 | `/api/organs/{id}/map-context.geolibre.json`, `/api/actors/{id}/activity-map.geolibre.json` | Kartenprojekt zu einem Datensatz, soweit geografische Belege vorliegen. |
 | `/api/id/{identifier}`, `/api/id/{identifier}/publication-status` | Auflösung öffentlicher Kennungen und Veröffentlichungsstatus. |
@@ -261,6 +262,10 @@ Eine akzeptierte Wortlautzuordnung macht aus einem Begriffskandidaten keinen kon
 | `/resolve/{family}/{token}`, `/resolve/alias/{kind}/{slug}` | HTTP-Endpunkte zur Auflösung. Folgen Sie der Weiterleitung und bewahren Sie die zurückgegebene kanonische Kennung auf. |
 
 Standortgruppen, ungefähre Ortsangaben, Koordinaten und Orgeldatensätze sind unterschiedliche Zähleinheiten. Eine Näherungskoordinate gibt den genauen Standort einer Orgel nicht an. Verbindungslinien auf der Karte geben belegte Ortsbeziehungen wieder, ohne einen tatsächlich zurückgelegten Weg zu rekonstruieren.
+
+Die Zitierangabe zu einem Gebiet enthält eine URL, mit der sich die Auswahl anhand der festgelegten Auswahllogik und des geprüften POD-Datenstands wiederholen lässt. Bewahren Sie die Prüfsumme im heruntergeladenen Nachweis auf, um die Datensätze zu überprüfen. Der Link bleibt bei Anwendungsaktualisierungen gültig, solange Auswahllogik und Datenstand unverändert sind. Ist der angegebene Datenstand nicht verfügbar, antwortet der Server mit HTTP 404.
+
+Ein Gebietsexport enthält höchstens 1.000 Datensätze pro Datei. Für größere Auswahlen enthält die HTTP-422-Antwort eine `partitionUrl` für den ersten Teil. Die Teile sind nach MDVS-Orgelkennung in Byte-Reihenfolge sortiert. Der `Link`-Header mit `rel="next"` verweist auf den nächsten Teil. Übernehmen Sie dabei Gebiet, Format und Datenstand aus dem jeweiligen Link.
 
 <a id="entity-exports-and-evidence"></a>
 ## Datensatzexporte und Quellenbelege

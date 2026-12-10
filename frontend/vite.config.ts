@@ -1,6 +1,7 @@
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig, type Plugin, type ViteDevServer, type PreviewServer } from "vite";
+import { defineConfig, minify, type Plugin, type ViteDevServer, type PreviewServer } from "vite";
 import react from "@vitejs/plugin-react";
 import { geoLibreMiddleware } from "./geolibreRuntime.mjs";
 import { germanPreviewCopyPlugin } from "./germanPreviewCopy.mjs";
@@ -30,8 +31,26 @@ function guardMissingGeoLibreRuntime(): Plugin {
   };
 }
 
+function minifyMapRegionBridge(): Plugin {
+  return {
+    name: "modavis-minify-map-region-bridge",
+    apply: "build",
+    async writeBundle({ dir }) {
+      if (!dir) return;
+      // Both viewers load this module by URL, so Vite copies it without bundling it.
+      const asset = "geolibre-region-bridge.mjs";
+      const path = resolve(dir, asset);
+      const { code, errors } = await minify(asset, await readFile(path, "utf8"), {
+        module: true, compress: true, mangle: true, codegen: { legalComments: "inline" },
+      });
+      if (errors.length) this.error(errors.map(error => error.message).join("\n"));
+      await writeFile(path, code);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [guardMissingGeoLibreRuntime(), germanPreviewCopyPlugin(frontendRoot), react()],
+  plugins: [guardMissingGeoLibreRuntime(), germanPreviewCopyPlugin(frontendRoot), minifyMapRegionBridge(), react()],
   build: {
     rolldownOptions: {
       input: {

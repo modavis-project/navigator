@@ -24883,6 +24883,11 @@ function isMapEventDate(value: string): boolean {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+function expandedMapAreaId(value: unknown): string | undefined {
+  return typeof value === "string" && value.length <= 120 && /^locadmin:[a-z0-9]+(?::[a-z0-9_-]+)*$/.test(value)
+    ? value : undefined;
+}
+
 function GeoLibreMap({
   items,
   publicProjection = false,
@@ -24965,6 +24970,8 @@ function GeoLibreMap({
     [],
   );
   const [selectedSiteGroupId, setSelectedSiteGroupId] = useState(initialSiteGroupId);
+  const [selectedSiteAreaId, setSelectedSiteAreaId] = useState(() => initialSiteGroupId
+    ? expandedMapAreaId(new URLSearchParams(window.location.search).get("group_area")) : undefined);
   const [selectedSiteGroupProperties, setSelectedSiteGroupProperties] = useState<Record<string, unknown> | null>(null);
   const [siteGroupOffset, setSiteGroupOffset] = useState(0);
   const [siteGroupMembers, setSiteGroupMembers] = useState<{
@@ -24979,6 +24986,18 @@ function GeoLibreMap({
     items: MapSiteGroupMember[];
   } | null>(null);
   const [siteGroupLoading, setSiteGroupLoading] = useState(false);
+  const closeSiteGroup = useCallback(() => {
+    setSelectedSiteGroupId("");
+    setSelectedSiteAreaId(undefined);
+    setSelectedSiteGroupProperties(null);
+    setSiteGroupMembers(null);
+    setSiteGroupOffset(0);
+    setSiteGroupLoading(false);
+    const pageUrl = new URL(window.location.href);
+    pageUrl.searchParams.delete("group");
+    pageUrl.searchParams.delete("group_area");
+    window.history.replaceState(window.history.state, "", pageUrl);
+  }, []);
   const [movementCount, setMovementCount] = useState<number | null>(simulationMode || eventMode ? null : 0);
   const [selectedMovement, setSelectedMovement] = useState<Record<string, unknown> | null>(null);
   const [mapError, setMapError] = useState("");
@@ -25131,6 +25150,7 @@ function GeoLibreMap({
     );
     endpoint.searchParams.set("limit", "24");
     endpoint.searchParams.set("offset", String(siteGroupOffset));
+    if (selectedSiteAreaId) endpoint.searchParams.set("area", selectedSiteAreaId);
     appendPublicMapCatalogFilters(endpoint, catalogFilters);
     setSiteGroupLoading(true);
     fetch(endpoint.toString(), {
@@ -25144,6 +25164,7 @@ function GeoLibreMap({
         if (!isRecord(payload) || !Array.isArray(payload.items)) {
           throw new Error("map group endpoint returned an invalid payload");
         }
+        if (controller.signal.aborted) return;
         setSiteGroupMembers({
           title: String(payload.title || "Selected map group"),
           coordinateFallback: payload.coordinateFallback === true,
@@ -25211,12 +25232,12 @@ function GeoLibreMap({
         });
       })
       .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") return;
+        if (controller.signal.aborted) return;
         setMapError(error instanceof Error ? error.message : "map group endpoint failed");
       })
-      .finally(() => setSiteGroupLoading(false));
+      .finally(() => { if (!controller.signal.aborted) setSiteGroupLoading(false); });
     return () => controller.abort();
-  }, [catalogFilters, eventMode, restrictedLayer, selectedSiteGroupId, simulationMode, siteGroupOffset]);
+  }, [catalogFilters, eventMode, restrictedLayer, selectedSiteAreaId, selectedSiteGroupId, simulationMode, siteGroupOffset]);
 
   useEffect(() => {
     if (!simulationMode) return;
@@ -25299,6 +25320,11 @@ function GeoLibreMap({
         return;
       }
       if (mapUpdating) return;
+      if (message.type === "navigator:map-regions" && message.event === "sites" && message.projectUrl === projectUrl
+          && (message.state === "loading" || (message.state === "hidden" && message.id === selectedSiteAreaId))) {
+        closeSiteGroup();
+        return;
+      }
       if (message.type === "geolibre:result" && typeof message.requestId === "string") {
         const pending = pendingClusterZooms.current.get(message.requestId);
         if (!pending) return;
@@ -25361,13 +25387,7 @@ function GeoLibreMap({
               flyToCluster();
               return;
             }
-            setSelectedSiteGroupId("");
-            setSelectedSiteGroupProperties(null);
-            setSiteGroupMembers(null);
-            setSiteGroupOffset(0);
-            const pageUrl = new URL(window.location.href);
-            pageUrl.searchParams.delete("group");
-            window.history.replaceState(window.history.state, "", pageUrl);
+            closeSiteGroup();
           })
           .catch(() => {
             // Cluster verification is a progressive enhancement. A failed
@@ -25454,13 +25474,7 @@ function GeoLibreMap({
           );
       });
       if (clusterHit && clickCoordinates) {
-        setSelectedSiteGroupId("");
-        setSelectedSiteGroupProperties(null);
-        setSiteGroupMembers(null);
-        setSiteGroupOffset(0);
-        const pageUrl = new URL(window.location.href);
-        pageUrl.searchParams.delete("group");
-        window.history.replaceState(window.history.state, "", pageUrl);
+        closeSiteGroup();
         const requestId = `modavis-cluster-zoom:${Date.now()}`;
         pendingClusterZooms.current.set(requestId, {
           center: clickCoordinates,
@@ -25490,7 +25504,9 @@ function GeoLibreMap({
         const coordinateFallback = layerId === "modavis-locality-fallback-places-v1"
           || properties.coordinateFallback === true;
         const entityCount = Number(properties.entityCount ?? 1);
+        const areaId = expandedMapAreaId(properties.areaId);
         setSelectedSiteGroupId(siteGroupId);
+        setSelectedSiteAreaId(areaId);
         setSelectedSiteGroupProperties({
           ...properties,
           entityCount: Number.isFinite(entityCount) ? entityCount : 1,
@@ -25501,6 +25517,8 @@ function GeoLibreMap({
         setSiteGroupOffset(0);
         const pageUrl = new URL(window.location.href);
         pageUrl.searchParams.set("group", siteGroupId);
+        if (areaId) pageUrl.searchParams.set("group_area", areaId);
+        else pageUrl.searchParams.delete("group_area");
         window.history.replaceState(window.history.state, "", pageUrl);
       };
       const siteGroupId = typeof featureProperties.siteGroupId === "string"
@@ -25583,7 +25601,7 @@ function GeoLibreMap({
     };
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [adaptiveWorldMap, catalogFilters, coordinateScope, countryCode, eventMode, items, mapUpdating, onOpenOrgan, projectUrl, restrictedLayer, runtimeReady, simulationMode, standaloneWorldMap]);
+  }, [adaptiveWorldMap, catalogFilters, closeSiteGroup, coordinateScope, countryCode, eventMode, items, mapUpdating, onOpenOrgan, projectUrl, restrictedLayer, runtimeReady, selectedSiteAreaId, simulationMode, standaloneWorldMap]);
 
   const changeTemporalFilter = useCallback((value: string) => {
     setRuntimeReady(false);
@@ -25615,6 +25633,7 @@ function GeoLibreMap({
     setMapError("");
     setCoordinateScope(value);
     setSelectedSiteGroupId("");
+    setSelectedSiteAreaId(undefined);
     setSelectedSiteGroupProperties(null);
     setSiteGroupMembers(null);
     setSiteGroupOffset(0);
@@ -25622,15 +25641,7 @@ function GeoLibreMap({
     if (value === defaultCoordinateScope) pageUrl.searchParams.delete("precision");
     else pageUrl.searchParams.set("precision", value);
     pageUrl.searchParams.delete("group");
-    window.history.replaceState(window.history.state, "", pageUrl);
-  };
-  const closeSiteGroup = () => {
-    setSelectedSiteGroupId("");
-    setSelectedSiteGroupProperties(null);
-    setSiteGroupMembers(null);
-    setSiteGroupOffset(0);
-    const pageUrl = new URL(window.location.href);
-    pageUrl.searchParams.delete("group");
+    pageUrl.searchParams.delete("group_area");
     window.history.replaceState(window.history.state, "", pageUrl);
   };
   const normalizedCatalogDraft = (): PublicMapCatalogFilters => ({

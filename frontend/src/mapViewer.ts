@@ -117,9 +117,11 @@ async function startMap(): Promise<void> {
 
   // Bind the existing Navigator inspection to the native map. The full
   // GeoLibre shell continues to handle legacy and research project types.
-  const bridgeUrl = new URL("/geolibre-region-bridge.mjs?v=8", origin);
+  const bridgeUrl = new URL("/geolibre-region-bridge.mjs?v=12", origin);
   const bridge = import(/* @vite-ignore */ bridgeUrl.href).then(({ observeNavigatorMap }) =>
-    observeNavigatorMap(map, { projectUrl: appliedUrl.href, regionOverlay: !isArea, navigateGroups: isArea }) as {
+    observeNavigatorMap(map, { projectUrl: appliedUrl.href, regionOverlay: !isArea, navigateGroups: isArea,
+      getMapSnapshot: () => new URL(appliedStyle).searchParams.get("snapshot"),
+    }) as {
       clearSelection: (projectUrl: string) => void;
     });
   if (isArea) map.getCanvas().addEventListener("keydown", event => {

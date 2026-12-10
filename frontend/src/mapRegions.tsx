@@ -7,7 +7,8 @@ type Region = { id: string; title: string; type: string; url?: string; rank: num
 type DocumentedRegion = Region & { url: string };
 const documented = (area: Region | null | undefined): area is DocumentedRegion =>
   Boolean(area?.url && area.selectable !== false);
-type Totals = { groupCount: number; mappedOrganCount: number };
+type Totals = { groupCount: number; mappedOrganCount: number; siteExpansionAvailable?: boolean };
+type SiteExpansion = { projectUrl: string; id: string; state: "loading" | "visible" | "error" | "hidden" };
 const emptyCounts: Record<string, Totals> = {};
 
 export default function MapRegions({ frameRef, projectUrl }: {
@@ -18,15 +19,17 @@ export default function MapRegions({ frameRef, projectUrl }: {
   const [areas, setAreas] = useState<Region[]>([]);
   const [hovered, setHovered] = useState<Region | null>(null);
   const [selected, setSelected] = useState<DocumentedRegion | null>(null);
+  const [expansion, setExpansion] = useState<SiteExpansion>();
   const [countScope, setCountScope] = useState<{ projectUrl: string; counts: Record<string, Totals>; failed?: string }>();
   const counts = countScope?.projectUrl === projectUrl ? countScope.counts : emptyCounts;
   const failed = countScope?.projectUrl === projectUrl ? countScope.failed : undefined;
-  const active = hovered ?? selected;
+  const expansionState = expansion?.projectUrl === projectUrl && expansion?.id === selected?.id ? expansion.state : undefined;
+  const active = expansionState === "visible" || expansionState === "loading" ? selected : hovered ?? selected;
   const activeId = selected && !counts[selected.id] && selected.id !== failed
     ? selected.id : documented(active) ? active.id : undefined;
   const origin = window.location.origin;
   const send = (event: string, fields?: object) => {
-    frameRef.current?.contentWindow?.postMessage({ type: mapBridgeChannel, event, ...fields }, origin);
+    frameRef.current?.contentWindow?.postMessage({ type: mapBridgeChannel, event, projectUrl, ...fields }, origin);
   };
 
   useEffect(() => {
@@ -39,6 +42,9 @@ export default function MapRegions({ frameRef, projectUrl }: {
         setAreas(message.areas);
       } else if (message.event === "hover") {
         setHovered(message.area);
+      } else if (message.event === "sites" && typeof message.id === "string" && typeof message.projectUrl === "string"
+          && ["loading", "visible", "error", "hidden"].includes(message.state)) {
+        setExpansion({ projectUrl: message.projectUrl, id: message.id, state: message.state });
       } else if (message.event === "select" && documented(message.area)) {
         setHovered(null);
         setSelected(message.area);
@@ -75,7 +81,8 @@ export default function MapRegions({ frameRef, projectUrl }: {
           },
           failed: value?.projectUrl === projectUrl && value.failed !== activeId ? value.failed : undefined,
         }));
-        send("count", { id: activeId, projectUrl, count: Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(result.groupCount) });
+        send("count", { id: activeId, count: Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(result.groupCount),
+          siteCount: result.groupCount, canShowSites: result.siteExpansionAvailable === true });
       } catch {
         if (!controller.signal.aborted) setCountScope((value) => ({
           projectUrl, counts: value?.projectUrl === projectUrl ? value.counts : {}, failed: activeId,
@@ -109,6 +116,14 @@ export default function MapRegions({ frameRef, projectUrl }: {
           {stats ? <>
             <span>{siteCount(stats.groupCount)}</span>
             <span>{t("map.region.organs", "{count} organ records", "{count} Orgeldatensätze", { count: formatNumber(stats.mappedOrganCount) })}</span>
+            {stats.siteExpansionAvailable && <>
+              <button type="button" className="map-marker-step" aria-disabled={expansionState === "loading"} onClick={() => {
+                if (expansionState !== "loading") send(expansionState === "visible" ? "hide-sites" : "show-sites", { id: selected.id });
+              }}>{expansionState === "visible" ? t("map.region.hideSites", "Show area count", "Gebietsübersicht anzeigen")
+                : expansionState === "loading" ? t("map.region.loadingSites", "Loading mapped sites…", "Kartierte Standorte werden geladen …")
+                : t("map.region.showSites", "Show mapped sites", "Kartierte Standorte anzeigen")}</button>
+              {expansionState === "error" && <small>{t("map.region.sitesUnavailable", "Mapped sites could not be loaded.", "Kartierte Standorte konnten nicht geladen werden.")}</small>}
+            </>}
           </> : <span>{selected.id === failed
             ? t("map.region.unavailable", "Counts unavailable", "Anzahlen nicht verfügbar")
             : t("map.region.loading", "Loading counts…", "Anzahlen werden geladen …")}</span>}

@@ -5,7 +5,11 @@ const focusSource = "navigator-region-focus";
 const markerFocusSource = "navigator-marker-focus";
 const regionHitLayer = "navigator-region-hit";
 const regionBadgeLayer = "navigator-region-count-circle";
+const expandedSitesLayer = "navigator-expanded-area-sites";
 const siteDetailZoom = 12;
+const areaSiteLimit = 24;
+const badgeRadius = 17;
+const badgeOffset = -20;
 const collection = features => ({ type: "FeatureCollection", features });
 const empty = collection([]);
 const send = (event, fields) => parent.postMessage({ type: "navigator:map-regions", event, ...fields }, origin);
@@ -37,7 +41,13 @@ async function observeLegacyFrame() {
     const result = original.apply(this, args);
     if (this.getCanvas()?.ownerDocument === document) {
       stop();
-      queueMicrotask(() => observeNavigatorMap(this, { regionOverlay }));
+      queueMicrotask(() => {
+        const url = new URLSearchParams(location.search).get("url");
+        const project = url ? new URL(url, origin) : null;
+        const projectUrl = project?.origin === origin && project.pathname === "/api/map/project.geolibre.json"
+          ? project.href : undefined;
+        observeNavigatorMap(this, { regionOverlay, projectUrl });
+      });
     }
     return result;
   }
@@ -98,7 +108,10 @@ function attachMarkerInspection(map, regionOverlay, navigateGroups) {
   function markerFrom(feature) {
     const properties = feature.properties;
     const layerId = feature.layer.id.replace(/^navigator-marker-/, "").replace(/-overview$/, "");
-    const projectLayer = /^modavis-/.test(layerId) ? layerId : feature.source?.slice(7);
+    const expanded = feature.layer.id === expandedSitesLayer;
+    const fallback = [true, "true", 1].includes(properties.coordinateFallback);
+    const projectLayer = expanded ? (fallback ? "modavis-locality-fallback-places-v1" : "modavis-reviewed-current-places-v1")
+      : /^modavis-/.test(layerId) ? layerId : feature.source?.slice(7);
     if (!projectLayer || feature.geometry.type !== "Point") return null;
     const [longitude, latitude] = feature.geometry.coordinates;
     const coordinates = [longitude + Math.round((map.getCenter().lng - longitude) / 360) * 360, latitude];
@@ -109,20 +122,20 @@ function attachMarkerInspection(map, regionOverlay, navigateGroups) {
     if ((!aggregate && !siteGroupId) || !Number.isSafeInteger(siteCount) || siteCount < 1) return null;
     return {
       key: projectLayer + ":" + (siteGroupId ?? properties.cluster_id ?? (longitude + "," + latitude)),
-      coordinates, source: feature.source, layerId: projectLayer, properties,
+      coordinates, source: feature.source, layerId: projectLayer, properties, expanded,
       siteGroupId, siteCount, aggregate,
       organCount: Number.isSafeInteger(organCount) && organCount >= 0 ? organCount : null,
       title: typeof properties.title === "string" ? properties.title : null,
-      approximate: projectLayer === "modavis-locality-fallback-places-v1"
-        || [true, "true", 1].includes(properties.coordinateFallback),
+      approximate: projectLayer === "modavis-locality-fallback-places-v1" || fallback,
     };
   }
 
   function query(box) {
-    if (!markerIds.length) return [];
+    const layers = map.getLayer(expandedSitesLayer) ? [expandedSitesLayer, ...markerIds] : markerIds;
+    if (!layers.length) return [];
     return (box
-      ? map.queryRenderedFeatures(box, { layers: markerIds })
-      : map.queryRenderedFeatures({ layers: markerIds }))
+      ? map.queryRenderedFeatures(box, { layers })
+      : map.queryRenderedFeatures({ layers }))
       .map(markerFrom).filter(Boolean);
   }
 
@@ -133,7 +146,7 @@ function attachMarkerInspection(map, regionOverlay, navigateGroups) {
     for (const marker of query([[x - radius, y - radius], [x + radius, y + radius]])) {
       const screen = map.project(marker.coordinates);
       const distance = (screen.x - x) ** 2 + (screen.y - y) ** 2;
-      if (distance < bestDistance) {
+      if (distance < bestDistance || (distance === bestDistance && marker.expanded && !best?.expanded)) {
         best = marker;
         bestDistance = distance;
       }
@@ -265,7 +278,7 @@ function attachMarkerInspection(map, regionOverlay, navigateGroups) {
     const marker = nearest(point, tapped ? 13 : 0);
     if (!marker) return false;
     event.stopImmediatePropagation();
-    if (tapped && (!navigateGroups || marker.aggregate) && pinned?.key !== marker.key) {
+    if (tapped && !marker.expanded && (!navigateGroups || marker.aggregate) && pinned?.key !== marker.key) {
       pin(marker);
     } else {
       open(marker);
@@ -279,7 +292,7 @@ function attachMarkerInspection(map, regionOverlay, navigateGroups) {
     for (const marker of query()) {
       const { x, y } = map.project(marker.coordinates);
       if (x >= 0 && y >= 0 && x <= canvas.clientWidth && y <= canvas.clientHeight) {
-        entries.set(marker.key, { x, y, marker });
+        if (marker.expanded || !entries.has(marker.key)) entries.set(marker.key, { x, y, marker });
       }
     }
     visible = [...entries.values()].sort((left, right) => left.y - right.y || left.x - right.x);
@@ -318,7 +331,8 @@ function attachMarkerInspection(map, regionOverlay, navigateGroups) {
   });
   map.on("resize", () => { visible = undefined; });
   map.on("sourcedata", event => {
-    if ((event.tile || event.sourceDataType === "content") && siteSource.test(event.sourceId)) visible = undefined;
+    if ((event.tile || event.sourceDataType === "content")
+        && (siteSource.test(event.sourceId) || event.sourceId === expandedSitesLayer)) visible = undefined;
   });
   map.on("idle", refreshAvailability);
   install();
@@ -327,7 +341,7 @@ function attachMarkerInspection(map, regionOverlay, navigateGroups) {
   return { track, clearPreview, clear, reset, open, click, step, replay };
 }
 
-export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, navigateGroups = false } = {}) {
+export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, navigateGroups = false, getMapSnapshot } = {}) {
   if (activeMaps.has(map)) return;
   activeMaps.add(map);
   const markers = attachMarkerInspection(map, regionOverlay, navigateGroups);
@@ -338,6 +352,8 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
   let selected;
   let focusKey;
   let paintedGeometry;
+  let paintedSites;
+  let expansion;
   let frame;
   let pointer;
   let timer;
@@ -352,6 +368,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
     const placeLabels = layers.find(layer => layer.type === "symbol" && !markerLayer(layer))?.id;
     map.addSource(boundarySource, { type: "geojson", data: collection([...features.values()]), attribution: '<a href="/basemap/assets-v2/region-boundaries-v1.txt" target="_blank" rel="noopener">Boundary credits</a>' });
     map.addSource(focusSource, { type: "geojson", data: empty });
+    map.addSource(expandedSitesLayer, { type: "geojson", data: collection(expansion?.features ?? []) });
     map.addLayer({ id: regionHitLayer, source: boundarySource, type: "fill", paint: { "fill-opacity": 0 } }, before);
     map.addLayer({ id: "navigator-region-highlight", source: focusSource, type: "fill", paint: {
       "fill-color": "#58a894", "fill-opacity": 0.14,
@@ -360,13 +377,18 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
       "line-color": "#176453", "line-width": 2.5, "line-opacity": 0.94,
     } }, before);
     map.addLayer({ id: regionBadgeLayer, source: focusSource, type: "circle", maxzoom: siteDetailZoom, filter: ["==", ["geometry-type"], "Point"], paint: {
-      "circle-color": "#225e55", "circle-radius": 17, "circle-stroke-color": "#fffdf6", "circle-stroke-width": 1.8,
-      "circle-translate": [0, -20], "circle-translate-anchor": "viewport",
+      "circle-color": "#225e55", "circle-radius": badgeRadius, "circle-stroke-color": "#fffdf6", "circle-stroke-width": 1.8,
+      "circle-translate": [0, badgeOffset], "circle-translate-anchor": "viewport",
     } }, placeLabels);
     map.addLayer({ id: "navigator-region-count-label", source: focusSource, type: "symbol", maxzoom: siteDetailZoom, filter: ["==", ["geometry-type"], "Point"], layout: {
       "text-field": ["get", "label"], "text-font": ["Noto Sans Bold"], "text-size": 12,
       "text-allow-overlap": true, "text-ignore-placement": true,
-    }, paint: { "text-color": "#fffdf6", "text-translate": [0, -20], "text-translate-anchor": "viewport" } }, placeLabels);
+    }, paint: { "text-color": "#fffdf6", "text-translate": [0, badgeOffset], "text-translate-anchor": "viewport" } }, placeLabels);
+    map.addLayer({ id: expandedSitesLayer, source: expandedSitesLayer, type: "circle", paint: {
+      "circle-color": ["case", ["==", ["get", "coordinateFallback"], true], "#b16e22", "#225e55"],
+      "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 6, 12, 9],
+      "circle-stroke-color": "#fffdf6", "circle-stroke-width": 1.9,
+    } }, placeLabels);
     originalOpacity.length = 0;
     for (const layer of layers.filter(layer => markerLayer(layer) || densityLayer(layer))) {
       for (const key of densityLayer(layer) ? ["heatmap-weight"] : ["circle-opacity", "circle-stroke-opacity"]) {
@@ -380,10 +402,10 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
     send("ready");
   }
 
-  function focusedOpacity(value, geometry) {
+  function focusedOpacity(value, geometry, expanded) {
     // Grid groups are styled by their own map anchor. The separate region
     // badge is the count from documented area membership.
-    const visibility = ["case", ["within", geometry], 1, 0.29];
+    const visibility = ["case", ["within", geometry], expanded ? 0.20 : 1, 0.29];
     const scale = part => ["*", part ?? 1, ["var", "regionOpacity"]];
     let expression = scale(value);
     if (Array.isArray(value) && (value[0] === "step" || value[0] === "interpolate")) {
@@ -398,24 +420,26 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
   function paintFocus() {
     const source = map.getSource(focusSource);
     if (!source) return;
-    const active = hovered ?? selected;
+    const expanded = Boolean(expansion?.features);
+    const active = expanded ? selected : hovered ?? selected;
     const id = active?.properties.id;
     const count = selectable(active) ? counts.get(id) : undefined;
-    const key = id ? id + ":" + (count ?? "") : null;
+    const key = id ? id + ":" + (expanded ? "expanded" : (count?.label ?? "")) : null;
     const geometry = active?.geometry;
-    const geometryChanged = geometry !== paintedGeometry;
+    const geometryChanged = geometry !== paintedGeometry || expanded !== paintedSites;
     if (key === focusKey && !geometryChanged) return;
     focusKey = key;
     if (geometryChanged) {
       paintedGeometry = geometry;
+      paintedSites = expanded;
       const markerScope = selectable(active) ? geometry : undefined;
       for (const [layer, property, value] of originalOpacity) {
-        if (map.getLayer(layer)) map.setPaintProperty(layer, property, markerScope ? focusedOpacity(value, markerScope) : (value ?? null));
+        if (map.getLayer(layer)) map.setPaintProperty(layer, property, markerScope ? focusedOpacity(value, markerScope, expanded) : (value ?? null));
       }
     }
     const overlay = active ? [active] : [];
-    if (active && count != null) overlay.push({
-      type: "Feature", geometry: { type: "Point", coordinates: active.properties.label }, properties: { label: count },
+    if (active && count && !expanded) overlay.push({
+      type: "Feature", geometry: { type: "Point", coordinates: active.properties.label }, properties: { label: count.label, areaId: id },
     });
     source.setData(collection(overlay));
   }
@@ -474,8 +498,17 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
   }
   function badgeAt(point) {
     const active = hovered ?? selected;
-    return map.getZoom() < siteDetailZoom && selectable(active) && map.getLayer(regionBadgeLayer)
-      && map.queryRenderedFeatures(point, { layers: [regionBadgeLayer] }).length ? active : null;
+    if (map.getZoom() >= siteDetailZoom || !selectable(active) || !map.getLayer(regionBadgeLayer)
+        || !counts.has(active.properties.id) || expansion?.features) return null;
+    const options = { layers: [regionBadgeLayer] };
+    const matches = hit => hit.properties.areaId === active.properties.id;
+    if (map.queryRenderedFeatures(point, options).some(matches)) return active;
+    const [labelLng, labelLat] = active.properties.label;
+    const lng = labelLng + 360 * Math.round((map.getCenter().lng - labelLng) / 360);
+    const screen = map.project([lng, labelLat]);
+    const [x, y] = Array.isArray(point) ? point : [point.x, point.y];
+    return Math.hypot(x - screen.x, y - screen.y - badgeOffset) <= badgeRadius + 2
+      && map.queryRenderedFeatures(options).some(matches) ? active : null;
   }
   function hover(feature) {
     if (hovered?.properties.id === feature?.properties.id) return;
@@ -484,17 +517,90 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
     send("hover", { area: feature?.properties ?? null });
     paintFocus();
   }
-  function select(feature) {
+  function select(feature, fit = true) {
     if (!selectable(feature)) return;
+    clearExpansion();
     pointer = undefined;
     hovered = undefined;
     selected = feature;
     send("select", { area: feature.properties });
     paintFocus();
+    if (!fit) return;
     const [west, south, east, north] = feature.properties.bounds;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const padding = Math.min(56, Math.round(map.getCanvas().clientWidth * 0.13));
     map.fitBounds([[west, south], [east < west ? east + 360 : east, north]], { padding, duration: reduced ? 0 : 500, maxZoom: 16 });
+  }
+  function sendExpansion({ id, state }) {
+    send("sites", { id, state, projectUrl });
+  }
+  function clearExpansion() {
+    if (!expansion) return;
+    const { id, controller } = expansion;
+    expansion = undefined;
+    controller.abort();
+    markers.clear();
+    map.getSource(expandedSitesLayer)?.setData(empty);
+    paintFocus();
+    sendExpansion({ id, state: "hidden" });
+  }
+  async function showAreaSites(feature) {
+    const id = feature.properties.id;
+    const count = counts.get(id);
+    if (!projectUrl || !count?.canShowSites) return select(feature);
+    if (expansion?.id === id && expansion.state !== "error") return;
+    if (selected?.properties.id !== id) select(feature, false);
+    else clearExpansion();
+    markers.clear();
+    map.stop();
+    const controller = new AbortController();
+    const request = expansion = { id, controller, state: "loading" };
+    sendExpansion(request);
+    const params = new URL(projectUrl).searchParams;
+    params.delete("basemap");
+    params.delete("markers");
+    const snapshot = getMapSnapshot?.();
+    if (snapshot) params.set("snapshot", snapshot);
+    try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+      const response = await fetch(`/api/map/areas/${encodeURIComponent(id)}/sites.geojson?${params}`, {
+        credentials: "same-origin", redirect: "error", signal,
+      });
+      if (!response.ok) throw new Error("Area sites unavailable");
+      const data = await response.json();
+      if (expansion !== request) return;
+      const features = data.features;
+      if (signal.aborted || data.metadata?.areaId !== id || !Array.isArray(features)
+          || features.length !== count.siteCount || features.some(feature => {
+            const point = feature.geometry?.coordinates;
+            return feature.geometry?.type !== "Point" || !Array.isArray(point) || point.length !== 2
+              || !point.every(Number.isFinite) || Math.abs(point[0]) > 180 || Math.abs(point[1]) > 90
+              || !/^mapsite:[A-Za-z0-9:_.~-]+$/.test(feature.properties?.siteGroupId);
+          }) || new Set(features.map(feature => feature.properties.siteGroupId)).size !== count.siteCount) {
+        throw new Error("Area sites do not match the selected count");
+      }
+      const source = map.getSource(expandedSitesLayer);
+      if (!source) throw new Error("Area layer unavailable");
+      request.features = features.map(feature => ({ ...feature, properties: { ...feature.properties, areaId: id } }));
+      request.state = "visible";
+      source.setData(collection(request.features));
+      paintFocus();
+      sendExpansion(request);
+      const reference = feature.properties.label[0];
+      const lons = features.map(({ geometry: { coordinates: [lng] } }) => lng + 360 * Math.round((reference - lng) / 360));
+      const lats = features.map(({ geometry: { coordinates: [, lat] } }) => Math.max(-85, Math.min(85, lat)));
+      const padding = Math.min(56, Math.round(Math.min(map.getCanvas().clientWidth, map.getCanvas().clientHeight) * 0.13));
+      const bounds = [[Math.min(...lons), Math.min(...lats)], [Math.max(...lons), Math.max(...lats)]];
+      const fit = { padding, maxZoom: 14 };
+      const zoom = map.cameraForBounds(bounds, fit)?.zoom;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      map.fitBounds(bounds, { ...fit, duration: reduced || (Number.isFinite(zoom) && Math.abs(zoom - map.getZoom()) > 1.5) ? 0 : 460 });
+    } catch {
+      if (expansion === request && !controller.signal.aborted) {
+        request.state = "error";
+        sendExpansion(request);
+      }
+    }
   }
   function updateHover() {
     cancelAnimationFrame(frame);
@@ -511,6 +617,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
   map.on("styledata", install);
   map.on("moveend", scheduleViewport);
   map.on("movestart", () => {
+    if (expansion?.state === "loading") clearExpansion();
     pointer = undefined;
     hover(null);
     markers.clearPreview();
@@ -535,11 +642,16 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
     const rect = map.getCanvas().getBoundingClientRect();
     const point = [event.clientX - rect.left, event.clientY - rect.top];
     const badge = badgeAt(point);
-    if (!badge && markers.click(point, event)) return;
-    const feature = badge ?? at(point, true);
+    if (badge) {
+      event.stopImmediatePropagation();
+      void showAreaSites(badge);
+      return;
+    }
+    if (markers.click(point, event)) return;
+    const feature = at(point, true);
     if (!feature) return;
     event.stopImmediatePropagation();
-    if (badge || feature.properties.id !== selected?.properties.id) select(feature);
+    if (feature.properties.id !== selected?.properties.id) select(feature);
   }, true);
   window.addEventListener("message", event => {
     if (event.origin !== origin || event.source !== parent || event.data?.type !== "navigator:map-regions") return;
@@ -547,11 +659,18 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
     if (action === "count" && typeof id === "string" && typeof count === "string") {
       if (projectUrl && event.data.projectUrl !== projectUrl) return;
       if (counts.size >= 100) counts.delete(counts.keys().next().value);
-      counts.set(id, count);
+      const { siteCount, canShowSites } = event.data;
+      counts.set(id, { label: count, siteCount, canShowSites: canShowSites === true
+        && Number.isSafeInteger(siteCount) && siteCount > 0 && siteCount <= areaSiteLimit });
       paintFocus();
+    } else if (action === "show-sites" && projectUrl === event.data.projectUrl && selected?.properties.id === id) {
+      void showAreaSites(selected);
+    } else if (action === "hide-sites" && projectUrl === event.data.projectUrl && selected?.properties.id === id) {
+      select(selected);
     } else if (action === "choose" && features.has(id)) {
       select(features.get(id));
     } else if (action === "clear") {
+      clearExpansion();
       pointer = undefined;
       selected = undefined;
       hover(null);
@@ -567,6 +686,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
         send("available", { areas: [...features.values()].map(feature => feature.properties) });
         if (selected) send("select", { area: selected.properties });
         if (hovered) send("hover", { area: hovered.properties });
+        if (expansion) sendExpansion(expansion);
       }
       markers.replay();
     }
@@ -577,6 +697,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
   install();
   return {
     clearSelection(nextProjectUrl) {
+      clearExpansion();
       projectUrl = nextProjectUrl;
       counts.clear();
       pointer = undefined;

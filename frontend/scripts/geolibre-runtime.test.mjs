@@ -154,7 +154,17 @@ test("the regional count fits the selected area at overview zoom and gives way t
       label: [28.82328, 46.97122], bounds: [26, 45, 31, 49],
     },
   };
-  t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => ({ type: "FeatureCollection", features: [area] }) }));
+  const projectUrl = `${origin}/api/map/project.geolibre.json?markers=2&basemap=2&precision=exact&q=organ`;
+  const snapshot = "a".repeat(64);
+  const requestedSites = [];
+  let areaSites = [];
+  t.mock.method(globalThis, "fetch", async path => {
+    const url = new URL(path, origin);
+    const boundary = url.pathname === "/api/map/regions.geojson";
+    if (!boundary) requestedSites.push(url);
+    return { ok: true, json: async () => ({ type: "FeatureCollection", metadata: { areaId: area.properties.id },
+      features: boundary ? [area] : areaSites }) };
+  });
   const canvas = {
     style: {}, clientWidth: 400, clientHeight: 300, addEventListener() {},
     getBoundingClientRect: () => ({ left: 0, top: 0 }),
@@ -186,6 +196,8 @@ test("the regional count fits the selected area at overview zoom and gives way t
     getCenter: () => ({ lng: 28.83, lat: 47.02 }),
     getBounds: () => ({ getWest: () => 26, getSouth: () => 45, getEast: () => 31, getNorth: () => 49 }),
     getZoom: () => zoom,
+    stop() {},
+    cameraForBounds: () => ({ zoom }),
     getBearing: () => 0,
     getPitch: () => 0,
     getRenderWorldCopies: () => false,
@@ -201,21 +213,20 @@ test("the regional count fits the selected area at overview zoom and gives way t
     },
     fitBounds: bounds => fits.push(bounds),
   };
-  observeNavigatorMap(map);
+  observeNavigatorMap(map, { projectUrl, getMapSnapshot: () => snapshot });
   await readViewport();
-  windowListeners.get("message")({ origin, source: parent,
-    data: { type: "navigator:map-regions", event: "choose", id: area.properties.id },
+  const region = (event, fields) => windowListeners.get("message")({ origin, source: parent,
+    data: { type: "navigator:map-regions", event, id: area.properties.id, projectUrl, ...fields },
   });
+  region("choose");
   assert.deepEqual(fits.splice(0), [[[26, 45], [31, 49]]]);
-  windowListeners.get("message")({ origin, source: parent,
-    data: { type: "navigator:map-regions", event: "count", id: area.properties.id, count: "4" },
-  });
+  region("count", { count: "4" });
   assert.equal(layers.get(badgeLayer).maxzoom, 12);
   assert.equal(layers.get("navigator-region-count-label").maxzoom, 12);
   assert.ok(sources.get("navigator-region-focus").data.features.some(feature => feature.properties.label === "4"));
 
-  const click = () => listeners.get("click")({
-    target: canvas, detail: 1, pointerType: "mouse", clientX: 100, clientY: 100, stopImmediatePropagation() {},
+  const click = (pointerType = "mouse") => listeners.get("click")({
+    target: canvas, detail: 1, pointerType, clientX: 100, clientY: 100, stopImmediatePropagation() {},
   });
   click();
   assert.deepEqual(fits, []);
@@ -259,4 +270,34 @@ test("the regional count fits the selected area at overview zoom and gives way t
     tile: { tileID: { canonical: { z: 12, x: 2376, y: 1440 } } },
   });
   assert.equal(inspectNext().siteGroupId, "cathedral");
+
+  const expandedLayer = "navigator-expanded-area-sites";
+  const status = () => messages.findLast(message => message.event === "sites")?.state;
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  zoom = 7;
+  region("count", { count: "2", siteCount: 2, canShowSites: true });
+  click();
+  await settle();
+  assert.equal(status(), "error");
+  assert.deepEqual(sources.get(expandedLayer).data.features, []);
+  areaSites = [
+    { type: "Feature", geometry: { type: "Point", coordinates: [28.8, 47.0] }, properties: { siteGroupId: "mapsite:public:first", entityCount: 1 } },
+    { type: "Feature", geometry: { type: "Point", coordinates: [28.9, 47.1] }, properties: { siteGroupId: "mapsite:public:second", entityCount: 2 } },
+  ];
+  region("show-sites");
+  await settle();
+  assert.equal(status(), "visible");
+  assert.equal(requestedSites.at(-1).pathname, "/api/map/areas/locadmin%3Amoldova/sites.geojson");
+  assert.deepEqual(Object.fromEntries(requestedSites.at(-1).searchParams), { precision: "exact", q: "organ", snapshot });
+  assert.deepEqual(fits.at(-1), [[28.8, 47.0], [28.9, 47.1]]);
+  assert.equal(sources.get("navigator-region-focus").data.features.length, 1);
+  sites = [{ ...sources.get(expandedLayer).data.features[0], layer: { id: expandedLayer } }];
+  click("touch");
+  const picked = messages.findLast(message => message.type === "geolibre:event").payload.features[0].properties;
+  assert.equal(picked.siteGroupId, "mapsite:public:first");
+  assert.equal(picked.areaId, area.properties.id);
+  region("hide-sites");
+  assert.equal(status(), "hidden");
+  assert.deepEqual(sources.get(expandedLayer).data.features, []);
+  assert.ok(sources.get("navigator-region-focus").data.features.some(feature => feature.properties.label === "2"));
 });

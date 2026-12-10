@@ -21,6 +21,21 @@ class IdentityLedgerError(RuntimeError):
     pass
 
 
+def _ledger_fingerprint(path: Path) -> tuple[int, int, int, int, int]:
+    status = path.stat()
+    return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns
+
+
+@lru_cache(maxsize=16)
+def _ledger_file_digest(path: Path, fingerprint: tuple[int, int, int, int, int]) -> str:
+    # Distinct release policies can bind to the same immutable ledger. Each
+    # verifies its expected checksum and policy against this process-local read.
+    digest = sha256_file(path)
+    if _ledger_fingerprint(path) != fingerprint:
+        raise IdentityLedgerError("identity ledger changed during SHA-256 verification")
+    return digest
+
+
 class IdentityLedgerResolver:
     def __init__(
         self,
@@ -43,14 +58,16 @@ class IdentityLedgerResolver:
             expected = str(expected_sha256).strip().lower()
             if len(expected) != 64 or any(character not in "0123456789abcdef" for character in expected):
                 raise IdentityLedgerError("configured identity ledger SHA-256 is invalid")
-            ledger_sha256 = sha256_file(self.path)
+            ledger_sha256 = _ledger_file_digest(self.path, _ledger_fingerprint(self.path))
             if ledger_sha256 != expected:
                 raise IdentityLedgerError("configured identity ledger SHA-256 does not match")
         self._verify_contract()
         self.lookup = None
         index = Path(lookup_index).expanduser().resolve() if lookup_index else lookup_path(self.path)
-        if index.is_file() and lookup_matches(index, ledger_sha256 or sha256_file(self.path)):
-            self.lookup = index
+        if index.is_file():
+            digest = ledger_sha256 or _ledger_file_digest(self.path, _ledger_fingerprint(self.path))
+            if lookup_matches(index, digest):
+                self.lookup = index
 
     @contextmanager
     def _connect(self):
@@ -144,6 +161,47 @@ class IdentityLedgerResolver:
         return connection.execute(
             "SELECT * FROM identifier WHERE identifier_value = ? COLLATE NOCASE", (requested,),
         ).fetchone()
+
+    def registered_target(self, identifier: str) -> tuple[str, bool] | None:
+        """Find the terminal registered identity and whether it is withdrawn."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT identifier_value FROM identifier WHERE identifier_value = ?", (identifier,),
+            ).fetchone()
+            if row is None:
+                return None
+            canonical, _ = self._canonical_row(connection, row["identifier_value"])
+            return canonical["identifier_value"], canonical["publication_state"] in {"retired", "tombstoned"}
+
+    def event_activity_binding(self, identifier: str) -> tuple[str, str | None] | None:
+        """Return a registered event identity and its unique active activity binding."""
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT identifier_value FROM identifier WHERE identifier_value = ?", (identifier,),
+            ).fetchone()
+            if row is None:
+                return None
+            canonical, _ = self._canonical_row(connection, row["identifier_value"])
+            if canonical["canonical_route_kind"] != "event":
+                return None
+            event_identity = canonical["identifier_value"]
+            if canonical["publication_state"] in {"retired", "tombstoned"}:
+                return event_identity, None
+            bindings = connection.execute(
+                """
+                SELECT DISTINCT local_identifier_value FROM binding
+                WHERE identifier_value = ? AND binding_role = 'domain_specialization'
+                  AND local_table = 'activity' AND domain_kind = 'event'
+                  AND binding_state = 'active'
+                LIMIT 2
+                """,
+                (event_identity,),
+            ).fetchall()
+            if len(bindings) == 1:
+                activity = bindings[0]["local_identifier_value"]
+                if activity and activity.startswith("MDVS:ACTI:"):
+                    return event_identity, activity
+            return event_identity, None
 
     def resolve(self, identifier: str) -> dict[str, Any] | None:
         requested = str(identifier or "").strip()

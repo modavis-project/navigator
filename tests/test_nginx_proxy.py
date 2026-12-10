@@ -147,6 +147,7 @@ def test_frontend_recovers_without_reload_and_preserves_public_routes(tmp_path):
     catalogues = {
         "/organs": "organs", "/persons": "people", "/events": "events", "/scores": "scores",
         "/literature": "literature", "/temperaments": "temperaments", "/virtual-instruments": "virtual-instruments",
+        "/vocab/usage/stops": "stop-wordings",
     }
     for page in catalogues.values():
         (catalogue_pages / f"{page}.json").write_text(json.dumps({"page": page}))

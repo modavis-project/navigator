@@ -10,7 +10,7 @@ type Item = Record<string, any>;
 type Page = { items: Item[]; total: number; offset: number; hasMore: boolean; publicCoreSha256: string };
 const enc = encodeURIComponent;
 const DOSSIER_GERMAN: Record<string, string> = {
-  "Current source listing": "Aktuelle Standortangabe laut Quelle",
+  "Current source listing": "Hauptbeschreibung der Quelle",
   "Configuration date unestablished": "Datierung der Disposition ungeklärt",
   "Coverage: unspecified": "Umfang der Beschreibung nicht angegeben",
   "Physical state identity not established": "Übereinstimmung der baulichen Zustände ungeklärt",

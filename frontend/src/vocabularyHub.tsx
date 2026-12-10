@@ -1,15 +1,18 @@
-import { ActivityVocabularyInput } from "./activityVocabularySearch";
+import { ActivityVocabularyInput, restoreActivityVocabularyDraft } from "./activityVocabularySearch";
 import "./vocabularyRecords.css";
 import { TermDistribution } from "./researchExploration";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent, type Ref } from "react";
 import { ArrowRight, Search, Copy, Download } from "lucide-react";
 import { JsonEvidence } from "./JsonEvidence";
-import { publicGetJson } from "./api";
+import { publicGetJson, type ReleaseContext } from "./api";
+import { loadCataloguePage } from "./catalogueFirstPage";
+import { publicSourceLink } from "./publicSourceLink";
 import { PublicReadError } from "./requestCache";
 import "./vocabularyHub.css";
 import {SaveVocabularyTerm} from "./SaveVocabularyTerm";
 import {vocabularyCaptureUrl} from "./vocabularyWorkspace";
-import {useUiLocale} from "./uiLocale";
+import {UiLocaleOverride, useUiLocale, type UiText} from "./uiLocale";
+import { workbenchEvidenceLabel, workbenchResultCount } from "./workbenchLabels";
 
 type Row = Record<string, any>;
 export type VocabularyCollection = {
@@ -25,8 +28,7 @@ const familyGerman: Record<string, string> = {
   activities: "Ereignisse und Tätigkeiten", stops: "Register", divisions: "Werke",
   builders: "Orgelbauer", places: "Orte", temperaments: "Stimmungssysteme",
 };
-function useVocabularyText() {
-  const {t, formatNumber} = useUiLocale();
+function vocabularyText(t: UiText, formatNumber: ReturnType<typeof useUiLocale>["formatNumber"]) {
   return {
     t,
     n: (value: unknown) => typeof value === "number" && Number.isFinite(value)
@@ -40,6 +42,10 @@ function useVocabularyText() {
       return t("vocab.kind.reference", "Separate reference dataset", "Eigenständiger Referenzdatensatz");
     },
   };
+}
+function useVocabularyText() {
+  const {t, formatNumber} = useUiLocale();
+  return vocabularyText(t, formatNumber);
 }
 const previewFamilies = ["activities", "stops", "divisions"];
 const n = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value.toLocaleString() : "Not recorded";
@@ -70,14 +76,14 @@ export function sameBoundVocabularyResponse(previous: string, next: string, data
   return before.search === after.search;
 }
 
-function useData(url: string, read = publicGetJson): { data?: Row; error?: RequestError; retry: () => void } {
+function useData(url: string, read: (url: string, signal: AbortSignal) => Promise<Row> = publicGetJson): { data?: Row; error?: RequestError; retry: () => void } {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ url: string; data?: Row; error?: RequestError }>();
   useEffect(() => {
     if (!url) return;
     if (state?.data && sameBoundVocabularyResponse(state.url, url, state.data)) return;
     const controller = new AbortController();
-    read<Row>(url, controller.signal).then((data) => {
+    read(url, controller.signal).then((data) => {
       if (!controller.signal.aborted) setState({ url, data });
     }).catch((error: Error) => {
       if (!controller.signal.aborted) setState({ url, error: { message: error.message, status: error instanceof PublicReadError ? error.status : undefined } });
@@ -232,13 +238,20 @@ export function VocabularyHub() {
   const parameters = new URLSearchParams(search);
   const q = parameters.get("q") || "";
   const selectedFamily = parameters.get("sourceFamily") || "";
-  const [input, setInput] = useState(q);
+  const [input, setInput] = useState(() => restoreActivityVocabularyDraft(q));
   const [statusVisited, setStatusVisited] = useState(false);
   const catalogue = useData("/api/vocab/catalogue");
   const schemes = useData(statusVisited || catalogue.error ? "/api/vocab/schemes" : "");
   const releases = useData(statusVisited ? "/api/vocab/releases?limit=12" : "");
   const collections: VocabularyCollection[] = catalogue.data?.collections ?? fallbackCollections(schemes.data);
-  useEffect(() => { const sync = () => { setSearch(location.search); setInput(new URLSearchParams(location.search).get("q") || ""); }; window.addEventListener("popstate", sync); return () => window.removeEventListener("popstate", sync); }, []);
+  useEffect(() => {
+    const sync = () => {
+      setSearch(location.search);
+      setInput(restoreActivityVocabularyDraft(new URLSearchParams(location.search).get("q") || ""));
+    };
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
   function go(values: Record<string, string | null>) {
     const next = new URLSearchParams(search);
     for (const [key, value] of Object.entries(values)) value === null || value === "" ? next.delete(key) : next.set(key, value);
@@ -347,9 +360,15 @@ function VocabularySearchResults({ collections, directoryPending, q, selectedFam
   </section>;
 }
 
+function usageDisplayLanguage(parameters: URLSearchParams) {
+  const [language, ...duplicates] = parameters.getAll("language");
+  return duplicates.length === 0 && (language === "en" || language === "de") ? language : undefined;
+}
+
 export function usageApiParameters(parameters: URLSearchParams, part?: "records" | "summary") {
   const api = new URLSearchParams(parameters);
   for (const key of ["view", "groupBy", "distributionPage", "zeros", "analysis"]) api.delete(key);
+  if (usageDisplayLanguage(parameters)) api.delete("language");
   if (part === "summary") {
     api.delete("page");
     api.delete("section");
@@ -372,11 +391,18 @@ export async function readVocabularyUsage<T>(url: string, signal?: AbortSignal, 
     return read<T>(`${path}?${parameters}`, signal);
   }
 }
-export function usageQueryIssue(parameters: URLSearchParams): RequestError | undefined {
+function terminologyQueryIssue(parameters: URLSearchParams): RequestError | undefined {
   const duplicate = [...new Set(parameters.keys())].find((key) => parameters.getAll(key).length > 1);
   if (duplicate) return { message: `The link repeats “${duplicate}”. No filter value has been silently selected.`, status: 400 };
   if (parameters.has("snapshot") && !parameters.get("snapshot")) return { message: "The linked snapshot is empty. Choose an explicitly available snapshot before browsing this selection.", status: 400 };
   return undefined;
+}
+export function usageQueryIssue(parameters: URLSearchParams): RequestError | undefined {
+  const issue = terminologyQueryIssue(parameters);
+  if (issue) return issue;
+  if (parameters.has("language") && !usageDisplayLanguage(parameters)) {
+    return { message: "Choose English or German for the display language.", status: 400 };
+  }
 }
 export function usageCollectionLink(family: string, parameters: URLSearchParams) {
   const next = new URLSearchParams(parameters);
@@ -384,19 +410,37 @@ export function usageCollectionLink(family: string, parameters: URLSearchParams)
   return `${usageLink(family)}${next.size ? `?${next}` : ""}`;
 }
 export function UsageOccurrence({ item, family }: { item: Row; family: string }) {
-  const { t } = useVocabularyText();
+  const { t } = useUiLocale();
   const date = item.year == null ? t("vocab.occurrence.undated", "Date unestablished", "Datierung nicht belegt") : String(item.year);
-  return <article className="vh-occurrence"><div className="vh-occurrence-heading"><h3><a href={item.href}>{item.label}</a></h3><span className="vh-kind">{t("vocab.kind.wording", "Recorded source wording", "Erfasster Quellenwortlaut")}</span></div><p className="vh-organ-link"><a href={item.organHref}>{item.organLabel}</a></p>
-    <dl className="vh-occurrence-facts">{family === "activities" && <div><dt>{t('vocab.occurrence.record', "Record", "Datensatz")}</dt><dd>{t('vocab.occurrence.eventLabel', "Documented event", "Dokumentiertes Ereignis")}</dd></div>}{family === "stops" && <><div><dt>{t('vocab.occurrence.pitch', "Pitch wording", "Tonhöhenangabe laut Quelle")}</dt><dd>{item.pitch || t("vocab.number.unrecorded", "Not recorded", "Nicht erfasst")}</dd></div><div><dt>{t('vocab.occurrence.division', "Division wording", "Werkbezeichnung laut Quelle")}</dt><dd>{item.division || t("vocab.number.unrecorded", "Not recorded", "Nicht erfasst")}</dd></div></>}<div><dt>{t('vocab.occurrence.date', "Source date", "Datierung laut Quelle")}</dt><dd>{date}{item.date_kind && <small>{String(item.date_kind).replace(/_/g, " ")}</small>}</dd></div><div><dt>{t('vocab.occurrence.collection', "Source collection", "Quellensammlung")}</dt><dd>{item.source_key || t("vocab.number.unrecorded", "Not recorded", "Nicht erfasst")}</dd></div></dl>
-    <div className="vh-occurrence-links"><a href={item.href}>{family === "activities" ? t("vocab.occurrence.event", "Open event evidence", "Ereignisbeleg öffnen") : item.description ? t("vocab.occurrence.account", "Open source account", "Quellenbeschreibung öffnen") : t("vocab.occurrence.recorded", "Open recorded evidence", "Erfassten Beleg öffnen")}<ArrowRight size={14} aria-hidden="true" /></a>{item.source && item.href !== item.sourceHref && <a href={item.sourceHref || `/source/${encodeURIComponent(item.source)}`}>{t('vocab.occurrence.source', "Source record", "Quelldatensatz")}</a>}{item.sourceEvidence?.source_url && <a href={item.sourceEvidence.source_url} target="_blank" rel="noreferrer">{t('vocab.occurrence.original', "Original source", "Originalquelle")}</a>}</div><VocabularyEvidence value={item} />
+  const publisher = publicSourceLink(item.sourceEvidence?.source_url);
+  const occurrence = JSON.stringify([item.id, item.source, item.description, item.href]);
+  return <article className="vh-occurrence"><div className="vh-occurrence-heading"><h3><a href={item.href} data-occurrence-link={`${occurrence}:heading`}>{item.label}</a></h3><span className="vh-kind">{t("vocab.kind.wording", "Recorded source wording", "Erfasster Quellenwortlaut")}</span></div><p className="vh-organ-link"><a href={item.organHref}>{item.organLabel}</a></p>
+    <dl className="vh-occurrence-facts">{family === "activities" && <div><dt>{t('vocab.occurrence.record', "Record", "Datensatz")}</dt><dd>{t('vocab.occurrence.eventLabel', "Documented event", "Dokumentiertes Ereignis")}</dd></div>}{family === "stops" && <><div><dt>{t('vocab.occurrence.pitch', "Pitch wording", "Tonhöhenangabe laut Quelle")}</dt><dd>{item.pitch || t("vocab.number.unrecorded", "Not recorded", "Nicht erfasst")}</dd></div><div><dt>{t('vocab.occurrence.division', "Division wording", "Werkbezeichnung laut Quelle")}</dt><dd>{item.division || t("vocab.number.unrecorded", "Not recorded", "Nicht erfasst")}</dd></div></>}<div><dt>{t('vocab.occurrence.date', "Source date", "Datierung laut Quelle")}</dt><dd>{date}{item.date_kind && <small>{workbenchEvidenceLabel(String(item.date_kind), t)}</small>}</dd></div><div><dt>{t('vocab.occurrence.collection', "Source collection", "Quellensammlung")}</dt><dd>{item.source_key || t("vocab.number.unrecorded", "Not recorded", "Nicht erfasst")}</dd></div></dl>
+    <div className="vh-occurrence-links"><a href={item.href} data-occurrence-link={`${occurrence}:evidence`}>{family === "activities" ? t("vocab.occurrence.event", "Open event evidence", "Ereignisbeleg öffnen") : item.description ? t("vocab.occurrence.account", "Open source account", "Quellenbeschreibung öffnen") : t("vocab.occurrence.recorded", "Open recorded evidence", "Erfassten Beleg öffnen")}<ArrowRight size={14} aria-hidden="true" /></a>{item.source && item.href !== item.sourceHref && <a href={item.sourceHref || `/source/${encodeURIComponent(item.source)}`}>{t('vocab.occurrence.source', "Source record", "Quelldatensatz")}</a>}{publisher && <a href={publisher.url} target="_blank" rel="noreferrer">{publisher.catalogue
+      ? t("source.link.orgelseite", "Orgelseite catalogue", "Katalog der Orgelseite")
+      : t('vocab.occurrence.original', "Original source", "Originalquelle")}</a>}</div><VocabularyEvidence value={item} />
   </article>;
 }
-export function UsageError({ error, parameters, go, retry, availableSnapshot }: { error: RequestError; parameters: URLSearchParams; go: (values: Row) => void; retry: () => void; availableSnapshot?: string }) {
+
+type OccurrenceReturn = { url: string; selection: string; link: string };
+
+function readOccurrenceReturn(): OccurrenceReturn | null {
+  if (typeof window === "undefined") return null;
+  const navigation = window.performance?.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  if (navigation?.type !== "back_forward") return null;
+  const saved = window.history.state?.vocabularyOccurrenceReturn;
+  if (saved?.url !== window.location.href
+    || typeof saved.selection !== "string" || !/^[a-f0-9]{64}$/.test(saved.selection)
+    || typeof saved.link !== "string" || !saved.link || saved.link.length > 2000) return null;
+  return saved;
+}
+
+export function UsageError({ error, parameters, go, retry, availableSnapshot, ref }: { error: RequestError; parameters: URLSearchParams; go: (values: Row) => void; retry: () => void; availableSnapshot?: string; ref?: Ref<HTMLDivElement> }) {
   const { t } = useVocabularyText();
-  return <div className="vh-error" role="alert"><h2>{t('vocab.usage.error', "Terminology evidence is unavailable", "Terminologische Belege sind nicht verfügbar")}</h2><p lang="en">{error.message}</p><div className="vh-controls">{(!error.status || error.status >= 500) && <button type="button" onClick={retry}>{t('vocab.usage.retry', "Retry this selection", "Auswahl erneut laden")}</button>}{error.status === 404 && parameters.get("source") && <button type="button" onClick={() => go({ source: null, page: 0, distributionPage: 0 })}>{t('vocab.usage.includeSources', "Include all sources", "Alle Quellen einbeziehen")}</button>}{error.status === 404 && parameters.get("term") && (parameters.get("match") || "exact") === "exact" && <button type="button" onClick={() => go({ match: "contains", page: 0, distributionPage: 0 })}>{t('vocab.usage.broader', "Search wording containing this text", "Nach Wortlaut mit dieser Zeichenfolge suchen")}</button>}{availableSnapshot && parameters.get("snapshot") !== availableSnapshot && (error.status === 409 || parameters.get("snapshot") === "") && <button type="button" onClick={() => go({ snapshot: availableSnapshot })}>{t('vocab.usage.availableSnapshot', "Open this selection on the available snapshot", "Auswahl mit dem verfügbaren Datenstand öffnen")}</button>}</div>{error.status === 409 && <p>{t('vocab.usage.binding', "The link keeps the requested snapshot.", "Der Link behält den angeforderten Datenstand bei.")}</p>}</div>;
+  return <div className="vh-error" role="alert" ref={ref} tabIndex={ref ? -1 : undefined}><h2>{t('vocab.usage.error', "Terminology evidence is unavailable", "Terminologische Belege sind nicht verfügbar")}</h2><p lang="en">{error.message}</p><div className="vh-controls">{(!error.status || error.status >= 500) && <button type="button" onClick={retry}>{t('vocab.usage.retry', "Retry this selection", "Auswahl erneut laden")}</button>}{error.status === 404 && parameters.get("source") && <button type="button" onClick={() => go({ source: null, page: 0, distributionPage: 0 })}>{t('vocab.usage.includeSources', "Include all sources", "Alle Quellen einbeziehen")}</button>}{error.status === 404 && parameters.get("term") && (parameters.get("match") || "exact") === "exact" && <button type="button" onClick={() => go({ match: "contains", page: 0, distributionPage: 0 })}>{t('vocab.usage.broader', "Search wording containing this text", "Nach Wortlaut mit dieser Zeichenfolge suchen")}</button>}{availableSnapshot && parameters.get("snapshot") !== availableSnapshot && (error.status === 409 || parameters.get("snapshot") === "") && <button type="button" onClick={() => go({ snapshot: availableSnapshot })}>{t('vocab.usage.availableSnapshot', "Open this selection on the available snapshot", "Auswahl mit dem verfügbaren Datenstand öffnen")}</button>}</div>{error.status === 409 && <p>{t('vocab.usage.binding', "The link keeps the requested snapshot.", "Der Link behält den angeforderten Datenstand bei.")}</p>}</div>;
 }
 export function UsagePager({ data, term, parameters, go }: { data: Row; term: boolean; parameters: URLSearchParams; go: (values: Row) => void }) {
-  const { t } = useVocabularyText();
+  const { t } = useUiLocale();
   const page = Math.floor(data.offset / data.limit);
   const unit = term ? parameters.get("section") === "organs" ? t("vocab.pager.organs", "organs", "Orgeln") : t("vocab.pager.occurrences", "occurrences", "Vorkommen") : t("vocab.pager.wordings", "wordings", "Wortlautvarianten");
   const from = data.items.length ? data.offset + 1 : 0;
@@ -436,18 +480,27 @@ function SpecificationWording({ data }: { data: Row }) {
   </section>;
 }
 
-export function VocabularyUsage({ family }: { family: string }) {
-  const { t, n, family: localizedFamily } = useVocabularyText();
+export function VocabularyUsage({ family, releaseContext = null }: { family: string; releaseContext?: ReleaseContext | null }) {
   const [search, setSearch] = useState(location.search);
   const parameters = new URLSearchParams(search);
+  const displayLanguage = usageDisplayLanguage(parameters);
+  const { locale, t, formatNumber } = useUiLocale(displayLanguage);
+  const { n, family: localizedFamily } = vocabularyText(t, formatNumber);
   const term = parameters.get("term");
   const isTerm = parameters.has("term");
+  const showOrgans = parameters.get("section") === "organs";
+  const resultHeading = !isTerm ? t("vocab.usage.wordings", "Recorded wordings", "Erfasster Quellenwortlaut")
+    : showOrgans ? t("vocab.usage.relatedOrgans", "Related organs", "Zugehörige Orgeln")
+    : t("vocab.usage.occurrences", "Recorded occurrences", "Erfasste Vorkommen");
   const [notice, setNotice] = useState<"copied" | "copyManually" | "">("");
   const [activeSummary, setActiveSummary] = useState("");
   const issue = usageQueryIssue(parameters);
   const baseApi = `/api/vocab/usage/${encodeURIComponent(family)}`;
   const api = `${baseApi}?${usageApiParameters(parameters, isTerm ? "records" : undefined)}`;
-  const response = useData(issue ? "" : api, readVocabularyUsage);
+  const readUsage = useCallback((url: string, signal: AbortSignal) => url === "/api/vocab/usage/stops?"
+    ? loadCataloguePage("stop-wordings", releaseContext, true, signal, () => readVocabularyUsage(url, signal))
+    : readVocabularyUsage<Row>(url, signal), [releaseContext]);
+  const response = useData(issue ? "" : api, readUsage);
   const records = issue ? undefined : response.data;
   const combined = records?.counts ? records : undefined;
   const error = issue || response.error;
@@ -458,9 +511,13 @@ export function VocabularyUsage({ family }: { family: string }) {
   summaryParameters.sort();
   const summaryApi = !issue && isTerm && !combined ? `${baseApi}?${summaryParameters}` : "";
   const aggregate = useData(activeSummary === summaryApi ? summaryApi : "");
+  const [occurrenceReturn, setOccurrenceReturn] = useState(readOccurrenceReturn);
+  const resultsSection = useRef<HTMLElement>(null);
+  const unavailable = useRef<HTMLDivElement>(null);
   const summary = combined ?? (aggregate.data?.selectionSha256 === records?.selectionSha256 ? aggregate.data : undefined);
   const counts = summary?.counts;
   const sources: Row[] = summary?.sourceOptions ?? [];
+  const selectedSource = parameters.get("source");
   const data = !combined && records && counts
     ? { ...records, ...summary, total: counts[records.section === "organs" ? "organs" : "occurrences"] }
     : records;
@@ -473,19 +530,56 @@ export function VocabularyUsage({ family }: { family: string }) {
   const exportApi = `${baseApi}/export?${usageApiParameters(share)}`;
   const supportsDistributions = data?.capabilities?.distributions ?? collection?.capabilities?.distributions ?? previewFamilies.includes(family);
   const aggregateFailed = Boolean(aggregate.error || (aggregate.data && !counts));
+  const dimension = parameters.get("dimension");
+  const bucket = parameters.get("bucket") || "";
+  const groupLabels: Record<string, string> = {
+    source: t("vocab.usage.group.source", "Source collection", "Quellensammlung"),
+    country: t("vocab.usage.group.country", "Source-listed country", "Land laut Quelle"),
+    period: t("vocab.usage.group.period", "Qualified period", "Zeitraum mit Datierungsangaben"),
+    pitch: t("vocab.usage.group.pitch", "Recorded pitch", "Tonhöhenangabe laut Quelle"),
+    division: t("vocab.usage.group.division", "Recorded division", "Werkbezeichnung laut Quelle"),
+  };
+  const mappingLabels: Record<string, string> = {
+    controlled: t("vocab.usage.mappings.controlled", "controlled mappings", "Zuordnung zum kontrollierten Vokabular"),
+    candidate: t("vocab.usage.mappings.candidate", "candidate lexical mappings", "Lexikalische Zuordnung zu Terminologievorschlägen"),
+    unmapped: t("vocab.usage.mappings.unmapped", "unmapped wording", "Quellenwortlaut ohne Zuordnung"),
+  };
   useEffect(() => { const sync = () => setSearch(location.search); window.addEventListener("popstate", sync); return () => window.removeEventListener("popstate", sync); }, []);
   useEffect(() => { if (records && summaryApi) setActiveSummary(summaryApi); }, [records, summaryApi]);
   useEffect(() => { if (data && !parameters.has("snapshot")) { const next = new URLSearchParams(search); next.set("snapshot", data.publicCoreSha256); history.replaceState({}, "", `${location.pathname}?${next}`); setSearch(location.search); } }, [data, search]);
+  useEffect(() => {
+    if (!occurrenceReturn || (!records && !error) || occurrenceReturn.url !== window.location.href) return;
+    const { vocabularyOccurrenceReturn: saved, ...state } = window.history.state ?? {};
+    if (saved?.link === occurrenceReturn.link) window.history.replaceState(state, "");
+    setOccurrenceReturn(null);
+    if (document.activeElement !== document.body || (records && records.selectionSha256 !== occurrenceReturn.selection)) return;
+    const links = resultsSection.current?.querySelectorAll<HTMLAnchorElement>("a[data-occurrence-link]");
+    const link = Array.from(links ?? []).find((item) => item.dataset.occurrenceLink === occurrenceReturn.link);
+    const target = link ?? resultsSection.current ?? unavailable.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: link ? "center" : "start", inline: "nearest", behavior: "instant" });
+  }, [occurrenceReturn, records, error]);
+  function rememberOccurrenceLink(event: MouseEvent<HTMLElement>) {
+    if (!records?.selectionSha256 || parameters.get("snapshot") !== records.publicCoreSha256
+      || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+      || !(event.target instanceof Element)) return;
+    const link = event.target.closest<HTMLAnchorElement>("a[data-occurrence-link]");
+    if (link?.origin !== window.location.origin || !link.dataset.occurrenceLink) return;
+    window.history.replaceState({ ...window.history.state, vocabularyOccurrenceReturn: {
+      url: window.location.href, selection: records.selectionSha256, link: link.dataset.occurrenceLink,
+    } satisfies OccurrenceReturn }, "");
+  }
   function go(values: Row) {
     const next = new URLSearchParams(search);
     for (const [key, value] of Object.entries(values)) value === null || value === "" ? next.delete(key) : next.set(key, String(value));
     history.pushState({}, "", `${location.pathname}?${next}`); setSearch(location.search); setNotice("");
   }
-  return <section className="vh-page vh-usage-page" aria-label={t('vocab.usage.aria', "Source terminology browser", "Quellenterminologie durchsuchen")}>
+  const wordingHref = (href: string) => displayLanguage ? withQuery(href, { language: displayLanguage }) : href;
+  return <UiLocaleOverride locale={locale}><section className="vh-page vh-usage-page" lang={locale} aria-label={t('vocab.usage.aria', "Source terminology browser", "Quellenterminologie durchsuchen")}>
     <nav className="vh-breadcrumbs" aria-label={t('vocab.usage.context', "Vocabulary context", "Vokabularkontext")}><a href="/vocab">{t('vocab.usage.all', "All vocabularies", "Alle Vokabulare")}</a>{isTerm && <><span aria-hidden="true">/</span><a href={usageCollectionLink(family, parameters)}>{t("vocab.usage.breadcrumb", "{title} wordings", "Quellenwortlaut · {title}", {title})}</a></>}</nav>
     <header className="vh-hero vh-usage-hero"><p className="eyebrow">{isTerm ? t("vocab.kind.wording", "Recorded source wording", "Erfasster Quellenwortlaut") : t("vocab.usage.eyebrow", "Source terminology", "Terminologie aus Quellen")}</p><h1>{isTerm ? termTitle || t("vocab.usage.emptyWording", "Empty wording", "Leerer Wortlaut") : title}</h1><p>{isTerm ? t("vocab.usage.termIntro", "See the source accounts and related organs. A text match alone establishes neither equivalent components nor a new term.", "Hier finden Sie Quellenbeschreibungen und zugehörige Orgeln. Gleicher Wortlaut belegt weder gleichartige Bauteile noch einen neuen Begriff.") : t("vocab.usage.intro", "Search source wording regardless of case or repeated spaces. The original wording and source accounts remain available.", "Die Suche ignoriert Groß- und Kleinschreibung sowie mehrfache Leerzeichen. Originalwortlaut und Quellenbeschreibungen bleiben erhalten.")}</p>{isTerm && data?.englishGloss && <p><strong>{t("vocab.usage.gloss", "English gloss", "Englische Worterklärung")}</strong> <span lang="en">{data.englishGloss}</span></p>}{isTerm && data && <a className="vh-next" href="#terminology-results">{parameters.get("section") === "organs" ? t("vocab.usage.jumpOrgans", "Go to related organs", "Zu den zugehörigen Orgeln") : t("vocab.usage.jumpOccurrences", "Go to recorded occurrences", "Zu den erfassten Vorkommen")}<ArrowRight size={14} aria-hidden="true" /></a>}</header>
     {!isTerm && <form className="vh-search" key={`${family}:${parameters.get("q") || ""}:${parameters.get("sort") || "frequency"}`} onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); go({ q: form.get("q"), sort: form.get("sort"), page: 0 }); }}><label>{t("vocab.usage.searchTitle", "Search {title}", "Sammlung „{title}“ durchsuchen", {title})}<input type="search" name="q" defaultValue={parameters.get("q") || ""} maxLength={200} /></label><label className="vh-order">{t('vocab.usage.order', "Order", "Sortierung")}<select aria-label={t('vocab.usage.order', "Order", "Sortierung")} name="sort" defaultValue={parameters.get("sort") || "frequency"}><option value="frequency">{t('vocab.usage.frequency', "Most recorded first", "Häufigste zuerst")}</option><option value="alphabetical">{t('vocab.usage.alphabetical', "Alphabetical", "Alphabetisch")}</option></select></label><button type="submit"><Search size={16} aria-hidden="true" />{t('vocab.usage.search', "Search wording", "Wortlaut suchen")}</button></form>}
-    {error && <UsageError error={error} parameters={parameters} go={go} retry={response.retry} availableSnapshot={typeof collection?.snapshot === "string" ? collection.snapshot : undefined} />}{!data && !error && <p role="status" className="vh-loading">{t('vocab.usage.loading', "Loading terminology evidence…", "Terminologische Belege werden geladen …")}</p>}
+    {error && <UsageError ref={unavailable} error={error} parameters={parameters} go={go} retry={response.retry} availableSnapshot={typeof collection?.snapshot === "string" ? collection.snapshot : undefined} />}{!data && !error && <p role="status" className="vh-loading">{t('vocab.usage.loading', "Loading terminology evidence…", "Terminologische Belege werden geladen …")}</p>}
     {data && <>
       {!isTerm&&<SaveVocabularyTerm contextKey={shareHref} label={t("vocab.usage.saveView", "Save wording view", "Wortlautansicht speichern")}/>}
       {isTerm && <>
@@ -495,29 +589,113 @@ export function VocabularyUsage({ family }: { family: string }) {
           : <p className="vh-muted" role="status">{t("vocab.usage.summaryLoading", "Loading totals and breakdowns…", "Gesamtzahlen und Aufschlüsselungen werden geladen …")}</p>)}
         {counts && <><div className="vh-stats" aria-label={t('vocab.usage.counts', "Counts in this source selection", "Zahlen zur Quellenauswahl")}><span><strong>{n(counts.occurrences)}</strong>{t('vocab.usage.occurrenceCount', "source occurrences", "Vorkommen in Quellen")}</span><span><strong>{n(counts.organs)}</strong>{t('vocab.usage.organCount', "organ records", "Orgeldatensätze")}</span><span><strong>{n(counts.sourceRecords)}</strong>{t('vocab.usage.sourceCount', "source records", "Quelldatensätze")}</span><span><strong>{n(counts.wordings)}</strong>{t('vocab.usage.wordingCount', "original wordings", "ursprüngliche Wortlautvarianten")}</span>{counts.accounts != null && family !== "activities" && <span><strong>{n(counts.accounts)}</strong>{t('vocab.usage.accountCount', "linked source accounts", "verknüpfte Quellenbeschreibungen")}</span>}</div>
         {counts.accounts === 0 && family !== "activities" && <p className="vh-muted">{t('vocab.usage.noAccounts', "These occurrences have no linked account identifiers. The source records retain the evidence.", "Für diese Vorkommen sind keine Kennungen von Quellenbeschreibungen verknüpft. Die Belege stehen in den Quelldatensätzen.")}</p>}
-        <p className="vh-mapping-summary"><a href="#terminology-mappings">Mapping evidence: {[...new Set<string>(data.mappings.map((mapping: Row) => mapping.status === "controlled" ? "controlled mappings" : mapping.status === "candidate" ? "candidate lexical mappings" : "unmapped wording"))].join(" · ")}</a></p></>}
+        <p className="vh-mapping-summary"><a href="#terminology-mappings">{t("vocab.usage.mappingSummary",
+          "Mapping evidence: {statuses}", "Stand der Zuordnung · {statuses}", {
+            statuses: [...new Set<string>(data.mappings.map((mapping: Row) => mappingLabels[mapping.status] || mappingLabels.unmapped))].join(" · "),
+          })}</a></p></>}
         <form className="vh-search vh-organ-search" key={`${family}:${term}:${parameters.get("organ_q") || ""}`} role="search" aria-label={t('vocab.usage.organSearch', "Search related organs", "Zugehörige Orgeln suchen")} onSubmit={(event) => { event.preventDefault(); go({ organ_q: String(new FormData(event.currentTarget).get("organ_q") || "").trim(), page: 0 }); }}><label>{t('vocab.usage.organSearch', "Search related organs", "Zugehörige Orgeln suchen")}<input type="search" name="organ_q" defaultValue={parameters.get("organ_q") || ""} maxLength={200} placeholder={t("vocab.usage.organPlaceholder", "Organ name or MODAVIS ID", "Orgelname oder MODAVIS-Kennung")} aria-describedby="organ-search-help" /></label><button type="submit"><Search size={16} aria-hidden="true" />{t('vocab.usage.findOrgans', "Search organs", "Orgeln suchen")}</button>{parameters.get("organ_q") && <button type="button" className="vh-secondary" onClick={() => go({ organ_q: null, page: 0 })}>{t('vocab.usage.clearOrgan', "Clear organ search", "Orgelsuche zurücksetzen")}</button>}</form><p id="organ-search-help" className="vh-muted">{t('vocab.usage.organHelp', "Search within the current term, source and distribution filters.", "Die Suche berücksichtigt den ausgewählten Wortlaut sowie die Quellen- und Verteilungsfilter.")}</p>
-        <div className="vh-controls vh-filter-bar"><label>{t('vocab.usage.match', "Match mode", "Suchmodus")}<select aria-label={t('vocab.usage.match', "Match mode", "Suchmodus")} value={parameters.get("match") || "exact"} onChange={(event) => go({ match: event.target.value, page: 0, distributionPage: 0 })}><option value="exact">{t('vocab.usage.exact', "Exact wording", "Genauer Wortlaut")}</option><option value="contains">{t('vocab.usage.contains', "Wording containing this text", "Wortlaut mit dieser Zeichenfolge")}</option></select></label><label>{t('vocab.usage.source', "Source", "Quelle")}<select aria-label={t('vocab.usage.source', "Source", "Quelle")} value={parameters.get("source") || ""} disabled={!summary && !parameters.get("source")} onChange={(event) => go({ source: event.target.value, page: 0, distributionPage: 0 })}><option value="">{t('vocab.usage.allSources', "All sources", "Alle Quellen")}</option>{parameters.get("source") && !sources.some((item: Row) => item.source_key === parameters.get("source")) && <option value={parameters.get("source")!}>{parameters.get("source")} · selected</option>}{sources.map((item: Row) => <option key={item.source_key} value={item.source_key}>{item.source_key} · {n(item.occurrences)}</option>)}</select></label><label>{t('vocab.usage.show', "Show", "Anzeigen")}<select aria-label={t('vocab.usage.show', "Show", "Anzeigen")} value={parameters.get("section") || "occurrences"} onChange={(event) => go({ section: event.target.value, page: 0 })}><option value="occurrences">{t('vocab.usage.showOccurrences', "Source occurrences", "Vorkommen in Quellen")}</option><option value="organs">{t('vocab.usage.showOrgans', "Related organ records", "Zugehörige Orgeldatensätze")}</option></select></label></div>
-        <p className="vh-match-note">{data.match === "exact" ? "Exact lookup ignores case and repeated spaces. Punctuation and words must match." : "Broader text matching does not group equivalent terms."} Accounts and reported dates remain separate.{family === "stops" && <> <a href="#faq-stop-matching">Missing an expected stop? Search FAQ</a></>}</p>
+        <div className="vh-controls vh-filter-bar">
+          <label>{t('vocab.usage.match', "Match mode", "Suchmodus")}
+            <select aria-label={t('vocab.usage.match', "Match mode", "Suchmodus")} value={parameters.get("match") || "exact"}
+              onChange={event => go({ match: event.target.value, page: 0, distributionPage: 0 })}>
+              <option value="exact">{t('vocab.usage.exact', "Exact wording", "Genauer Wortlaut")}</option>
+              <option value="contains">{t('vocab.usage.contains', "Wording containing this text", "Wortlaut mit dieser Zeichenfolge")}</option>
+            </select>
+          </label>
+          <label>{t('vocab.usage.source', "Source", "Quelle")}
+            <select aria-label={t('vocab.usage.source', "Source", "Quelle")} value={selectedSource || ""} disabled={!summary && !selectedSource}
+              onChange={event => go({ source: event.target.value, page: 0, distributionPage: 0 })}>
+              <option value="">{t('vocab.usage.allSources', "All sources", "Alle Quellen")}</option>
+              {selectedSource && !sources.some(item => item.source_key === selectedSource) && <option value={selectedSource}>
+                {t("vocab.usage.selectedSource", "{source} · selected", "{source} · ausgewählt", { source: selectedSource })}
+              </option>}
+              {sources.map(item => <option key={item.source_key} value={item.source_key}>{item.source_key} · {n(item.occurrences)}</option>)}
+            </select>
+          </label>
+          <label>{t('vocab.usage.show', "Show", "Anzeigen")}
+            <select aria-label={t('vocab.usage.show', "Show", "Anzeigen")} value={parameters.get("section") || "occurrences"}
+              onChange={event => go({ section: event.target.value, page: 0 })}>
+              <option value="occurrences">{t('vocab.usage.showOccurrences', "Source occurrences", "Vorkommen in Quellen")}</option>
+              <option value="organs">{t('vocab.usage.showOrgans', "Related organ records", "Zugehörige Orgeldatensätze")}</option>
+            </select>
+          </label>
+        </div>
+        <p className="vh-match-note">{data.match === "exact"
+          ? t("vocab.usage.exactMethod", "Exact lookup ignores case and repeated spaces. Punctuation and words must match.",
+            "Die Suche nach genauem Wortlaut ignoriert Groß- und Kleinschreibung sowie mehrfache Leerzeichen. Wörter und Satzzeichen müssen übereinstimmen.")
+          : t("vocab.usage.containsMethod", "Broader text matching does not group equivalent terms.",
+            "Bei der Suche nach einer Zeichenfolge werden gleichbedeutende Begriffe getrennt angezeigt.")}{" "}
+          {t("vocab.usage.accountScope", "Accounts and reported dates remain separate.", "Quellenbeschreibungen und ihre Datierungen werden getrennt geführt.")}
+          {family === "stops" && <> <a href="#faq-stop-matching">{t("vocab.usage.stopSearchHelp", "Missing an expected stop? Search FAQ", "Hinweise zur Registersuche")}</a></>}
+        </p>
         <div className="vh-controls vh-selection-actions"><SaveVocabularyTerm contextKey={shareHref} /><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(location.origin + shareHref); setNotice("copied"); } catch { setNotice("copyManually"); } }}><Copy size={16} aria-hidden="true" />{t('vocab.usage.copy', "Copy term link", "Link zum Wortlaut kopieren")}</button><a href={shareHref}>{t('vocab.usage.boundLink', "Snapshot-bound term link", "Link zum Wortlaut mit festem Datenstand")}</a>{counts && (counts.occurrences <= 50000 ? <a href={exportApi} download="modavis-source-terminology.json"><Download size={16} aria-hidden="true" />{t('vocab.usage.download', "Download complete occurrence evidence", "Vollständige Belege zu den Vorkommen herunterladen")}</a> : <span className="vh-muted">{t('vocab.usage.limit', "Exports support up to 50,000 occurrences. Filter by exact wording or source.", "Exporte sind auf 50.000 Vorkommen begrenzt. Filtern Sie nach genauem Wortlaut oder Quelle.")}</span>)}</div>{notice && <p role="status">{notice === "copied" ? t("vocab.usage.copied", "Snapshot-bound term link copied.", "Link zum Wortlaut mit festem Datenstand kopiert.") : t("vocab.usage.copyManually", "Copy the term link below.", "Kopieren Sie den unten angezeigten Link zum Wortlaut.")}</p>}
-        {supportsDistributions && (parameters.get("organ_q")?.trim() ? <p className="vh-muted">{t('vocab.hub.clear', "Clear", "Zurücksetzen")} the organ search to see distributions for the selected term and sources.</p> : <TermDistribution family={family} search={search} go={go} />)}
+        {supportsDistributions && (parameters.get("organ_q")?.trim() ? <p className="vh-muted">{t("vocab.usage.distributionsAfterSearch",
+          "Clear the organ search to see distributions for the selected term and sources.",
+          "Setzen Sie die Orgelsuche zurück, um die Verteilung für den ausgewählten Wortlaut und die gewählten Quellen anzuzeigen.")}</p> : <TermDistribution family={family} search={search} go={go} />)}
       </>}
-      {parameters.get("dimension") && <p className="vh-applied-filter">Occurrence list filtered by {parameters.get("dimension")}: {parameters.get("bucket")?.replace(/^[a-z]:/, "")}. <button type="button" onClick={() => go({ dimension: null, bucket: null, page: 0 })}>{t('vocab.usage.clearGroup', "Clear group filter", "Gruppenfilter zurücksetzen")}</button></p>}
-      <section id="terminology-results" className="vh-results-section" tabIndex={-1} aria-label={isTerm ? parameters.get("section") === "organs" ? "Related organs" : "Recorded occurrences" : "Recorded wordings"}>
-        <div className="vh-section-heading"><h2>{isTerm ? parameters.get("section") === "organs" ? "Related organs" : "Recorded occurrences" : "Recorded wordings"}</h2></div><UsagePager data={data} term={isTerm} parameters={parameters} go={go} />
-        {!data.items.length && !data.offset && <p className="vh-empty">{isTerm ? `No ${parameters.get("section") === "organs" ? "organs" : "occurrences"} match this selection. Adjust the organ search or selected filters.` : "No matching wording. Try another spelling or clear the search."}</p>}
-        {data.offset > 0 && !data.items.length && <p className="vh-empty">This page is beyond the available results. <button type="button" onClick={() => go({ page: 0 })}>{t('vocab.usage.firstPage', "Open the first page", "Erste Seite öffnen")}</button></p>}
-        <div className="vh-results">{data.items.map((item: Row, index: number) => !isTerm ? <article key={`${item.key}:${index}`} className="vh-wording-row"><div><h3><a href={item.href}>{item.label}</a></h3><p>{n(item.occurrences)} source occurrences</p></div><a className="vh-next" href={item.href}>{t('vocab.usage.inspect', "Inspect recorded uses", "Erfasste Verwendungen prüfen")}<ArrowRight size={14} aria-hidden="true" /></a></article> : parameters.get("section") === "organs" ? <article key={`${item.organ}:${index}`}><h3><a href={item.href}>{item.label}</a></h3><p>{n(item.occurrences)} matching occurrences</p></article> : <UsageOccurrence key={`${item.id}:${item.source}:${index}`} item={item} family={family} />)}</div><UsagePager data={data} term={isTerm} parameters={parameters} go={go} />
+      {dimension && <p className="vh-applied-filter">{t("vocab.usage.groupFilter",
+        "Occurrence list filtered by {dimension}: {group}.", "Gefilterte Vorkommen · {dimension} · {group}", {
+          dimension: groupLabels[dimension] || dimension,
+          group: dimension === "period" && bucket.startsWith("d:") ? workbenchEvidenceLabel(bucket.slice(2), t) : bucket.replace(/^[a-z]:/, ""),
+        })} <button type="button" onClick={() => go({ dimension: null, bucket: null, page: 0 })}>{t('vocab.usage.clearGroup', "Clear group filter", "Gruppenfilter zurücksetzen")}</button></p>}
+      <section ref={resultsSection} id="terminology-results" className="vh-results-section" tabIndex={-1} aria-label={resultHeading} onClick={rememberOccurrenceLink}>
+        <div className="vh-section-heading"><h2>{resultHeading}</h2></div>
+        <UsagePager data={data} term={isTerm} parameters={parameters} go={go} />
+        {!data.items.length && !data.offset && <p className="vh-empty">{!isTerm
+          ? t("vocab.usage.noWordings", "No matching wording. Try another spelling or clear the search.",
+            "Kein Wortlaut passt zur Suche. Versuchen Sie eine andere Schreibweise oder setzen Sie die Suche zurück.")
+          : showOrgans
+            ? t("vocab.usage.noOrgans", "No organs match this selection. Adjust the organ search or selected filters.",
+              "Keine Orgeln entsprechen dieser Auswahl. Ändern Sie die Orgelsuche oder die eingestellten Filter.")
+            : t("vocab.usage.noOccurrences", "No occurrences match this selection. Adjust the organ search or selected filters.",
+              "Keine Vorkommen entsprechen dieser Auswahl. Ändern Sie die Orgelsuche oder die eingestellten Filter.")}</p>}
+        {data.offset > 0 && !data.items.length && <p className="vh-empty">{t("vocab.usage.beyondResults",
+          "This page is beyond the available results.", "Für diese Seite sind keine Ergebnisse mehr verfügbar.")}{" "}
+          <button type="button" onClick={() => go({ page: 0 })}>{t('vocab.usage.firstPage', "Open the first page", "Erste Seite öffnen")}</button>
+        </p>}
+        <div className="vh-results">{data.items.map((item: Row, index: number) => !isTerm
+          ? <article key={`${item.key}:${index}`} className="vh-wording-row">
+            <div><h3><a href={wordingHref(item.href)}>{item.label}</a></h3><p>{workbenchResultCount(item.occurrences, "source occurrences", t)}</p></div>
+            <a className="vh-next" href={wordingHref(item.href)}>{t('vocab.usage.inspect', "Inspect recorded uses", "Erfasste Verwendungen prüfen")}<ArrowRight size={14} aria-hidden="true" /></a>
+          </article> : showOrgans ? <article key={`${item.organ}:${index}`}>
+            <h3><a href={item.href}>{item.label}</a></h3>
+            <p>{t("vocab.usage.matchingOccurrences", "{count, plural, one {# matching occurrence} other {# matching occurrences}}",
+              "{count, plural, one {# passendes Vorkommen} other {# passende Vorkommen}}", { count: item.occurrences })}</p>
+          </article> : <UsageOccurrence key={`${item.id}:${item.source}:${index}`} item={item} family={family} />)}</div>
+        <UsagePager data={data} term={isTerm} parameters={parameters} go={go} />
       </section>
-      {isTerm && summary && <details className="vh-context" id="terminology-mappings"><summary>Original wordings and mappings <span>{n(data.counts.wordings)} wordings</span></summary><div className="vh-variants">{data.variants.map((variant: Row) => <p key={variant.label}><a href={variant.href}>{variant.label}</a> · {n(variant.occurrences)} occurrences</p>)}</div>{data.variantsTruncated && <p>Showing the first 30 wordings. The full export includes every occurrence.</p>}{data.mappings.map((mapping: Row, index: number) => <article className="vh-mapping" key={index}><span className="vh-kind">{mapping.status === "controlled" ? "Controlled mapping" : mapping.status === "candidate" ? "Candidate concept · accepted lexical mapping" : "Unmapped source wording"}</span><p>{n(mapping.occurrences)} occurrences</p>{mapping.href && <h3><a href={mapping.href}>{mapping.definition?.preferredLabel || mapping.concept}</a></h3>}{mapping.status === "candidate" && <><h3>{mapping.definition?.label?.en || mapping.concept}</h3><p>{mapping.definition?.definition}</p><p className="vh-muted">The accepted mapping links to an unpublished candidate.</p></>}<VocabularyEvidence value={mapping} /></article>)}</details>}
+      {isTerm && summary && <details className="vh-context" id="terminology-mappings">
+        <summary>{t("vocab.usage.wordingMappings", "Original wordings and mappings", "Wortlautvarianten und Zuordnungen")} <span>{t("vocab.usage.variantCount",
+          "{count, plural, one {# wording} other {# wordings}}",
+          "{count, plural, one {# Wortlautvariante} other {# Wortlautvarianten}}", { count: data.counts.wordings })}</span></summary>
+        <div className="vh-variants">{data.variants.map((variant: Row) => <p key={variant.label}>
+          <a href={wordingHref(variant.href)}>{variant.label}</a> · {workbenchResultCount(variant.occurrences, "source occurrences", t)}</p>)}</div>
+        {data.variantsTruncated && <p>{t("vocab.usage.variantLimit", "Showing the first 30 wordings. The full export includes every occurrence.",
+          "Angezeigt werden die ersten 30 Wortlautvarianten. Der vollständige Export enthält alle Vorkommen.")}</p>}
+        {data.mappings.map((mapping: Row, index: number) => <article className="vh-mapping" key={index}>
+          <span className="vh-kind">{mapping.status === "controlled"
+            ? t("vocab.usage.controlledMapping", "Controlled mapping", "Zuordnung zum kontrollierten Vokabular")
+            : mapping.status === "candidate"
+              ? t("vocab.usage.candidateMapping", "Candidate concept · accepted lexical mapping", "Terminologievorschlag · bestätigte lexikalische Zuordnung")
+              : t("vocab.usage.unmappedWording", "Unmapped source wording", "Quellenwortlaut ohne Zuordnung")}</span>
+          <p>{workbenchResultCount(mapping.occurrences, "source occurrences", t)}</p>
+          {mapping.href && <h3><a href={mapping.href}>{mapping.definition?.preferredLabel || mapping.concept}</a></h3>}
+          {mapping.status === "candidate" && <><h3>{mapping.definition?.label?.en || mapping.concept}</h3>
+            <p>{mapping.definition?.definition}</p>
+            <p className="vh-muted">{t("vocab.usage.candidateScope", "The accepted mapping links to an unpublished candidate.",
+              "Die bestätigte Zuordnung verweist auf einen unveröffentlichten Terminologievorschlag.")}</p>
+          </>}
+          <VocabularyEvidence value={mapping} />
+        </article>)}
+      </details>}
       {!isTerm && data.candidateConcepts?.length > 0 && <details className="vh-context"><summary>Candidate reference entries for this collection <span>{data.candidateConcepts.length}</span></summary><p>These unpublished candidates cover the whole collection, regardless of the search.</p>{data.candidateConcepts.map((candidate: Row) => <article className="vh-mapping" key={candidate.id}><span className="vh-kind">Unpublished candidate</span><h3>{candidate.label.en}</h3><p>{candidate.definition}</p>{candidate.mappings.filter((mapping: Row) => mapping.family === family).flatMap((mapping: Row) => mapping.literals).map((word: string) => <p key={word}><a href={withQuery(usageLink(family, word), { snapshot: data.publicCoreSha256 })}>{word}: inspect recorded uses</a></p>)}<VocabularyEvidence value={candidate} /></article>)}</details>}
       <details className="vh-context"><summary>{t('vocab.usage.method', "Method, snapshot and citation", "Methode, Datenstand und Zitierhinweise")}</summary><p>{data.method}</p><p>{t('vocab.usage.methodNote', "POD source evidence and canonical vocabulary identifiers are maintained separately.", "POD-Quellenbelege und kanonische Vokabularkennungen werden getrennt geführt.")}</p><JsonEvidence value={{ publicCoreSha256: data.publicCoreSha256, researchIndexSha256: data.researchIndexSha256, methodSha256: data.methodSha256, selectionSha256: data.selectionSha256 }} label="Terminology citation" /></details>
     </>}
-  </section>;
+  </section></UiLocaleOverride>;
 }
 
 export function registryQueryIssue(parameters: URLSearchParams): RequestError | undefined {
-  const issue = usageQueryIssue(parameters);
+  const issue = terminologyQueryIssue(parameters);
   if (issue) return issue;
   for(const key of ["coreSnapshot","indexSnapshot"])if(parameters.has(key)&&!parameters.get(key)?.trim())return {message:`The linked ${key} is empty. Choose an explicitly available snapshot before saving or browsing.`,status:400};
   const allowed = new Set(["concept", "scheme", "q", "language", "offset", "limit", "snapshot", "coreSnapshot", "indexSnapshot"]);

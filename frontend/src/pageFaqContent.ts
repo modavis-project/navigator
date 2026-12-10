@@ -210,7 +210,7 @@ const germanSets = {
  vocabulary: 'Vokabular und Quellenwortlaut',
  networks: 'Netzwerke von Orgelbauern und Werkstätten',
  workbench: 'Recherchewerkzeuge',
- 'regional-stops': 'Forschung zu regionalen Registernamen',
+ 'regional-stops': 'Registerbezeichnungen nach Standort laut Quelle',
  coverage: 'Abdeckung des Orgelkorpus',
  lifecycles: 'Dokumentierte Orgelgeschichte',
  fire: 'Historische Raumanalyse',
@@ -287,7 +287,7 @@ export function pageFaq(pathname: string, organTab = 'overview'): FaqSet | null 
  if (path === '/vocab' || /^\/vocab\/[^/]+(?:\/[^/]+(?:\/[^/]+)?)?$/.test(path)) return set('vocabulary', 'Vocabulary and source wording', vocab, vocabLinks, citation);
  if (path === '/use-cases/builder-workshop-networks') return set('networks', 'Builder and workshop networks', network, networkCount, identity, source);
  if (path === '/use-cases/research-workbench') return set('workbench', 'Research workbench', compare, identity, exportEvidence, snapshots);
- if (path === '/use-cases/regional-organ-stop-names') return set('regional-stops', 'Regional stop-name research', termIdentity, item('regional-country', 'Do country patterns represent historical traditions?', 'The country groups describe source-listed locations in this data snapshot. They do not establish a historical workshop location, a commission’s destination or a representative sample of a regional tradition. Check coverage by source and the evidence for any historical interpretation.'), missing, snapshots);
+ if (path === '/use-cases/regional-organ-stop-names') return set('regional-stops', 'Organ stop names by documented location', termIdentity, item('regional-country', 'Do country patterns represent historical traditions?', 'The country groups describe source-listed locations in this data snapshot. They do not establish a historical workshop location, a commission’s destination or a representative sample of a regional tradition. Check coverage by source and the evidence for any historical interpretation.'), missing, snapshots);
  if (path === '/use-cases/organ-corpus-coverage') return set('coverage', 'Corpus coverage', source, missing, item('coverage-sums', 'Can I add the collection totals?', 'Collection memberships overlap when several sources describe the same canonical organ. Features also overlap: one organ may have events, specifications and media. Use the explicitly labelled distinct-organ total rather than adding source or feature counts.'));
  if (path === '/use-cases/documented-organ-lifecycles') return set('lifecycles', 'Documented histories', dates, eventMeaning, source);
  if (path === '/use-cases/dalmatia-pipe-organs-fire-vulnerability') return set('fire', 'Historical spatial analysis', item('fire-current', 'Is this a current fire or damage assessment?', 'No. This is a dated analytical snapshot. Read its observation cutoff and organ-data version. Proximity to an observed fire perimeter does not establish damage, destruction or current risk at an organ.'), precision, item('fire-missing', 'Are unshown organs necessarily outside the affected area?', 'The analysis depends on its stated spatial coverage and eligible coordinate-backed records. Missing or approximate locations can prevent an organ from entering the analysis. Review those exclusions before interpreting an absent point.'));

@@ -25,6 +25,7 @@ function languagePresentation(locale: UiLocale) {
 }
 
 const englishPresentation = languagePresentation("en");
+const germanPresentation = languagePresentation("de");
 const UiLocaleContext = createContext({
   ...englishPresentation,
   available: false,
@@ -50,8 +51,14 @@ export function UiLocaleProvider({ children, enabled = true }: { children: React
   return <UiLocaleContext.Provider value={value}>{children}</UiLocaleContext.Provider>;
 }
 
-export function useUiLocale() {
-  return useContext(UiLocaleContext);
+export function useUiLocale(requested?: UiLocale) {
+  const context = useContext(UiLocaleContext);
+  if (!context.available || !requested || requested === context.locale) return context;
+  return { ...context, ...(requested === "de" ? germanPresentation : englishPresentation) };
+}
+
+export function UiLocaleOverride({ locale, children }: { locale: UiLocale; children: ReactNode }) {
+  return <UiLocaleContext.Provider value={useUiLocale(locale)}>{children}</UiLocaleContext.Provider>;
 }
 
 export function UiLanguageSelector() {

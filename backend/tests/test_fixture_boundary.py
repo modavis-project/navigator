@@ -66,6 +66,25 @@ def test_fixture_cannot_claim_a_public_release(change):
         validate_fixture(changed, UriPolicy.from_settings(changed), metadata)
 
 
+@pytest.mark.parametrize(("release", "state", "expected"), [
+    ("1.6.0", "active", "https://doi.org/10.5281/zenodo.22308263"),
+    ("1.6.0", "prepared", ""),
+    ("1.5.5", "active", ""),
+    (RELEASE, "prepared", ""),
+])
+def test_release_context_links_only_a_verified_published_citation(monkeypatch, release, state, expected):
+    settings = replace(settings_for(Path("unused"), "0" * 64),
+                       uri_release_version=release, uri_publication_state=state)
+    repo = PublicReleaseRepository(settings)
+    monkeypatch.setattr(repo, "_metadata", lambda: {
+        "release_version": release,
+        "fixture_manifest_sha256": sha256(FIXTURE / "manifest.json"),
+        "fixture_profile": CONTRACT,
+    })
+    monkeypatch.setattr(repo, "capabilities", lambda: [])
+    assert repo.release_context()["documentationUrl"] == expected
+
+
 def test_production_ledger_guard_still_rejects_synthetic_identity_input(tmp_path):
     path = tmp_path / "ledger.sqlite"
     digest = build_ledger(path, json.loads((FIXTURE / "records.json").read_text()))

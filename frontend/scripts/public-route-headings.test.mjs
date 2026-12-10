@@ -6,19 +6,26 @@ import vm from "node:vm";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { localizePageFaq, pageFaq } from "../src/pageFaqContent.ts";
+import { publicPageLabel, relatedApplicationNames } from "../src/uiLabels.ts";
+import { testUiLocale } from "./ui-locale-test-support.mjs";
 import { LoadingContent, UpdatingContent } from "./loading-content-test-support.mjs";
 
 const require = createRequire(import.meta.url);
 function load(name, pathname, search = "", stubs = {}) {
-  const source = readFileSync(new URL(`../src/${name}.tsx`, import.meta.url), "utf8");
+  const filename = name.endsWith(".ts") ? name : `${name}.tsx`;
+  const source = readFileSync(new URL(`../src/${filename}`, import.meta.url), "utf8");
   const location = { pathname, search, origin: "https://navigator.test" };
   const context = {
-    exports: {}, URL, URLSearchParams, location, window: { location }, document: { title: "Navigator" },
+    exports: {}, AbortController, URL, URLSearchParams, location, window: { location }, document: { title: "Navigator" },
     require: id => {
       if (Object.hasOwn(stubs, id)) return stubs[id];
       if (id === "./uiLocale") return load("uiLocale", pathname, search).exports;
       if (id === "./LoadingContent") return { LoadingContent, UpdatingContent };
-      if (id === "./activityVocabularySearch") return { ActivityVocabularyInput: () => null };
+      if (id === "./activityVocabularySearch") return {
+        ActivityVocabularyInput: () => null,
+        restoreActivityVocabularyDraft: query => query,
+      };
       if (id === "./entityExport") return {
         useEntityPageTab: () => ({ activeTab: "overview", selectTab: () => {} }),
         EntityPageTabs: () => null,
@@ -26,6 +33,7 @@ function load(name, pathname, search = "", stubs = {}) {
         EntityExportPanel: () => null,
       };
       if (id === "./publicExperience") return { IdentifierCopy: () => null };
+      if (id === "./reviewerPresentation") return load("reviewerPresentation.ts", pathname, search).exports;
       if (id.startsWith("./")) return {};
       return require(id);
     },
@@ -96,7 +104,13 @@ test("the public release guide owns its page h1 and the reviewer guide retains h
   const module = load("releaseGuide", "/about/release");
   const publicHtml = render(module.exports.ReleaseGuideArea, { context: { ...release, dataProfile: "pod-1.5-public" } });
   assertPageHeading(publicHtml, release.title);
+  assert.equal([...publicHtml.matchAll(/<h2\b/g)].length, 3);
+  assert.doesNotMatch(publicHtml, /<h3\b/);
   assert.match(publicHtml, /href="\/about\/sources"/);
+  assert.doesNotMatch(publicHtml, /zenodo\.org\/records\/22677893/);
+  const published = { ...release, dataProfile: "pod-1.5-public", releaseVersion: "1.6.0", documentationUrl: "https://doi.org/10.5281/zenodo.22308263" };
+  const publishedHtml = render(module.exports.ReleaseGuideArea, { context: published });
+  assert.match(publishedHtml, /href="https:\/\/zenodo\.org\/records\/22677893">Archived Navigator 1\.0\.0 and installation files for POD 1\.6\.0<\/a>/);
   const privateHtml = render(module.exports.ReleaseGuideArea, { context: { ...release, dataProfile: "reviewer" } });
   assert.match(privateHtml, /<h2>Pipe Organ Dataset<\/h2>/);
   assert.doesNotMatch(privateHtml, /<h1\b/);
@@ -185,4 +199,228 @@ test("terminology collection and term routes each name the active view in a sing
   assertPageHeading(render(collection.exports.VocabularyUsage, { family: "stops" }), "Stops");
   const term = load("vocabularyHub", "/vocab/usage/stops", "?term=Vox+Humana");
   assertPageHeading(render(term.exports.VocabularyUsage, { family: "stops" }), "Vox Humana");
+});
+
+test("the stop-name story title, breadcrumb and FAQ identify the documented location", () => {
+  const path = "/use-cases/regional-organ-stop-names";
+  const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
+  const routeTitle = app.split("\n").find(line => line.includes(`"${path}": "`))?.split('"')[3];
+  assert.equal(routeTitle, "Organ stop names by documented location");
+  for (const [locale, title] of [
+    ["en", "Organ stop names by documented location"],
+    ["de", "Registerbezeichnungen nach Standort laut Quelle"],
+  ]) {
+    const ui = testUiLocale(locale);
+    const story = load("useCases", path, "", {"./uiLocale": {useUiLocale: () => ui}});
+    assertPageHeading(render(story.exports.UseCasesArea), title);
+    assert.equal(publicPageLabel(ui.t, path, "use-cases", routeTitle), title);
+    assert.equal(localizePageFaq(pageFaq(path), ui.t).label, title);
+  }
+});
+
+test("related applications show their names in the breadcrumb and localize card actions", () => {
+  const applications = [
+    ["orgrec", "OrgRec"], ["orgmap", "OrgMap"], ["vao-standard", "VAO Standard"],
+    ["vao-cli", "VAO CLI"], ["vaoxr", "vaoXR"], ["vao-blender", "VAO Blender"],
+    ["vao-unity", "VAO Unity"], ["ontology-network", "MODAVIS Ontology Network"],
+  ];
+  for (const [locale, action] of [["en", "About"], ["de", "Mehr zu"]]) {
+    const ui = testUiLocale(locale);
+    const stubs = {
+      "./uiLocale": { useUiLocale: () => ui },
+      "./uiLabels": { relatedApplicationNames },
+    };
+    const catalogue = render(load("relatedApplications", "/applications", "", stubs).exports.RelatedApplications);
+    for (const [slug, name] of applications) {
+      const path = `/applications/${slug}`;
+      assert.match(catalogue, new RegExp(`href="${path}"`));
+      assert.ok(catalogue.includes(`<span class="application-card-footer">${action} ${name} `), path);
+      assert.equal(publicPageLabel(ui.t, path, "explore", "Explore"), name);
+      assert.equal(publicPageLabel(ui.t, `${path}/`, "explore", "Explore"), name);
+      const detail = render(load("relatedApplications", path, "", stubs).exports.RelatedApplications);
+      assertPageHeading(detail, name);
+    }
+  }
+});
+
+test("virtual instrument aliases retain export resource fragments and history state", async () => {
+  const canonicalPath = "/virtual-instruments/G7T3-YP55-5";
+  const context = "?tab=export&resource=https%3A%2F%2Fw3id.org%2Fmodavis%2Fdataset#catalogue-source";
+  for (const path of ["/virtual-instruments/MDVS%3AVMIN%3AG7T3-YP55-5", `${canonicalPath}/`, canonicalPath]) {
+    const effects = [];
+    const calls = [];
+    const requests = [];
+    const priorHistory = { from: "/virtual-instruments?producer=Pipeloops" };
+    const module = load("virtualInstruments", path, "", {
+      react: {
+        useState: initial => [typeof initial === "function" ? initial() : initial, () => {}],
+        useMemo: read => read(),
+        useRef: current => ({ current }),
+        useEffect: effect => effects.push(effect),
+      },
+      "./api": { publicGetJson: async path => {
+        requests.push(path);
+        return { virtualInstrument: { canonicalUrl: canonicalPath } };
+      } },
+    });
+    module.window.location = new URL(path + context, "https://navigator.test");
+    module.window.addEventListener = () => {};
+    module.window.history = {
+      state: priorHistory,
+      replaceState: (state, _title, url) => calls.push({ state, url }),
+    };
+    module.exports.VirtualInstrumentsArea({ publicProjection: true, releaseContext: null });
+    effects.forEach(effect => effect());
+    await new Promise(setImmediate);
+    assert.equal(requests.length, 1, path);
+    assert.deepEqual(calls, path === canonicalPath ? [] : [{ state: priorHistory, url: canonicalPath + context }], path);
+  }
+});
+
+test("virtual instrument pages distinguish single organs, unresolved evidence and composite specifications", () => {
+  const cases = [
+    ["G7T3-YP55-5", "Papenburg St Antonius Walcker", "E. F. Walcker", "Single real pipe organ", "single_site", null],
+    ["AZS2-DJ7C-C", "1928 E. M. Skinner Dry Edition", "E. M. Skinner", "Single real pipe organ", "single_site", null],
+    ["R0AZ-RB4S-S", "1681 Richborn, Buttforde", "Joachim Richborn", "Single real pipe organ", "single_site", "VS5E-JGHY-Y"],
+    ["CT9X-8CFT-T", "Paramount 341", "Wurlitzer source ranks / Paramount virtual specification", "Composite/extended virtual theatre organ", "multiple_sites", null],
+    ["NSQ8-VXF9-9", "108-V5-S Orgue Abbey, église Saint-Roch", "Abbey", "Modeled virtual instrument", "fictional_or_composite", null],
+  ];
+  for (const [id, title, builder, recordingBasis, type, target] of cases) {
+    const path = `/virtual-instruments/${id}`;
+    const module = load("virtualInstruments", path);
+    const instrument = {
+      id: `MDVS:VMIN:${id}`, title, kind: { recordingBasis }, platforms: { all: [] }, availability: {}, evidence: {},
+      physicalInstrument: { builder, location: { type }, stopsOrRanks: type === "multiple_sites" ? "41 ranks" : null },
+      relationships: { canonicalOrganRelations: [{
+        representedOrganLabel: title,
+        targetOrganMdvsId: target ? `MDVS:ENTY:${target}` : null,
+        targetOrganTitle: target ? "Reformierte Kirche (Marienkirche), Buttforde" : null,
+        resolutionState: target ? "accepted_canonical_organ_relation" : "unresolved_evidence_only",
+      }] },
+    };
+    const html = render(module.PublicVirtualInstrumentDetail, { instrument, releaseVersion: "1.6.0", onBack: () => {} });
+    assertPageHeading(html, title);
+    if (target) {
+      assert.ok(html.includes(`<a href="/organs/${target}">Reformierte Kirche (Marienkirche), Buttforde</a>`));
+      assert.doesNotMatch(html, /No confirmed link/);
+    } else {
+      assert.match(html, /No confirmed link to a specific organ record/);
+      assert.doesNotMatch(html, /href="\/organs\//);
+    }
+    if (type === "multiple_sites") {
+      assert.match(html, /Source instruments and catalogue specification/);
+      assert.match(html, /Source-organ evidence/);
+      assert.match(html, /Stops \/ ranks in catalogue<\/dt><dd>41 ranks<\/dd>/);
+      assert.doesNotMatch(html, /The physical instrument/);
+    } else if (type === "fictional_or_composite") {
+      assert.match(html, /Documented model or inspiration/);
+    } else {
+      assert.match(html, /The physical instrument/);
+    }
+  }
+});
+
+test("a legacy pipe-position reference preserves detail link context on canonicalization", async () => {
+  const organId = "MDVS:ENTY:S8E6-3W8Q-Q";
+  const componentId = "fixture:octave";
+  const referenceId = "pipepos:v1:26a2cb8c2885fb3f00d1e33d8978d887";
+  const canonicalReference = "pipepos:v2:1f9b840da8cec53fbd111fba0dc88a98";
+  const base = `/organs/${encodeURIComponent(organId)}/components/${encodeURIComponent(componentId)}/pipe-positions/`;
+  const canonicalPath = base + encodeURIComponent(canonicalReference);
+  const viewContext = "?lang=de#pipe-position-record";
+  const effects = [];
+  const calls = [];
+  const requests = [];
+  const priorHistory = { from: `/organs/S8E6-3W8Q-Q?tab=specification` };
+  const module = load("PipePositionDetailPage", base + encodeURIComponent(referenceId), "", {
+    react: {
+      useState: initial => [initial, () => {}],
+      useMemo: read => read(),
+      useEffect: effect => effects.push(effect),
+    },
+    "./api": { fetchFunctionalPipePositionDetail: async (...ids) => {
+      requests.push(ids);
+      return { canonicalPath, position: { label: "Octave 4′ · C4" } };
+    } },
+  });
+  module.window.location = new URL(base + encodeURIComponent(referenceId) + viewContext, "https://navigator.test");
+  module.window.history = { state: priorHistory, replaceState: (state, _title, url) => calls.push({ state, url }) };
+  module.exports.PipePositionDetailPage({ organId, componentId, referenceId });
+  effects.forEach(effect => effect());
+  await new Promise(setImmediate);
+  assert.deepEqual(requests, [[organId, componentId, referenceId]]);
+  assert.deepEqual(calls, [{ state: priorHistory, url: canonicalPath + viewContext }]);
+});
+
+test("temperament citations distinguish shared BDO commentary from publication links", () => {
+  const commentary = "https://bund-deutscher-orgelbaumeister.de/stimmungen/data/2hKi2.htm";
+  const projection = {
+    id: "2hKi2", title: "Kirnberger 2", source: { key: "bdo_tuning_systems" },
+    precision: { label: "Rounded" }, commentary: { available: true }, centValues: [], toneOrder: [], toneRows: [],
+    derivedIntervals: { fifths: [], majorThirds: [], absoluteCents: [], relativeToA: [] },
+    literature: ["Lange", "Kelletat", "Dupont", "Devie", "Tessmer"].map((author, index) => ({
+      citationText: author, entityId: `ent:bdo_tuning_systems:2hKi2:literature:${index}`,
+      sourceUrl: commentary, sourcePath: `commentary.literature_entries[${index}]`, sourcePageIsProvenance: true,
+    })),
+  };
+  const directUrl = "https://publisher.example.test/literature/reference";
+  const directCitation = { citationText: "Publication link fixture", sourceUrl: directUrl, sourcePageIsProvenance: false };
+  for (const [locale, commentaryLabel, directLabel] of [
+    ["en", "BDO commentary citing these works", "Open publication link"],
+    ["de", "BDO-Erläuterungen mit diesen Literaturangaben", "Link zur Publikation öffnen"],
+  ]) {
+    for (const publicProjection of [true, false]) {
+      let stateIndex = 0;
+      const record = { ...projection, publicProjection, literature: [...projection.literature, directCitation] };
+      const module = load("Temperaments", "/temperaments/2hKi2", "?tab=technical", {
+        react: {
+          useState: initial => [stateIndex++ === 1 ? record : typeof initial === "function" ? initial() : initial, () => {}],
+          useRef: current => ({ current }),
+          useEffect: () => {},
+        },
+        "./uiLocale": { useUiLocale: () => testUiLocale(locale) },
+        "./routeParameters": { positiveRouteInt: () => 0 },
+        "./temperamentOccurrences": { temperamentCatalogueHref: () => "/temperaments", occurrenceScope: () => "all" },
+        "./formatting": { formatInteger: value => String(value) },
+      });
+      const html = render(module.exports.TemperamentDetailPage, { tuningId: "2hKi2" });
+      assert.equal(html.split(`href="${commentary}"`).length - 1, 1);
+      assert.ok(html.includes(`>${commentaryLabel}</a>`));
+      assert.ok(html.includes(`href="${directUrl}" target="_blank" rel="noreferrer">${directLabel}</a>`));
+      for (const item of projection.literature) assert.ok(html.includes(`<strong>${item.citationText}</strong>`));
+      assert.equal(html.includes("commentary.literature_entries[0]"), !publicProjection);
+    }
+  }
+});
+
+test("each Connoisseur catalogue row links to its own distributor product and SKU", () => {
+  const module = load("virtualInstruments", "/virtual-instruments/T8ST-CSD8-8");
+  const historicPublisher = "https://www.keymediaproductions.com/";
+  const sourceUrls = ["https://www.hauptwerk.com/instruments/", historicPublisher];
+  const editions = [
+    ["T8ST-CSD8-8", "3-11", "KMP-CS-311", "3d1e47db17fa060df02e46844db413868ce60f5383141aa0c3da7586182c155f"],
+    ["3Q9S-HFNV-V", "3-19", "KMP-CS-319", "daea48962dec2cf4a3accf76d003935395a935b1f2719888025aea46b2fb8cf8"],
+    ["3VDP-22ED-D", "3-27", "KMP-CS-327", "353d0018da30c23e128abb0aba1bbf2ebb7ee2a44d6ba26252cc138500d2f1f1"],
+    ["ZCR8-7X32-2", "3-35", "KMP-CS-335", "47483eba384e6a83d0681a9696a51c89caa9cb6836c07bfd09f2ca7f33f91c68"],
+  ];
+  const view = (instrument) => render(module.PublicVirtualInstrumentDetail, { instrument, releaseVersion: "1.6.0", onBack: () => {} });
+  for (const [id, edition, sku, rowSha256] of editions) {
+    const instrument = {
+      id: `MDVS:VMIN:${id}`, title: `Connoisseur Series ${edition}`, producer: "KeyMedia Productions",
+      kind: {}, platforms: { all: [] }, availability: {}, physicalInstrument: { location: {} },
+      relationships: { canonicalOrganRelations: [] }, evidence: { rowSha256, sourceUrls },
+    };
+    const html = view(instrument);
+    assert.ok(html.includes(`<dt>Distributor SKU</dt><dd>${sku}</dd>`));
+    const products = [...html.matchAll(/href="(https:\/\/www\.hauptwerk\.com\/hauptwerk-store\/[^"]+)"[^>]*>Hauptwerk Store product page/g)];
+    assert.deepEqual(products.map(match => match[1]), [`https://www.hauptwerk.com/hauptwerk-store/keymedia-productions-connoisseur-series-${edition}/`]);
+    const provenance = html.match(/<summary>Source links recorded in the dataset<\/summary>(.*?)<\/details>/)?.[1];
+    for (const url of sourceUrls) assert.ok(provenance?.includes(`href="${url}"`));
+    const changedRow = view({ ...instrument, evidence: { ...instrument.evidence, rowSha256: editions.find(([other]) => other !== id)[3] } });
+    const differentRecord = view({ ...instrument, id: "MDVS:VMIN:UNREVIEWED" });
+    for (const unreviewed of [changedRow, differentRecord]) {
+      assert.doesNotMatch(unreviewed, /Hauptwerk Store product page|Distributor SKU/);
+      assert.ok(unreviewed.includes(`href="${historicPublisher}"`));
+    }
+  }
 });

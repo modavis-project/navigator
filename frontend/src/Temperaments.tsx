@@ -352,6 +352,9 @@ export function TemperamentDetailPage({ tuningId }: { tuningId: string }) {
   const tabListRef = useRef<HTMLDivElement>(null);
   const catalogueHref = temperamentCatalogueHref(new URLSearchParams(window.location.search).get("return_to"));
   const publicProjection = Boolean(record?.publicProjection);
+  const citationCommentaries = [...new Set(record?.literature.flatMap(item =>
+    item.sourcePageIsProvenance && item.sourceUrl ? [item.sourceUrl] : [],
+  ))];
   useEffect(() => {
     let cancelled = false;
     setRecord(null);
@@ -537,16 +540,25 @@ export function TemperamentDetailPage({ tuningId }: { tuningId: string }) {
               <p className="notice">{t("tuning.detail.noCitations", "No literature references were projected for this temperament.", "Zu dieser Stimmung stehen in dieser Ansicht keine Literaturangaben zur Verfügung.")}</p>
             ) : (
               <div className="temperament-literature-list">
-                {record.literature.map((item, index) => (
-                  <article key={`${item.entityId || item.citationText || "citation"}:${index}`}>
+                {citationCommentaries.length > 0 && <div className="research-evidence-actions">
+                  {citationCommentaries.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer">
+                    {citationCommentaries.length === 1
+                      ? t("tuning.citation.commentary", "BDO commentary citing these works", "BDO-Erläuterungen mit diesen Literaturangaben")
+                      : t("tuning.citation.commentaryNumber", "BDO citation commentary {number}", "BDO-Erläuterungen zu den Literaturangaben {number}", { number: index + 1 })}
+                  </a>)}
+                </div>}
+                {record.literature.map((item, index) => {
+                  const publicationUrl = item.sourcePageIsProvenance ? null : item.sourceUrl;
+                  const referenceUrl = !publicProjection && item.entityId ? `/source/${encodeURIComponent(item.entityId)}` : null;
+                  return <article key={`${item.entityId || item.citationText || "citation"}:${index}`}>
                     <strong>{item.citationText || item.entityId || "Citation"}</strong>
-                    <span>{item.sourcePath || "literature"}</span>
-                    <div className="research-evidence-actions">
-                      {item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noreferrer">{t("tuning.detail.openSource", "Open source", "Quelle öffnen")}</a>}
-                      {!publicProjection && item.entityId && <a href={`/source/${encodeURIComponent(item.entityId)}`}>Reference entity</a>}
-                    </div>
-                  </article>
-                ))}
+                    {!publicProjection && item.sourcePath && <span>{item.sourcePath}</span>}
+                    {(publicationUrl || referenceUrl) && <div className="research-evidence-actions">
+                      {publicationUrl && <a href={publicationUrl} target="_blank" rel="noreferrer">{t("tuning.citation.publication", "Open publication link", "Link zur Publikation öffnen")}</a>}
+                      {referenceUrl && <a href={referenceUrl}>{t("tuning.citation.entity", "Reference entity", "Referenzeintrag")}</a>}
+                    </div>}
+                  </article>;
+                })}
               </div>
             )}
           </section>

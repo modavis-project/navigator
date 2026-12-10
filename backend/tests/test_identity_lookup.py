@@ -1,5 +1,6 @@
 from contextlib import closing, contextmanager
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -8,10 +9,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from navigator_app import db
+from navigator_app import db, identity_ledger
 from navigator_app.config import Settings, load_settings
 from navigator_app.fixture_contract import AUTHORITY, RELEASE
-from navigator_app.identity_ledger import IdentityLedgerResolver
+from navigator_app.identity_ledger import IdentityLedgerError, IdentityLedgerResolver
 from navigator_app.identity_lookup import build_lookup, lookup_path, sha256_file
 from navigator_app.public_repository import PublicReleaseRepository
 from navigator_app.uri_policy import UriPolicy
@@ -26,6 +27,51 @@ ORGAN = "MDVS:ENTY:TEST-0001-A"
 
 def make_ledger(path):
     return build_ledger(path, json.loads((FIXTURE / "records.json").read_text()))
+
+
+def test_shared_ledger_checks_file_fixity_once_and_rejects_later_changes(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger.sqlite"
+    expected = make_ledger(ledger)
+    hashed = []
+
+    def measured_sha(path):
+        hashed.append(path)
+        return sha256_file(path)
+
+    monkeypatch.setattr(identity_ledger, "sha256_file", measured_sha)
+    left = IdentityLedgerResolver(ledger, policy=POLICY, expected_sha256=expected)
+    right = IdentityLedgerResolver(ledger, policy=POLICY, expected_sha256=expected)
+    assert left.resolve(ORGAN) == right.resolve(ORGAN)
+    with pytest.raises(IdentityLedgerError, match="SHA-256 does not match"):
+        IdentityLedgerResolver(ledger, policy=POLICY, expected_sha256="0" * 64)
+    assert hashed == [ledger]
+
+    previous = ledger.stat()
+    with closing(sqlite3.connect(ledger)) as connection, connection:
+        connection.execute("UPDATE metadata SET value='modified' WHERE key='release'")
+    os.utime(ledger, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+    assert ledger.stat().st_size == previous.st_size
+    with pytest.raises(IdentityLedgerError, match="SHA-256 does not match"):
+        IdentityLedgerResolver(ledger, policy=POLICY, expected_sha256=expected)
+    assert hashed == [ledger, ledger]
+
+
+def test_ledger_change_during_verification_does_not_cache_a_digest(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger.sqlite"
+    expected = make_ledger(ledger)
+    replacement = tmp_path / "changed.sqlite"
+    make_ledger(replacement)
+    with closing(sqlite3.connect(replacement)) as connection, connection:
+        connection.execute("INSERT INTO metadata VALUES ('extra', 'modified')")
+
+    def replace_after_hash(path):
+        digest = sha256_file(path)
+        replacement.replace(path)
+        return digest
+
+    monkeypatch.setattr(identity_ledger, "sha256_file", replace_after_hash)
+    with pytest.raises(IdentityLedgerError, match="changed during SHA-256 verification"):
+        IdentityLedgerResolver(ledger, policy=POLICY, expected_sha256=expected)
 
 
 def test_indexed_lookup_preserves_case_and_bypasses_the_full_scan(tmp_path, monkeypatch):
@@ -70,6 +116,47 @@ def test_indexed_lookup_preserves_case_and_bypasses_the_full_scan(tmp_path, monk
     assert resolver.resolve("MDVS:ENTY:MISSING-A") is None
     assert any("SELECT * FROM identifier WHERE identifier_value =" in query for query in queries)
     assert not any("SELECT * FROM identifier WHERE" in query and "NOCASE" in query for query in queries)
+
+
+def test_registered_targets_follow_retained_ids_and_skip_local_binding_scans(tmp_path, monkeypatch):
+    path = tmp_path / "ledger.sqlite"
+    make_ledger(path)
+    retained = "MDVS:ENTY:TEST-F10W-1"
+    missing = "MDVS:LOCN:TEST-F10W-1"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute(
+            "INSERT INTO identifier VALUES (?, 'ENTY', 'TEST-F10W-1', 'mdvs-v1', 'identity', ?, 'organ', ?, ?, 'prepared')",
+            (retained, POLICY.identity_uri(retained), POLICY.human_route("organ", retained), "Retained identity"),
+        )
+        connection.execute(
+            "INSERT INTO relation VALUES ('alias', ?, ?, 'merged_into', 'active', ?, NULL, NULL, '{}')",
+            (retained, ORGAN, RELEASE),
+        )
+        connection.execute(
+            """INSERT INTO binding VALUES ('local', ?, 'fixture', 'organ', 'old', ?,
+                'legacy_identifier', 'organ', ?, NULL, NULL, 'active')""",
+            (ORGAN, missing, RELEASE),
+        )
+    resolver = IdentityLedgerResolver(path, policy=POLICY)
+    original_connect = resolver._connect
+    queries = []
+
+    @contextmanager
+    def trace_connections():
+        with original_connect() as connection:
+            connection.set_trace_callback(queries.append)
+            yield connection
+
+    monkeypatch.setattr(resolver, "_connect", trace_connections)
+    assert resolver.registered_target(retained) == (ORGAN, False)
+    assert resolver.registered_target(missing) is None
+    assert not any("binding" in query or "NOCASE" in query for query in queries)
+    assert resolver.resolve(missing)["identityMdvsId"] == ORGAN
+
+    for state in ("retired", "tombstoned"):
+        with closing(sqlite3.connect(path)) as connection, connection:
+            connection.execute("UPDATE identifier SET publication_state = ? WHERE identifier_value = ?", (state, ORGAN))
+        assert resolver.registered_target(retained) == (ORGAN, True)
 
 
 def test_case_collisions_and_redirects_preserve_existing_resolution(tmp_path):

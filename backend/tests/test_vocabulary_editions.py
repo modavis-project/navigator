@@ -59,11 +59,34 @@ def test_concert_cross_references_both_source_schemes_and_preserves_usage():
     assert output['readerHref'] == '/vocab/activity-types/concert'
     assert output['editionLabels']['de'] == 'Konzert'
     assert len(output['otherVocabularies']) == 2
+    _, source_snapshot = load_edition('musixplora')
     for link in output['otherVocabularies']:
         assert link['relation'] == 'related'
-        target = client.get('/api' + link['href']).json['term']
-        assert target['otherVocabularies'][0]['href'] == output['readerHref']
-        assert target['otherVocabularies'][0]['relation'] == 'related'
+        assert link['snapshot'] == source_snapshot
+        target = client.get('/api' + link['href'] + '?snapshot=' + source_snapshot).json['term']
+        reciprocal, = target['otherVocabularies']
+        assert reciprocal['href'] == output['readerHref']
+        assert reciprocal['relation'] == 'related'
+        assert 'snapshot' not in reciprocal  # This is a POD-backed concept, not an edition-term URL.
+
+
+def test_contextual_links_pin_the_editorial_edition_without_changing_download_bytes():
+    client, _ = catalogue()
+    incoming = client.get('/api/vocab/musixplora/contribution-role/04.02.02.').json
+    link, = incoming['term']['otherVocabularies']
+    assert link['relation'] == 'contextual'
+    assert link['href'] == '/vocab/editions/modavis/person-terms/activity-role.restorer'
+    target_edition = client.get('/api/vocab/editions/modavis').json
+    assert link['snapshot'] == target_edition['contentSha256']
+    endpoint = link['href'].replace('/vocab/editions/', '/api/vocab/edition-terms/', 1)
+    assert client.get(endpoint + '?snapshot=' + link['snapshot']).json['term']['labels']['de'] == 'Restauratorin oder Restaurator'
+    for edition, checksum in [
+        (incoming['edition'], '4829886710a1c3393b5dadde085e0907a1fe44af825963bbdac9d8268fb87b45'),
+        (target_edition, 'c667d2736d506c76e401214faf9600692fb0aebdf35e47fc03af9c0d9a26f932'),
+    ]:
+        artifact = client.get(next(item['href'] for item in edition['formats'] if item['format'] == 'json'))
+        assert artifact.status_code == 200 and sha256(artifact.data).hexdigest() == checksum
+        assert 'links' in artifact.json
 
 
 def test_musixplora_source_rights_search_forms_and_resolvable_identifiers():

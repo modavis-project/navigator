@@ -50,8 +50,9 @@ export function PipePositionDetailPage({
         if (cancelled) return;
         setDetail(result);
         document.title = `${result.position.label} | MODAVIS Navigator`;
-        if (result.canonicalPath && result.canonicalPath !== window.location.pathname) {
-          window.history.replaceState({}, "", result.canonicalPath);
+        const { pathname, search, hash } = window.location;
+        if (result.canonicalPath && result.canonicalPath !== pathname) {
+          window.history.replaceState(window.history.state, "", `${result.canonicalPath}${search}${hash}`);
         }
       })
       .catch((cause: Error) => {

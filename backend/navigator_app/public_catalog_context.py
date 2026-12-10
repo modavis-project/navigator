@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from .db import connect
 from .public_relocations import movement_context, transfer_endpoints
+from .uri_policy import ResourceUriFactory
 
 SCHEMA = "release_1_5_public"
 CONTRACT = "modavis.public-catalog-context/v1"
@@ -23,6 +24,16 @@ def decoded(value, fallback):
 
 def catalogue_path(mdvs_id: str, kind: str) -> str:
     return f"/{kind}/{quote(mdvs_id.rsplit(':', 1)[-1], safe='-._~')}"
+
+
+def _virtual_instrument_source(record):
+    evidence = record.get("evidence") or {}
+    source_key = evidence.get("sourceKey")
+    return {
+        "id": f"vmi-source:{source_key or 'catalog'}:{record['id']}",
+        "source": source_key or "virtual instrument catalog",
+        "url": evidence.get("sourceUrl"),
+    }
 
 
 class PublicCatalogContext:
@@ -668,11 +679,7 @@ class PublicCatalogContext:
                     "detailRowSha256": row.get("detail_row_sha256"),
                 })
                 evidence = record.get("evidence") or {}
-                record["sources"] = [{
-                    "id": f"vmi-source:{evidence.get('sourceKey') or 'catalog'}:{record['id']}",
-                    "source": evidence.get("sourceKey") or "virtual instrument catalog",
-                    "url": evidence.get("sourceUrl"),
-                }] if evidence else []
+                record["sources"] = [_virtual_instrument_source(record)] if evidence else []
             return record
         return None
 
@@ -764,16 +771,28 @@ class PublicCatalogContext:
             items = [{**item, "structuredJsonUrl": f"/api/public/sources/{quote(item['id'], safe='')}/structured.json"} for item in place.get("sources") or []]
             return {"contract": EXPORT_CONTRACT, "entityKind": kind, "mdvsId": place.get("mdvsId"), "items": items, "total": len(items),
                     "rightsBoundary": {"rawPayloadIncluded": False, "sourceProseIncluded": False}}
+        if kind == "virtual_instrument":
+            record = self.get_virtual_instrument(identifier)
+            if not record:
+                return None
+            evidence = record.get("evidence") or {}
+            items = []
+            if any(evidence.get(key) for key in ("sourceKey", "sourceUrl", "sourceUrls")):
+                source = _virtual_instrument_source(record)
+                uri = ResourceUriFactory.for_release(self.policy).resource_uri("source-record", stable_key=source["id"])
+                items.append({
+                    "sourceRecordId": source["id"],
+                    "sourceKey": evidence.get("sourceKey") or "catalog",
+                    "sourceUrl": source["url"],
+                    "sourceUrls": evidence.get("sourceUrls") or [],
+                    "sourceRowSha256": evidence.get("rowSha256"),
+                    "researchDate": evidence.get("researchDate"),
+                    "structuredJsonUrl": "/api/public/resources?uri=" + quote(uri, safe=""),
+                })
+            return {"contract": EXPORT_CONTRACT, "entityKind": kind, "mdvsId": record["id"], "items": items, "total": len(items),
+                    "rightsBoundary": {"rawPayloadIncluded": False, "sourceProseIncluded": False}}
         return {"contract": EXPORT_CONTRACT, "entityKind": kind, "mdvsId": identifier, "items": [], "total": 0,
                 "rightsBoundary": {"rawPayloadIncluded": False, "sourceProseIncluded": False}}
-
-    def _literature_access_links(self, identifier):
-        if not self._has_catalog_context():
-            return []
-        with connect(self.settings) as conn:
-            rows = conn.execute(f"SELECT url,link_kind,provider,verified_at FROM {SCHEMA}.literature_access_link WHERE literature_id=%(id)s ORDER BY CASE WHEN link_kind='public_pdf' THEN 0 ELSE 1 END,link_id", {"id": identifier}).fetchall()
-        return [{"url": row["url"], "label": "Open digitized page" if row["link_kind"] == "iiif_viewer" else "Read or download PDF", "kind": row["link_kind"],
-                 "verifiedAt": row["verified_at"], "access": "public"} for row in rows]
 
     @lru_cache(maxsize=1)
     def _public_vocabulary(self):

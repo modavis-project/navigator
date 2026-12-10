@@ -78,6 +78,19 @@ INHERITED_IDENTITY_LEDGER = {
     "1.6.0": ("1.5.5", "8be027fddeb9597141ac87b28be028afdced18b1f5423cf9f629673dd8167192"),
 }
 GDO_LITERATURE_CATALOG_URL = "https://www.gdo.de/recherchen/literaturdatenbank"
+# The University of Vienna endpoint requires authentication. The GdO's
+# instrument working group identifies the exact edition in its bibliography.
+LITERATURE_ACCESS_WITHDRAWAL = {
+    "withdrawn_literature_id": "gdo-lit-0f3d5a8e234ecbe4",
+    "withdrawn_file_url": "https://utheses-gateway.univie.ac.at/api/document/get/file/22808",
+}
+LITERATURE_EXACT_CATALOGUE_URL = "https://harmonium.gdo.de/recherchen/buecher/das-harmonium-in-deutschland"
+LITERATURE_ACCESS_AVAILABLE = """(link.literature_id, link.url)
+    is distinct from (%(withdrawn_literature_id)s, %(withdrawn_file_url)s)"""
+LITERATURE_DIGITIZED = f"""(publication.iiif_manifest_url is not null or exists(
+    select 1 from {SCHEMA}.literature_access_link link
+    where link.literature_id=publication.literature_id and {LITERATURE_ACCESS_AVAILABLE}
+))"""
 COMPONENT_GROUP_IDS = {
     "division": "divisions",
     "stop": "stops",
@@ -433,9 +446,12 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             conn.execute("select 1").fetchone()
 
     def release_context(self) -> dict[str, Any]:
+        from .area_selection_export import POD_CITATIONS
+
         active = self.policy.publication_state == "active"
         fixture = (validate_fixture(self.settings, self.policy, self._metadata())
                    if self.source_release_version == FIXTURE_RELEASE else None)
+        citation = POD_CITATIONS.get(self.policy.release_version) if active and fixture is None else None
         return {
             **({"fixture": fixture, "contentSha256": fixture["inputSha256"]} if fixture else {}),
             "releaseVersion": self.policy.release_version,
@@ -452,7 +468,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "usageScope": "Structured public pipe-organ records",
             "readOnly": True,
             "guideUrl": "/about/release",
-            "documentationUrl": "",
+            "documentationUrl": f"https://doi.org/{citation['doi']}" if citation else "",
             "documentationPolicy": "Citation and download information is distributed with the dataset record.",
             "title": "About the MODAVIS Pipe Organ Dataset",
             "summary": (
@@ -1928,7 +1944,9 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "publisher": row.get("publisher_or_institution"),
             "place": row.get("place"),
             "pages": pages,
-            "sourceUrl": _public_literature_source_url(row.get("source_url")),
+            "sourceUrl": LITERATURE_EXACT_CATALOGUE_URL
+            if row["literature_id"] == LITERATURE_ACCESS_WITHDRAWAL["withdrawn_literature_id"]
+            else _public_literature_source_url(row.get("source_url")),
             "authors": authors if isinstance(authors, list) else [],
             "externalIds": {"MODAVIS": row["mdvs_id"]},
             "reviewFlags": [],
@@ -1953,6 +1971,27 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "publicProjection": True,
             "depthAvailable": False,
         }
+
+    @staticmethod
+    def _read_literature_access(connection, literature_ids):
+        if not literature_ids:
+            return {}
+        rows = connection.execute(
+            f"""select link.literature_id, link.url, link.link_kind, link.provider, link.verified_at
+                from {SCHEMA}.literature_access_link link
+                where link.literature_id=any(%(ids)s) and {LITERATURE_ACCESS_AVAILABLE}
+                order by link.literature_id, case when link.link_kind='public_pdf' then 0 else 1 end, link.link_id""",
+            {**LITERATURE_ACCESS_WITHDRAWAL, "ids": literature_ids},
+        ).fetchall()
+        links = defaultdict(list)
+        for row in rows:
+            links[row["literature_id"]].append({
+                "url": row["url"],
+                "label": "Open digitized page" if row["link_kind"] == "iiif_viewer" else "Read or download PDF",
+                "kind": row["link_kind"], "provider": row.get("provider"),
+                "verifiedAt": row["verified_at"], "access": "public",
+            })
+        return links
 
     def _literature_facets(self) -> dict[str, Any]:
         with self._literature_facets_cache_lock:
@@ -1998,16 +2037,11 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                         group by venue order by count desc, venue limit 100"""
                 ).fetchall()
                 digitized = conn.execute(
-                    f"""select
-                               count(*) filter(where publication.iiif_manifest_url is not null or exists(
-                                   select 1 from {SCHEMA}.literature_access_link link
-                                   where link.literature_id=publication.literature_id
-                               ))::int as available,
-                               count(*) filter(where publication.iiif_manifest_url is null and not exists(
-                                   select 1 from {SCHEMA}.literature_access_link link
-                                   where link.literature_id=publication.literature_id
-                               ))::int as unavailable
-                        from {SCHEMA}.literature_publication publication"""
+                    f"""select count(*) filter(where available)::int as available,
+                               count(*) filter(where not available)::int as unavailable
+                        from (select {LITERATURE_DIGITIZED} as available
+                              from {SCHEMA}.literature_publication publication) classified""",
+                    LITERATURE_ACCESS_WITHDRAWAL,
                 ).fetchone()
             self._literature_facets_cache = {
                 "collections": [
@@ -2075,15 +2109,8 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                 params[key] = literal_pattern(value) if key in {"author", "venue"} else value
                 clauses.append(expression)
         if digitized is not None:
-            access_clause = (
-                f"exists(select 1 from {SCHEMA}.literature_access_link access_link "
-                "where access_link.literature_id=literature_publication.literature_id)"
-            )
-            clauses.append(
-                f"(iiif_manifest_url is not null or {access_clause})"
-                if digitized else
-                f"(iiif_manifest_url is null and not {access_clause})"
-            )
+            clauses.append(LITERATURE_DIGITIZED if digitized else f"not {LITERATURE_DIGITIZED}")
+            params.update(LITERATURE_ACCESS_WITHDRAWAL)
         where = "where " + " and ".join(clauses) if clauses else ""
         order = {
             "title": "lower(title), literature_id",
@@ -2093,31 +2120,17 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         }.get(sort, "publication_year desc nulls last, lower(title), literature_id")
         with connect(self.settings) as conn:
             total = conn.execute(
-                f"select count(*)::int as count from {SCHEMA}.literature_publication {where}", params
+                f"select count(*)::int as count from {SCHEMA}.literature_publication publication {where}", params
             ).fetchone()["count"]
             rows = conn.execute(
-                f"select * from {SCHEMA}.literature_publication {where} order by {order} limit %(limit)s offset %(offset)s",
+                f"""select * from {SCHEMA}.literature_publication publication {where}
+                    order by {order} limit %(limit)s offset %(offset)s""",
                 params,
             ).fetchall()
-            literature_ids = [row["literature_id"] for row in rows]
-            access_rows = conn.execute(
-                f"""SELECT literature_id,url,link_kind,provider,verified_at
-                    FROM {SCHEMA}.literature_access_link
-                    WHERE literature_id=ANY(%(ids)s)
-                    ORDER BY literature_id,CASE WHEN link_kind='public_pdf' THEN 0 ELSE 1 END,link_id""",
-                {"ids": literature_ids},
-            ).fetchall() if literature_ids else []
-        links_by_literature: dict[str, list[dict[str, Any]]] = {}
-        for access in access_rows:
-            links_by_literature.setdefault(str(access["literature_id"]), []).append({
-                "url": access["url"],
-                "label": "Open digitized page" if access["link_kind"] == "iiif_viewer" else "Read or download PDF",
-                "kind": access["link_kind"], "provider": access.get("provider"),
-                "verifiedAt": access["verified_at"], "access": "public",
-            })
+            links_by_literature = self._read_literature_access(conn, [row["literature_id"] for row in rows])
         return {
             "mode": "surface", "items": [
-                self._literature_summary(row, links_by_literature.get(str(row["literature_id"]), []))
+                self._literature_summary(row, links_by_literature.get(row["literature_id"]))
                 for row in rows
             ],
             "total": total, "limit": limit, "offset": offset, "sort": sort,
@@ -2140,13 +2153,14 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                     limit 1""",
                 {"value": value},
             ).fetchone()
-        if not row:
-            return None
-        detail = self._literature_summary(row)
+            if not row:
+                return None
+            identifier = row["literature_id"]
+            links = self._read_literature_access(conn, [identifier]).get(identifier) if self._has_catalog_context() else None
+        detail = self._literature_summary(row, links)
         identity = self.resolve_mdvs_id(row["mdvs_id"])
         detail.update({
             "identifierUri": identity.get("canonicalUri") if identity else None,
-            "publicAccessLinks": self._literature_access_links(row["literature_id"]),
             "mode": "surface", "citationText": None, "publicationDetails": None,
             "notes": None, "classificationMethod": row.get("classification_method"),
             "container": {

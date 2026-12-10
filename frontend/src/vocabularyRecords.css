@@ -27,6 +27,7 @@
 .vr-list-controls label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .8rem; color: #5b6b60; }
 .vr-list-controls select { min-height: 40px; font: inherit; color: #294c36; background: #fff; border: 1px solid #c7d2c8; border-radius: 6px; padding: 6px 24px 6px 8px; }
 .vr-note { font-size: .83rem; color: #58675d; }
+.vr-results { scroll-margin-block-start: 88px; }
 .vr-section-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 18px; justify-content: space-between; margin: 24px 0 8px; }
 .vr-section-title p { font-size: .8rem; color: #5b6b60; margin-bottom: 8px; }
 .vr-record-list { list-style: none; padding: 0; margin: 0; border-top: 1px solid #dce3db; }

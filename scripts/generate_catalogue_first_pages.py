@@ -4,7 +4,9 @@ import argparse
 from collections.abc import Sequence
 import json
 from pathlib import Path
+import re
 import sys
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -20,6 +22,7 @@ PAGES = {
     "literature": ("/api/literature?mode=surface&limit=20&sort=newest", 20),
     "temperaments": ("/api/temperaments?mode=surface&limit=6", 6),
     "virtual-instruments": ("/api/virtual-instruments?limit=12&offset=0&independently_distributed=yes", 12),
+    "stop-wordings": ("/api/vocab/usage/stops", 30),
 }
 PUBLIC_LIST_FACETS = {
     "scores": ("collections", "formats", "evidence", "analysis"),
@@ -31,6 +34,7 @@ PUBLIC_LIST_DEFAULTS = {
     "scores": {"mode": "surface", "sort": "analyzed"},
     "literature": {"mode": "surface", "sort": "newest"},
     "temperaments": {"mode": "surface"},
+    "stop-wordings": {"family": "stops", "query": "", "sort": "frequency"},
 }
 PUBLIC_LIST_ROW_FIELDS = {
     "scores": {"scoreId": str, "collection": dict, "formats": list},
@@ -82,7 +86,13 @@ def generate(origin: str, release: str, output: Path, *, pages: Sequence[str] | 
     packets = {}
     for page in selected:
         path, limit = PAGES[page]
-        result = read(path)
+        try:
+            result = read(path)
+        except HTTPError as error:
+            if page == "stop-wordings" and pages is None and error.code in {404, 503}:
+                # The research workbench may be unavailable on this deployment.
+                continue
+            raise
         if not isinstance(result, dict):
             raise ValueError(f"The {page} response is incomplete")
         total, items = result.get("total"), result.get("items")
@@ -108,10 +118,23 @@ def generate(origin: str, release: str, output: Path, *, pages: Sequence[str] | 
             raise ValueError(f"The {page} response is missing catalogue row fields")
         if page == "scores" and any(item.get("evidenceStrength") != "strong" for item in items):
             raise ValueError("The scores response includes editions outside the default evidence filter")
+        if page == "stop-wordings" and (
+            not re.fullmatch(r"[a-f0-9]{64}", before["readSnapshot"])
+            or result.get("publicCoreSha256") != binding["publicCoreSha256"]
+            or result.get("hasMore") is not (total > limit)
+            or any(not isinstance(result.get(key), str) for key in ("title", "group", "description"))
+            or any(not isinstance(item.get("key"), str) or not isinstance(item.get("label"), str)
+                   or type(item.get("occurrences")) is not int or item["occurrences"] <= 0
+                   or not isinstance(item.get("href"), str) or not item["href"].startswith("/vocab/usage/stops?")
+                   for item in items)
+        ):
+            raise ValueError("The stop wording page has invalid rows or snapshot binding")
         packets[page] = {
             "version": CATALOGUE_PAGE_VERSION, "catalogueSnapshot": digest,
             "page": page, "response": result,
         }
+        if page == "stop-wordings":
+            packets[page]["readSnapshot"] = before["readSnapshot"]
     if "organs" in packets:
         try:
             facet_response = read("/api/organs/facets", timeout=5)

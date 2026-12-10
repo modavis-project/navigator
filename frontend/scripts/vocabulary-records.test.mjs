@@ -6,6 +6,7 @@ import vm from "node:vm";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { testUiLocale } from "./ui-locale-test-support.mjs";
 
 const require = createRequire(import.meta.url);
 const source = readFileSync(new URL("../src/vocabularyRecords.tsx", import.meta.url), "utf8");
@@ -14,9 +15,8 @@ const compiled = ts.transpileModule(source, { compilerOptions: {
 } }).outputText;
 class PublicReadError extends Error { constructor(message, status) { super(message); this.status = status; } }
 const pin = "a".repeat(64);
-function load(react = React) {
-  const shared = {URL, URLSearchParams, AbortController, DOMException, Error,
-    window: { location: { origin: "https://navigator.test", pathname: "/vocab/activities", search: "" } }};
+function load(react = React, locale, window = { location: new URL("https://navigator.test/vocab/activities"), history: { state: null } }) {
+  const shared = { URL, URLSearchParams, AbortController, DOMException, Error, window };
   const modules = new Map();
   let readerContext;
   function local(name) {
@@ -26,6 +26,7 @@ function load(react = React) {
     const code = name === "vocabularyRecords" ? compiled : ts.transpileModule(readFileSync(file, "utf8"), {compilerOptions: {target: ts.ScriptTarget.ES2022,module: ts.ModuleKind.CommonJS,jsx: ts.JsxEmit.ReactJSX}}).outputText;
     const context = {...shared, exports,
       require: id => id === "react" ? react : id === "./requestCache" ? {PublicReadError}
+        : id === "./uiLocale" && locale ? { useUiLocale: () => testUiLocale(locale) }
         : id === "./api" ? {publicGetJson: () => {throw new Error("Unexpected request");}}
         : id.endsWith(".css") ? {} : id.startsWith("./") ? local(id.slice(2)) : require(id)};
     vm.runInNewContext(code, context);
@@ -57,6 +58,20 @@ test("URL search, paging, recorded language and exact snapshot are retained", ()
   assert.equal(url.searchParams.get("offset"), null);
   assert.equal(url.searchParams.get("snapshot"), pin);
   assert.equal(url.searchParams.get("language_code"), "de");
+});
+
+test("activity reader restores a suggestion draft only on the originating pinned vocabulary URL", () => {
+  const location = new URL(`https://navigator.test/vocab/activity-types?q=repair&limit=15&snapshot=${pin}`);
+  const history = { state: { activityVocabularyDraft: { page: location.href, value: "Ablehn" } } };
+  const loader = load(React, undefined, { location, history }).exports;
+  const props = {
+    scheme: { ...scheme, code: "modavis_activity_types" },
+    list: { items: [], total: 0, offset: 0, limit: 15 },
+    query: loader.parseVocabularyReadingQuery(location.search),
+  };
+  assert.match(render(loader.VocabularySchemeReading, props), /value="Ablehn"/);
+  location.searchParams.set("snapshot", "b".repeat(64));
+  assert.match(render(loader.VocabularySchemeReading, props), /value="repair"/);
 });
 
 test("malformed, repeated, empty pins and unsupported query operands refuse explicitly", () => {
@@ -145,6 +160,57 @@ test("recorded definitions, labels and identity stay verbatim without invented h
   assert.ok(links(html).some(link => link.href === `/api/vocab/snapshots/activities.ttl?snapshot=${pin}`));
 });
 
+test("the German concept view distinguishes its translated title, recorded labels and recovery links", () => {
+  const translated = load(React, "de").exports;
+  const html = render(translated.VocabularyConceptReading, { concept: {
+    ...concept, editionLabels: { de: "Reparatur" }, labels: [concept.labels[0]],
+  }, query, contentSha256: pin });
+  assert.match(html, /<h1[^>]*>Reparatur<\/h1>/);
+  assert.match(html, /lang="en">Repair<\/strong>/);
+  assert.match(html, /Im POD erfasste Bezeichnungen und Sprachen/);
+  assert.match(html, /Kennung kopieren/);
+  assert.match(html, /Vokabularstand zitieren und herunterladen/);
+  assert.doesNotMatch(html, /als Seitentitel verwendet|Copy identifier/);
+  const failure = render(translated.VocabularyReadingFailure, {
+    error: { status: 409, message: "Requested vocabulary snapshot is unavailable" }, path: "/vocab/activities", onRetry() {},
+  });
+  assert.match(failure, /Der angeforderte Datenstand ist nicht verfügbar/);
+  assert.ok(links(failure).some(link => link.href === "/vocab/activities" && link.text.includes("ohne Ansichtsparameter")));
+});
+
+test("cross-vocabulary links carry display language and only the supplied destination pin", async () => {
+  const { OtherVocabularies } = context.require("./vocabularyEdition");
+  const records = [
+    { href: "/vocab/musixplora/contribution-role/09.08.", snapshot: pin, relation: "related", labels: { en: "concert", de: "Konzert" } },
+    { href: "/vocab/person-terms/field.organ-building", relation: "exact", labels: { en: "Organ building", de: "Orgelbau" } },
+    { href: "/vocab/editions/modavis/person-terms/activity-role.restorer", snapshot: pin, relation: "contextual", labels: { en: "Restorer", de: "Restauratorin oder Restaurator" } },
+  ].map(link => ({ ...link, vocabulary: "Vocabulary", schemeTitle: { en: "Scheme", de: "Schema" } }));
+  for (const [language, descriptions] of [
+    ["en", ["Related term", "Documented equivalent", "Contextual mapping"]],
+    ["de", ["Verwandter Begriff", "Dokumentierte Entsprechung", "Kontextbezogene Zuordnung"]],
+  ]) {
+    const html = render(OtherVocabularies, { links: records, language });
+    for (const [index, record] of records.entries()) {
+      assert.match(html, new RegExp(descriptions[index]));
+      assert.ok(links(html).some(link => link.href === `${record.href}?language=${language}${record.snapshot ? `&snapshot=${pin}` : ""}`
+        && link.text === record.labels[language]));
+    }
+  }
+  const incoming = api.parseVocabularyReadingQuery(`?language=de&language_code=en&snapshot=${pin}`);
+  assert.equal(incoming.displayLanguage, "de");
+  assert.equal(incoming.language, "en");
+  const html = render(api.VocabularyConceptReading, { concept: { ...concept, editionLabels: { de: "Reparatur" } }, query: incoming });
+  assert.match(html, /<h1[^>]*>Reparatur<\/h1>/);
+  assert.ok(links(html).some(link => link.href === `/vocab/activities?language_code=en&language=de&snapshot=${pin}`));
+  await api.loadVocabularyRecord({ conceptId: concept.code, expectedSchemeId: concept.scheme.code }, incoming,
+    new AbortController().signal, async path => {
+      const request = new URL(path, "https://navigator.test");
+      assert.equal(request.searchParams.get("snapshot"), pin);
+      assert.equal(request.searchParams.get("language"), null);
+      return { concept, contentSha256: pin };
+    });
+});
+
 test("source mappings, public event assertions and reverse evidence retain distinct counts and full destinations", () => {
   const item = { ...concept, sourceMappingCount: 1, sourceTermMappings: [{ mdvsId: "MAP:1", mappingKind: "exact", reviewStatus: "accepted", scopeNote: "Source scope retained.", sourceTerm: { mdvsId: "TERM:A/B", rawTerm: "Original term", sourceKey: "source-a", sourceTable: "events", sourceField: "type", termClass: "event" } }],
     publicEventUsage: { scope: "Processing assertions; separate from registry mappings.", occurrenceCount: 8, groupCount: 2, groupsLimited: true, groups: [{ sourceKey: "source-a", sourceWording: "Original event wording", mappingKind: "source mapping", occurrenceCount: 8, sourceRecordCount: 3, eventUrls: ["/events/EVENT%3A1"] }] },
@@ -227,12 +293,12 @@ test("request replacement aborts the owned reader and late completion cannot rep
   assert.equal(result.data.title, "Current");
 });
 
-test("query navigation creates a native Back entry and modifier clicks retain browser behavior", () => {
+test("query navigation requests results focus without persisting it in native Back entries", () => {
   const local = load();
   const calls = [];
   local.window.history = { state: { retained: "state" }, pushState: (...args) => calls.push(args) };
-  local.PopStateEvent = class { constructor(type) { this.type = type; } };
-  local.window.dispatchEvent = event => calls.push(event.type);
+  local.PopStateEvent = class { constructor(type, options) { this.type = type; this.state = options?.state; } };
+  local.window.dispatchEvent = event => calls.push(event);
   let prevented = 0;
   const event = { button: 0, preventDefault: () => prevented++, currentTarget: { getAttribute: () => "/vocab/activities?q=repair&offset=30" } };
   local.followQuery({ ...event, ctrlKey: true });
@@ -241,7 +307,8 @@ test("query navigation creates a native Back entry and modifier clicks retain br
   local.followQuery(event);
   assert.equal(prevented, 1);
   assert.equal(calls[0][0].retained, "state");
-  assert.equal(calls[0][0].vocabularyResultsFocus, true);
+  assert.equal(calls[0][0].vocabularyResultsFocus, undefined);
   assert.equal(calls[0][2], "/vocab/activities?q=repair&offset=30");
-  assert.equal(calls[1], "popstate");
+  assert.equal(calls[1].type, "popstate");
+  assert.equal(calls[1].state.vocabularyResultsFocus, true);
 });

@@ -10,6 +10,9 @@ function PublicDataGuide({ context }: { context: ReleaseContext }) {
   const { locale, t } = useUiLocale();
   const highlights = context.publicHighlights ?? [];
   const excluded = context.excludedFromPublicView ?? [];
+  const archivedSoftwareUrl = context.releaseVersion === "1.6.0"
+    && context.documentationUrl === "https://doi.org/10.5281/zenodo.22308263"
+    ? "https://zenodo.org/records/22677893" : null;
   return (
     <article className="entity-section release-guide public-data-guide" id="release-guide" tabIndex={-1}>
       <header className="release-guide-hero public-data-guide-hero">
@@ -22,34 +25,35 @@ function PublicDataGuide({ context }: { context: ReleaseContext }) {
         <aside>
           <strong>{t("guide.release.tasks", "What you can do here", "Was Sie hier tun können")}</strong>
           <p>{t("guide.release.focus", context.changeFocus, "Durchsuchen Sie den Katalog, folgen Sie Verknüpfungen zwischen Datensätzen, vergleichen Sie dokumentierte Orgelgeschichten und Dispositionen und erkunden Sie Orte mit belegten Koordinaten auf der Karte.")}</p>
+          {context.documentationUrl && <a href={context.documentationUrl} style={{ color: "inherit" }}>{t("guide.release.citation", "Citation and download information", "Zitierhinweise und Downloadinformationen")}</a>}
         </aside>
       </header>
 
       <section className="release-guide-section">
-        <h3><Library size={19} aria-hidden="true" /> {t("guide.release.sources.title", "Sources", "Quellen")}</h3>
+        <h2><Library size={19} aria-hidden="true" /> {t("guide.release.sources.title", "Sources", "Quellen")}</h2>
         <p><a href="/about/sources">{t("guide.release.sources.link", "See which collections Navigator uses and what they contribute", "Nachlesen, welche Sammlungen der Navigator nutzt und welche Daten sie beisteuern")}</a></p>
       </section>
 
       <section className="release-guide-section">
-        <h3><Database size={19} aria-hidden="true" /> {t("guide.release.api.title", "Programmatic access", "Datenzugriff per Skript")}</h3>
+        <h2><Database size={19} aria-hidden="true" /> {t("guide.release.api.title", "Programmatic access", "Datenzugriff per Skript")}</h2>
         <p>{t("guide.release.api.description", "Search public records, retrieve source specifications and query a pinned dataset snapshot.", "Durchsuchen Sie öffentliche Datensätze, rufen Sie quellenspezifische Dispositionen ab und fragen Sie einen festen Datenstand ab.")} <a href="/about/api">{t("guide.release.api.link", "Open the API guide and examples", "API-Leitfaden mit Beispielen öffnen")}</a></p>
       </section>
 
       {highlights.length > 0 && (
         <section className="release-guide-section limitations">
-          <h3><Eye size={19} aria-hidden="true" /> {t("guide.release.includes", "What the public Navigator includes", "Inhalte des öffentlichen Navigators")}</h3>
+          <h2><Eye size={19} aria-hidden="true" /> {t("guide.release.includes", "What the public Navigator includes", "Inhalte des öffentlichen Navigators")}</h2>
           <ul lang={locale === "de" ? "en" : undefined}>{highlights.map((item) => <li key={item}><CheckCircle2 size={16} aria-hidden="true" /><span>{item}</span></li>)}</ul>
         </section>
       )}
 
       <section className="release-guide-section limitations">
-        <h3><Info size={19} aria-hidden="true" /> {t("guide.release.limitations", "Keep in mind", "Hinweise zur Auswertung")}</h3>
+        <h2><Info size={19} aria-hidden="true" /> {t("guide.release.limitations", "Keep in mind", "Hinweise zur Auswertung")}</h2>
         <ul lang={locale === "de" ? "en" : undefined}>{context.limitations.map((item) => <li key={item}><CheckCircle2 size={16} aria-hidden="true" /><span>{item}</span></li>)}</ul>
       </section>
 
       {excluded.length > 0 && (
         <section className="release-guide-section limitations public-data-exclusions">
-          <h3><EyeOff size={19} aria-hidden="true" /> {t("guide.release.excludes", "What is not shown publicly", "Inhalte außerhalb des öffentlichen Datenbestands")}</h3>
+          <h2><EyeOff size={19} aria-hidden="true" /> {t("guide.release.excludes", "What is not shown publicly", "Inhalte außerhalb des öffentlichen Datenbestands")}</h2>
           <ul lang={locale === "de" ? "en" : undefined}>{excluded.map((item) => <li key={item}><CheckCircle2 size={16} aria-hidden="true" /><span>{item}</span></li>)}</ul>
         </section>
       )}
@@ -62,7 +66,10 @@ function PublicDataGuide({ context }: { context: ReleaseContext }) {
           <div><dt>{t("guide.release.content", "Content", "Inhalt")}</dt><dd>{t("guide.release.approved", "Structured records approved for public distribution", "Strukturierte Datensätze mit Freigabe zur öffentlichen Verbreitung")}</dd></div>
         </dl>
         <p>{t("guide.release.policy", context.documentationPolicy, "Zitierhinweise und Downloadinformationen stehen beim Datensatz bereit.")}</p>
-        {context.documentationUrl && <a href={context.documentationUrl}>{t("guide.release.citation", "Citation and download information", "Zitierhinweise und Downloadinformationen")}</a>}
+        {archivedSoftwareUrl && <p><a href={archivedSoftwareUrl}>
+          {t("guide.release.softwareArchive", "Archived Navigator 1.0.0 and installation files for POD 1.6.0",
+            "Archivierter Navigator 1.0.0 und Installationsdateien für POD 1.6.0")}
+        </a></p>}
       </details>
     </article>
   );

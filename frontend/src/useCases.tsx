@@ -1,8 +1,9 @@
 import { ArrowRight, BarChart3, BookOpen, ChevronLeft, ChevronRight, Database, Flame, MapPin, Network, Search } from "lucide-react";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useState, type ReactNode } from "react";
 import { LoadingContent } from "./LoadingContent";
 import { DALMATIA_FIRE_PATH } from "./surfaces";
 import { useUiLocale, type UiLocale } from "./uiLocale";
+import { activityLabel } from "./activityLabels";
 import "./publicStories.css";
 
 const ResearchWorkbench = lazy(() => import("./researchWorkbench").then(module => ({ default: module.ResearchWorkbench })));
@@ -12,7 +13,7 @@ const DalmatiaFireUseCase = lazy(() => import("./dalmatiaFireUseCase").then(modu
 const STORIES = [
   {
     slug: "regional-organ-stop-names", icon: BookOpen,
-    title: ["Organ stop names by region and tradition", "Registerbezeichnungen nach Region und Tradition"],
+    title: ["Organ stop names by documented location", "Registerbezeichnungen nach Standort laut Quelle"],
     category: ["Terminology", "Terminologie"],
     summary: [
       "Compare documented stop names, pitch labels and regional distributions. Similar names can denote different sounds.",
@@ -50,7 +51,7 @@ const STORIES = [
 
 const FIRE_TITLE = ["Pipe organs and 2026 fires in Dalmatia", "Pfeifenorgeln und Brände in Dalmatien 2026"] as const;
 
-type Row = { label: string; count: number; href?: string; sourceOnly?: number; sourceLabel?: string };
+type Row = { label: string; count: number; href?: string; sourceOnly?: number; vocabularyLabel?: string };
 type Example = { id: string; title: string; href: string };
 type StoryData = {
   releaseVersion: string; publicCoreSha256: string; generatedAt: string;
@@ -76,15 +77,6 @@ const germanRegions = new Intl.DisplayNames("de-DE", { type: "region" });
 function countryLabel(label: string, locale: UiLocale) {
   return locale === "de" && COUNTRY_CODES[label] ? germanRegions.of(COUNTRY_CODES[label]) ?? label : label;
 }
-
-const ACTIVITY_LABELS: Record<string, string> = {
-  Construction: "Neubau", "Construction Or Rebuild": "Bau oder Umbau", Restoration: "Restaurierung",
-  "Organ Work": "Orgelarbeiten", Installation: "Aufstellung", Transfer: "Versetzung",
-  "Original Construction": "Ursprünglicher Bau", Rebuild: "Umbau", Repair: "Reparatur",
-  Reconstruction: "Rekonstruktion", Activity: "Tätigkeit", Rebuilding: "Umbau",
-  Removal: "Abbau", Alteration: "Veränderung", Relocation: "Standortwechsel",
-  "Source Documented Intervention": "Quellenbelegter Eingriff", Maintenance: "Wartung", Building: "Bau",
-};
 
 const COVERAGE_LABELS: Record<string, string> = {
   "Retained main stop entries": "Registereinträge in der Hauptdisposition",
@@ -179,7 +171,7 @@ function StoryLanding({ data }: { data: StoryData }) {
   const { t } = useUiLocale();
   return <>
     <div className="story-statistics">
-      <Stat value={data.counts.organs} label={t("story.index.organs", "documented organs", "dokumentierte Orgeln")} />
+      <Stat value={data.counts.organs} label={t("story.index.organs", "documented organ records", "dokumentierte Orgeldatensätze")} />
       <Stat value={data.counts.sources} label={t("story.index.collections", "source collections", "Quellensammlungen")} />
       <Stat value={data.counts.events} label={t("story.index.events", "activity assertions", "Angaben zu Tätigkeiten")} />
     </div>
@@ -215,12 +207,17 @@ function Stat({ value, label }: { value: number; label: string }) {
 
 function Bars({ rows, maximum }: { rows: Row[]; maximum?: number }) {
   const { t, formatNumber } = useUiLocale();
+  const chartId = useId();
   const max = maximum || Math.max(1, ...rows.map(row => row.count));
-  return <ul className="story-bars">{rows.map(row => <li key={row.href || row.label}>
-    <div>{row.href ? <a href={row.href}>{row.label}</a> : <span>{row.label}</span>}<strong>{formatNumber(row.count)}</strong></div>
-    <meter min={0} max={max} value={row.count} aria-label={row.label} />
-    {row.sourceOnly === 1 && <small>{t("story.chart.sourceWording", "Source designation", "Quellenbezeichnung")}{row.sourceLabel && <>: <span lang="en">{row.sourceLabel}</span></>}</small>}
-  </li>)}</ul>;
+  return <ul className="story-bars">{rows.map((row, index) => {
+    const noteId = row.sourceOnly || row.vocabularyLabel ? `${chartId}-note-${index}` : undefined;
+    return <li key={row.href || row.label}>
+      <div>{row.href ? <a href={row.href} aria-describedby={noteId}>{row.label}</a> : <span>{row.label}</span>}<strong>{formatNumber(row.count)}</strong></div>
+      <meter min={0} max={max} value={row.count} aria-label={row.label} aria-describedby={noteId} />
+      {row.sourceOnly ? <small id={noteId}>{t("story.chart.sourceWording", "Source designation", "Quellenbezeichnung")}</small>
+        : row.vocabularyLabel && <small id={noteId}>{t("story.chart.vocabularyWording", "Vocabulary label", "Vokabularbezeichnung")}: <span lang="en">{row.vocabularyLabel}</span></small>}
+    </li>;
+  })}</ul>;
 }
 
 function StorySection({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
@@ -242,7 +239,7 @@ function CoverageStory({ data }: { data: StoryData }) {
     <div className="story-statistics">
       <Stat value={data.counts.organs} label={t("story.coverage.organs", "canonical organ records", "kanonische Orgeldatensätze")} />
       <Stat value={data.counts.sourceRecords} label={t("story.coverage.records", "supporting source records", "zugehörige Quelldatensätze")} />
-      <Stat value={coverage.multipleSourceOrgans} label={t("story.coverage.multiple", "organs in multiple collections", "Orgeln in mehreren Sammlungen")} />
+      <Stat value={coverage.multipleSourceOrgans} label={t("story.coverage.multiple", "organ records represented in multiple collections", "Orgeldatensätze mit Belegen aus mehreren Sammlungen")} />
     </div>
     <p className="story-lead">{t("story.coverage.lead", "Documentation is uneven. Comparisons depend on whether records contain the evidence needed for a question.", "Die Orgeln sind unterschiedlich gut dokumentiert. Ob ein Vergleich möglich ist, hängt davon ab, ob die Quellen genug Belege für die jeweilige Fragestellung liefern.")}</p>
     <div className="story-columns">
@@ -258,8 +255,12 @@ function CoverageStory({ data }: { data: StoryData }) {
             <option value="records">{t("story.coverage.sourceMode", "Source records", "Quelldatensätze")}</option>
           </select>
         </label>
-        <Bars rows={coverage.sourceCoverage.map(row => ({ label: row.label, count: row[measure], href: `/organs?source=${encodeURIComponent(row.label)}` }))} />
-        <p className="muted">{t("story.coverage.collectionOverlap", "Several collections may describe the same organ. The sum of their counts can therefore exceed the number of distinct instruments.", "Mehrere Sammlungen können dieselbe Orgel beschreiben. Ihre Summen können daher über der Zahl der erfassten Instrumente liegen.")}</p>
+        <Bars rows={coverage.sourceCoverage.map(row => ({
+          label: row.label,
+          count: row[measure],
+          href: measure === "organs" ? `/organs?source=${encodeURIComponent(row.label)}` : undefined,
+        }))} />
+        <p className="muted">{t("story.coverage.collectionOverlap", "A canonical organ record can appear in several collections. Counts by collection therefore overlap.", "Ein kanonischer Orgeldatensatz kann in mehreren Sammlungen vertreten sein. Die Zahlen der einzelnen Sammlungen überschneiden sich daher.")}</p>
       </StorySection>
     </div>
     <StorySection title={t("story.coverage.start", "Continue with the records", "Mit den Datensätzen weiterarbeiten")}>
@@ -277,11 +278,16 @@ function LifecycleStory({ data }: { data: StoryData }) {
   const { locale, t, formatNumber } = useUiLocale();
   const { history } = data;
   const [controlled, setControlled] = useState(false);
-  const types = history.types.filter(row => !controlled || !row.sourceOnly).map(row => ({
-    ...row,
-    label: locale === "de" ? ACTIVITY_LABELS[row.label] ?? row.label : row.label,
-    sourceLabel: locale === "de" && row.sourceOnly ? row.label : undefined,
-  }));
+  const types = history.types.filter(row => !controlled || !row.sourceOnly).map(row => {
+    const label = row.sourceOnly ? row.label : activityLabel(t, row.label);
+    const hasSharedTranslation = locale === "de" && !row.sourceOnly && history.types.some(other =>
+      other.label !== row.label && !other.sourceOnly && activityLabel(t, other.label) === label);
+    return {
+      ...row,
+      label,
+      vocabularyLabel: hasSharedTranslation ? row.label : undefined,
+    };
+  });
   const centuries = history.centuries.map(row => ({
     ...row,
     label: t("story.history.century", "{century, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} century", "{century, selectordinal, other {#.}} Jahrhundert", { century: Number(row.label) }),
@@ -319,7 +325,7 @@ function NetworkStory({ data }: { data: StoryData }) {
   return <>
     <div className="story-statistics">
       <Stat value={data.networks.actorCount} label={t("story.network.people", "linked people and organisations", "verknüpfte Personen und Organisationen")} />
-      <Stat value={data.networks.linkedOrganCount} label={t("story.network.organs", "organs linked to builders", "Orgeln mit Verweisen auf Orgelbauer")} />
+      <Stat value={data.networks.linkedOrganCount} label={t("story.network.organs", "organ records linked to builders", "Orgeldatensätze mit Verweisen auf Orgelbauer")} />
       <Stat value={data.networks.associationCount} label={t("story.network.associations", "distinct organ–builder links", "einzelne Verknüpfungen zwischen Orgeln und Orgelbauern")} />
     </div>
     <Suspense fallback={<LoadingContent label={t("story.network.loading", "Loading builder networks…", "Netzwerke der Orgelbauer werden geladen …")} />}><OrganologicalResearch /></Suspense>

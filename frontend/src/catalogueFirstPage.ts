@@ -9,6 +9,18 @@ type CatalogueResponses = {
   literature: LiteratureList;
   temperaments: TuningSystemList;
   "virtual-instruments": VirtualInstrumentCatalogue;
+  "stop-wordings": {
+    family: "stops";
+    title: string;
+    group: string;
+    description: string;
+    publicCoreSha256: string;
+    total: number;
+    offset: number;
+    limit: number;
+    hasMore: boolean;
+    items: { key: string; label: string; occurrences: number; href: string }[];
+  };
 };
 type Catalogue = keyof CatalogueResponses;
 
@@ -28,6 +40,7 @@ const catalogues = {
   literature: { path: "/literature", limit: LITERATURE_PAGE_SIZE },
   temperaments: { path: "/temperaments", limit: TEMPERAMENT_PAGE_SIZE },
   "virtual-instruments": { path: "/virtual-instruments", limit: VIRTUAL_INSTRUMENT_PAGE_SIZE },
+  "stop-wordings": { path: "/vocab/usage/stops", limit: 30 },
 } as const;
 
 const firstPages = new Map<Catalogue, { snapshot: string; promise: Promise<unknown> }>();
@@ -74,6 +87,15 @@ function validFirstPage(page: Catalogue, value: unknown): boolean {
       && value.items.every(item => typeof item.id === "string" && record(item.relationships) && record(item.relationships.organDecision)
         && [item.platforms, item.localAvailability, item.availability, item.physicalInstrument].every(record));
   }
+  if (page === "stop-wordings") {
+    return value.family === "stops" && value.query === "" && value.sort === "frequency"
+      && typeof value.title === "string" && typeof value.description === "string" && typeof value.group === "string"
+      && typeof value.publicCoreSha256 === "string" && /^[a-f0-9]{64}$/.test(value.publicCoreSha256)
+      && value.hasMore === (value.total > limit)
+      && value.items.every(item => typeof item.key === "string" && typeof item.label === "string"
+        && typeof item.href === "string" && item.href.startsWith("/vocab/usage/stops?")
+        && typeof item.occurrences === "number" && Number.isSafeInteger(item.occurrences) && item.occurrences > 0);
+  }
   return true;
 }
 
@@ -87,7 +109,8 @@ async function readFirstPage(page: Catalogue, snapshot: string): Promise<unknown
     if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return null;
 
     const body: unknown = await response.json();
-    if (!record(body) || body.version !== 1 || body.page !== page || body.catalogueSnapshot !== snapshot
+    const snapshotKey = page === "stop-wordings" ? "readSnapshot" : "catalogueSnapshot";
+    if (!record(body) || body.version !== 1 || body.page !== page || body[snapshotKey] !== snapshot
         || !validFirstPage(page, body.response)) {
       return null;
     }
@@ -108,7 +131,7 @@ export async function readPreparedCataloguePage<T extends Catalogue>(
   context: ReleaseContext | null,
   signal: AbortSignal,
 ): Promise<CatalogueResponses[T] | null> {
-  const snapshot = context?.catalogueSnapshot;
+  const snapshot = page === "stop-wordings" ? context?.readSnapshot : context?.catalogueSnapshot;
   if (context?.dataProfile !== "pod-1.5-public" || !context.readOnly
       || context.capabilities?.includes("authentication")
       || typeof snapshot !== "string" || !/^[a-f0-9]{64}$/.test(snapshot)) return null;
@@ -130,7 +153,9 @@ export async function loadCataloguePage<T extends Catalogue>(
   load: () => Promise<CatalogueResponses[T]>,
 ): Promise<CatalogueResponses[T]> {
   const path = window.location.pathname.replace(/\/+$/, "");
-  const catalogueRoute = path === catalogues[page].path || (page === "organs" && path === "");
+  const catalogueRoute = path === catalogues[page].path
+    || (page === "organs" && path === "")
+    || (page === "people" && path === "/people");
   if (defaultSelection && catalogueRoute && !window.location.search) {
     const initial = await readPreparedCataloguePage(page, context, signal);
     if (initial) return initial;

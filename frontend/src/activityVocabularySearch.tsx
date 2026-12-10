@@ -46,6 +46,11 @@ export function activityMatches(lookup: Lookup | undefined, query: string, langu
     .sort((a, b) => a.rank - b.rank || a.title.localeCompare(b.title, language));
 }
 
+export function restoreActivityVocabularyDraft(submittedQuery: string): string {
+  const draft = window.history.state?.activityVocabularyDraft;
+  return typeof draft?.value === "string" && draft.page === window.location.href ? draft.value : submittedQuery;
+}
+
 export function ActivityVocabularyInput({ value, onChange, label, placeholder, snapshot, name }: {
   value: string; onChange: (value: string) => void; label: string; placeholder?: string; snapshot?: string; name?: string;
 }) {
@@ -66,6 +71,13 @@ export function ActivityVocabularyInput({ value, onChange, label, placeholder, s
   ];
   const matches = groups.flatMap(group => group.items);
   const open = started && matches.length > 0;
+  function openSuggestion(href: string) {
+    window.history.replaceState({
+      ...window.history.state,
+      activityVocabularyDraft: { page: window.location.href, value },
+    }, "");
+    window.location.assign(href);
+  }
   function keyboard(event: KeyboardEvent<HTMLInputElement>) {
     if (composing || event.nativeEvent.isComposing) return;
     if (event.key === "Escape" && started) {
@@ -79,7 +91,7 @@ export function ActivityVocabularyInput({ value, onChange, label, placeholder, s
       document.getElementById(listId + "-" + next)?.scrollIntoView({ block: "nearest" });
     }
     if (event.key === "Enter" && matches[cursor]) {
-      event.preventDefault(); location.assign(matches[cursor].href);
+      event.preventDefault(); openSuggestion(matches[cursor].href);
     }
   }
   return <div className="vr-lookup">
@@ -97,7 +109,7 @@ export function ActivityVocabularyInput({ value, onChange, label, placeholder, s
         {group.items.map(match => {
           const index = matches.indexOf(match);
           return <div key={match.href} id={listId + "-" + index} role="option" aria-selected={cursor === index}
-            onMouseDown={event => event.preventDefault()} onClick={() => location.assign(match.href)}>
+            onMouseDown={event => event.preventDefault()} onClick={() => openSuggestion(match.href)}>
             <strong>{match.title}</strong>{match.subtitle && <span>{match.subtitle}</span>}
             {match.count != null && <span>{match.count.toLocaleString(locale)} {de ? "Belege" : "assertions"}</span>}
           </div>;

@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { Search } from "lucide-react";
 import { LoadingContent } from "./LoadingContent";
 import { useRecord } from "./usePublicRecord";
 import { useUiLocale } from "./uiLocale";
@@ -25,11 +26,34 @@ function categoryAnchor(id: string) {
   return `sources-${id}`;
 }
 
+const sourceSearchLimit = 200;
+
+function sourceSearchText(value: string) {
+  return value.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replace(/ß/g, "ss")
+    .replace(/[^\p{L}\p{N}]+/gu, " ");
+}
+
+function currentSourceQuery() {
+  return (new URLSearchParams(window.location.search).get("q") ?? "").slice(0, sourceSearchLimit);
+}
+
 export function PublicSourcesGuide() {
   const { locale, t } = useUiLocale();
   const { data, error, retry } = useRecord<SourceCatalogue>("/api/about/sources");
+  const [query, setQuery] = useState(currentSourceQuery);
+  const words = sourceSearchText(query).trim().split(/\s+/u).filter(Boolean);
+  const categories = data?.categories ?? [];
+  const visibleCategories = words.length ? categories.flatMap(category => {
+    const sources = category.sources.filter(source => {
+      const titleAndPurpose = sourceSearchText([source.name.en, source.name.de, source.purpose.en, source.purpose.de].join(" "));
+      return words.every(word => titleAndPurpose.includes(word));
+    });
+    return sources.length ? [{ ...category, sources }] : [];
+  }) : categories;
+  const resultCount = visibleCategories.reduce((total, category) => total + category.sources.length, 0);
+  const filterLabel = t("guide.sources.filter", "Filter sources", "Quellen filtern");
   const indexLabel = t("guide.sources.index", "Source categories", "Quellenkategorien");
-  const categoryLinks = data?.categories.map(category => <li key={category.id}>
+  const categoryLinks = visibleCategories.map(category => <li key={category.id}>
     <a href={`#${categoryAnchor(category.id)}`}>{category.label[locale]}</a>
   </li>);
 
@@ -38,6 +62,20 @@ export function PublicSourcesGuide() {
     const anchor = window.location.hash.slice(1);
     if (anchor.startsWith("sources-")) document.getElementById(anchor)?.scrollIntoView();
   }, [data]);
+
+  useEffect(() => {
+    function restoreQuery() { setQuery(currentSourceQuery()); }
+    window.addEventListener("popstate", restoreQuery);
+    return () => window.removeEventListener("popstate", restoreQuery);
+  }, []);
+
+  function updateQuery(value: string) {
+    setQuery(value);
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set("q", value);
+    else url.searchParams.delete("q");
+    window.history.replaceState(window.history.state, "", url);
+  }
 
   return <article className="entity-section release-guide sources-guide" aria-labelledby="sources-guide-heading">
     <header className="sources-guide-header">
@@ -49,7 +87,18 @@ export function PublicSourcesGuide() {
       <p>{t("guide.sources.error", "The source catalogue could not be loaded.", "Das Quellenverzeichnis konnte nicht geladen werden.")}</p>
       <button type="button" className="secondary" onClick={retry}>{t("guide.sources.retry", "Try again", "Erneut versuchen")}</button>
     </div> : !data ? <LoadingContent kind="rows" label={t("guide.sources.loading", "Loading sources…", "Quellen werden geladen …")} /> : <>
-      {data.categories.length > 1 && <nav className="sources-guide-index" aria-label={indexLabel}>
+      <div className="sources-guide-search" role="search" aria-label={filterLabel}>
+        <label className="search-field">
+          <Search size={17} aria-hidden="true" />
+          <input type="search" aria-label={filterLabel} placeholder={t("guide.sources.filterExample", "Source name or use", "Name oder Verwendung der Quelle")}
+            value={query} maxLength={sourceSearchLimit} onChange={event => updateQuery(event.currentTarget.value)} />
+        </label>
+        {words.length > 0 && <p role="status">{resultCount > 0
+          ? t("guide.sources.filterCount", "{count, plural, one {# matching source} other {# matching sources}}",
+            "{count, plural, one {# passende Quelle} other {# passende Quellen}}", { count: resultCount })
+          : t("guide.sources.filterEmpty", "No matching sources.", "Keine passenden Quellen.")}</p>}
+      </div>
+      {visibleCategories.length > 1 && <nav className="sources-guide-index" aria-label={indexLabel}>
         <ul className="sources-index-wide">{categoryLinks}</ul>
         <details className="sources-index-narrow">
           <summary>{indexLabel}</summary>
@@ -57,7 +106,7 @@ export function PublicSourcesGuide() {
         </details>
       </nav>}
 
-      {data.categories.map(category => <section key={category.id} className="release-guide-section sources-guide-category" aria-labelledby={categoryAnchor(category.id)}>
+      {visibleCategories.map(category => <section key={category.id} className="release-guide-section sources-guide-category" aria-labelledby={categoryAnchor(category.id)}>
         <h2 id={categoryAnchor(category.id)}>{category.label[locale]}</h2>
         <dl>{category.sources.map(source => {
           const name = source.name[locale];

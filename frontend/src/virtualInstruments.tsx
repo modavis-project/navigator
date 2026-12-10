@@ -312,6 +312,27 @@ function instrumentHref(id: string): string {
   return `/virtual-instruments/${encodeURIComponent(id)}`;
 }
 
+function catalogueLinkFilters(search: string, filters: CatalogFilters, publicProjection: boolean) {
+  const selected = new URLSearchParams();
+  if (search.length > 4096) return selected;
+  const current = new URLSearchParams(search);
+  for (const key of Object.keys(filters) as (keyof CatalogFilters)[]) {
+    if (publicProjection && key !== "offset" && !PUBLIC_CATALOG_FILTERS.has(key)) continue;
+    const values = current.getAll(key);
+    const value = values[0];
+    if (values.length !== 1 || !value || value.length > 256 || /[\u0000-\u001f\u007f]/.test(value)) continue;
+    if (key === "offset" && (!/^\d{1,7}$/.test(value) || Number(value) > 1_000_000)) continue;
+    selected.set(key, value);
+  }
+  return selected;
+}
+
+function instrumentCatalogueHref(item: VirtualInstrumentSummary, filters: URLSearchParams): string {
+  const path = item.canonicalUrl?.match(/^\/virtual-instruments\/[^/\\?#]+\/?$/)?.[0]
+    || instrumentHref(item.id.replace(/^MDVS:VMIN:/, ""));
+  return filters.size ? `${path}?${filters}` : path;
+}
+
 function openInstrumentLink(event: ReactMouseEvent<HTMLAnchorElement>, id: string, onOpen: (id: string) => void) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
@@ -430,12 +451,15 @@ function LinkState({ item }: { item: VirtualInstrumentSummary }) {
   return <span className="vpi-link-state source"><MapPin size={13} /> Source-backed location</span>;
 }
 
-function VirtualInstrumentCard({ item, onOpen, publicProjection = false }: { item: VirtualInstrumentSummary; onOpen: (id: string) => void; publicProjection?: boolean }) {
+function VirtualInstrumentCard({ item, href, onOpen, publicProjection = false }: {
+  item: VirtualInstrumentSummary; href: string; onOpen: (id: string, href: string) => void; publicProjection?: boolean;
+}) {
   const local = item.localAvailability.state === "locally_available";
   const integrityVerified = local && item.localAvailability.integrityVerified === true;
+  const open = (event: ReactMouseEvent<HTMLAnchorElement>) => openInstrumentLink(event, item.id, id => onOpen(id, href));
   return (
     <article className="vpi-card">
-      <a className="vpi-card-main" href={item.canonicalUrl || instrumentHref(item.id)} onClick={(event) => openInstrumentLink(event, item.id, onOpen)}>
+      <a className="vpi-card-main" href={href} onClick={open}>
         <div className="vpi-card-title">
           <span>{item.id}</span>
           <h3>{item.title}</h3>
@@ -457,7 +481,7 @@ function VirtualInstrumentCard({ item, onOpen, publicProjection = false }: { ite
       </a>
       <footer>{publicProjection
         ? <span className="vpi-link-state">{item.relationships.organDecision.targets?.length ? `${item.relationships.organDecision.targets.length} related organ${item.relationships.organDecision.targets.length === 1 ? "" : "s"}` : "Source description"}</span>
-        : <LinkState item={item} />}<a href={item.canonicalUrl || instrumentHref(item.id)} onClick={(event) => openInstrumentLink(event, item.id, onOpen)}>{publicProjection ? "Open record" : "Open entity"} <ChevronRight size={14} /></a></footer>
+        : <LinkState item={item} />}<a href={href} onClick={open}>{publicProjection ? "Open record" : "Open entity"} <ChevronRight size={14} /></a></footer>
     </article>
   );
 }
@@ -467,10 +491,60 @@ function Fact({ label, value }: { label: string; value?: string | number | null 
   return <div><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
+const hauptwerkStoreLabel = "Hauptwerk Store product page";
+const verifiedResourceLinks: Record<string, {
+  rowSha256: string;
+  links: { href: string; label: string }[];
+  distributorSku?: string;
+} | undefined> = {
+  "MDVS:VMIN:SV8T-AR6G-G": {
+    rowSha256: "4f2f1e5ce4bcf98121244d439b2202d25f220d9faabc6f9b719fc5a67c556009",
+    links: [
+      { href: "https://mps-orgelseite.de/home/filebase/index.php?file/368-ashton-demo-go-sp/", label: "Ashton Demo configuration and versions" },
+      { href: "https://www.sonusparadisi.cz/en/ashton-under-lyne-lewis-organ-surround-sample-set.html", label: "Sonus Paradisi samples (volume 1)" },
+    ],
+  },
+  "MDVS:VMIN:T8ST-CSD8-8": {
+    rowSha256: "3d1e47db17fa060df02e46844db413868ce60f5383141aa0c3da7586182c155f",
+    links: [{ href: "https://www.hauptwerk.com/hauptwerk-store/keymedia-productions-connoisseur-series-3-11/", label: hauptwerkStoreLabel }],
+    distributorSku: "KMP-CS-311",
+  },
+  "MDVS:VMIN:3Q9S-HFNV-V": {
+    rowSha256: "daea48962dec2cf4a3accf76d003935395a935b1f2719888025aea46b2fb8cf8",
+    links: [{ href: "https://www.hauptwerk.com/hauptwerk-store/keymedia-productions-connoisseur-series-3-19/", label: hauptwerkStoreLabel }],
+    distributorSku: "KMP-CS-319",
+  },
+  "MDVS:VMIN:3VDP-22ED-D": {
+    rowSha256: "353d0018da30c23e128abb0aba1bbf2ebb7ee2a44d6ba26252cc138500d2f1f1",
+    links: [{ href: "https://www.hauptwerk.com/hauptwerk-store/keymedia-productions-connoisseur-series-3-27/", label: hauptwerkStoreLabel }],
+    distributorSku: "KMP-CS-327",
+  },
+  "MDVS:VMIN:ZCR8-7X32-2": {
+    rowSha256: "47483eba384e6a83d0681a9696a51c89caa9cb6836c07bfd09f2ca7f33f91c68",
+    links: [{ href: "https://www.hauptwerk.com/hauptwerk-store/keymedia-productions-connoisseur-series-3-35/", label: hauptwerkStoreLabel }],
+    distributorSku: "KMP-CS-335",
+  },
+};
+
 function PublicVirtualInstrumentDetail({ instrument, releaseVersion, onBack }: { instrument: VirtualInstrumentDetail; releaseVersion?: string; onBack: () => void }) {
   const relations = instrument.relationships.canonicalOrganRelations ?? [];
   const modeled = /modeled|modelled/i.test(instrument.kind.recordingBasis || "");
+  const composite = instrument.physicalInstrument.location.type === "multiple_sites"
+    || /\bcomposite\b/i.test(instrument.kind.recordingBasis || "")
+    || relations.some(relation => relation.relationTypeCode === "vmiorgreltype:composite_pipe_organ");
+  const hasLinkedOrgans = relations.some(relation => relation.targetOrganMdvsId && relation.resolutionState === "accepted_canonical_organ_relation");
+  const subjectHeading = composite ? "Source instruments and catalogue specification"
+    : modeled ? "Documented model or inspiration" : "The physical instrument";
+  const relationsHeading = composite ? "Source-organ evidence" : modeled ? "Modelled organ relationships"
+    : hasLinkedOrgans ? "Related organs" : "Documented organ evidence";
   const audioIncluded = instrument.technical?.audioIncluded;
+  const reviewedResources = verifiedResourceLinks[instrument.id];
+  const resources = reviewedResources?.rowSha256 === instrument.evidence.rowSha256 ? reviewedResources : undefined;
+  const recordedSources = instrument.evidence.sourceUrls ?? [];
+  const sourceUrls = resources ? recordedSources.map(safeExternalUrl).filter((url): url is string => Boolean(url)) : recordedSources;
+  const sourceLinks = <div className="vpi-source-links">{sourceUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer">
+      {resources ? new URL(url).hostname : index === 0 ? "Open publisher / source" : "Additional source"} <ExternalLink size={14} />
+    </a>)}</div>;
   const { activeTab, selectTab } = useEntityPageTab(Boolean(instrument.export), instrument.id);
   const tabScope = `virtual-instrument-${instrument.id}`;
   return (
@@ -493,12 +567,36 @@ function PublicVirtualInstrumentDetail({ instrument, releaseVersion, onBack }: {
           <section className="vpi-detail-section"><h3>The virtual instrument</h3><dl className="vpi-facts">
             <Fact label="Instrument" value={instrument.sampledInstrumentName} /><Fact label="Recording basis" value={instrument.kind.recordingBasis} /><Fact label="Edition / variant" value={instrument.technical?.editionOrVariant} /><Fact label="Software" value={instrument.platforms.all.join(", ")} /><Fact label="Distribution" value={instrument.kind.distributionUnit && formatLabel(instrument.kind.distributionUnit)} />
             <Fact label="Audio included" value={audioIncluded === "no_requires_external_samples" ? "No, requires external samples" : audioIncluded && formatLabel(audioIncluded)} /><Fact label="Sample resolution" value={instrument.technical?.sampleFormatResolution} /><Fact label="Perspectives / channels" value={instrument.technical?.perspectivesOrChannels} /><Fact label="Wet / dry" value={instrument.technical?.wetDry} /><Fact label="Size / memory" value={instrument.technical?.sizeOrMemory} />
+            {audioIncluded === "no_requires_external_samples" && <Fact label="Required sample set" value={instrument.technical?.audioSourceOrRequirement} />}
           </dl></section>
-          <section className="vpi-detail-section"><h3>Access and licence</h3><dl className="vpi-facts"><Fact label="Access" value={instrument.availability.accessModel} /><Fact label="Licence" value={instrument.availability.licenseClass} /><Fact label="Catalogue status" value={instrument.availability.catalogStatus} /><Fact label="Listed price" value={[instrument.availability.listedPrice, instrument.availability.currency].filter(Boolean).join(" ")} /><Fact label="Recorded on" value={instrument.evidence.researchDate} /></dl><div className="vpi-source-links">{(instrument.evidence.sourceUrls || []).map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer">{index === 0 ? "Open publisher / source" : "Additional source"} <ExternalLink size={14} /></a>)}</div></section>
+          <section className="vpi-detail-section">
+            <h3>Access and licence</h3>
+            <dl className="vpi-facts">
+              <Fact label="Access" value={instrument.availability.accessModel} />
+              <Fact label="Licence" value={instrument.availability.licenseClass} />
+              <Fact label="Catalogue status" value={instrument.availability.catalogStatus} />
+              <Fact label="Listed price" value={[instrument.availability.listedPrice, instrument.availability.currency].filter(Boolean).join(" ")} />
+              <Fact label="Recorded on" value={instrument.evidence.researchDate} />
+              <Fact label="Distributor SKU" value={resources?.distributorSku} />
+            </dl>
+            {resources ? <>
+              <div className="vpi-source-links">{resources.links.map(({ href, label }) => <a key={href} href={href} target="_blank" rel="noreferrer">{label} <ExternalLink size={14} /></a>)}</div>
+              <details className="vpi-evidence-locator"><summary>Source links recorded in the dataset</summary>{sourceLinks}</details>
+            </> : sourceLinks}
+          </section>
         </div>
         {instrument.notes && <p className="vpi-detail-note">{instrument.notes}</p>}
-        {(instrument.physicalInstrument.builder || instrument.physicalInstrument.constructionYear || instrument.physicalInstrument.stopsOrRanks || instrument.physicalInstrument.location.locality) && <section className="vpi-detail-section"><h3>{modeled ? "Documented model or inspiration" : "The physical instrument"}</h3><dl className="vpi-facts"><Fact label="Builder" value={instrument.physicalInstrument.builder} /><Fact label="Construction" value={instrument.physicalInstrument.constructionYear} /><Fact label="Rebuilds / revisions" value={instrument.physicalInstrument.rebuildOrRevisionYears} /><Fact label="Manuals" value={instrument.physicalInstrument.manuals} /><Fact label="Stops / ranks" value={instrument.physicalInstrument.stopsOrRanks} /><Fact label="Place" value={locationLabel(instrument)} /></dl></section>}
-        {relations.length > 0 && <section className="vpi-detail-section"><h3>{modeled ? "Modelled organ relationships" : "Related organs"}</h3><div className="vpi-resolution-grid">{relations.map((relation, index) => {
+        {(composite || instrument.physicalInstrument.builder || instrument.physicalInstrument.constructionYear || instrument.physicalInstrument.stopsOrRanks || instrument.physicalInstrument.location.locality) && <section className="vpi-detail-section">
+          <h3>{subjectHeading}</h3><dl className="vpi-facts">
+            <Fact label={composite ? "Source attribution" : "Builder"} value={instrument.physicalInstrument.builder} />
+            <Fact label="Construction" value={instrument.physicalInstrument.constructionYear} />
+            <Fact label="Rebuilds / revisions" value={instrument.physicalInstrument.rebuildOrRevisionYears} />
+            <Fact label={composite ? "Manuals in catalogue" : "Manuals"} value={instrument.physicalInstrument.manuals} />
+            <Fact label={composite ? "Stops / ranks in catalogue" : "Stops / ranks"} value={instrument.physicalInstrument.stopsOrRanks} />
+            <Fact label={composite ? "Source locations" : "Place"} value={locationLabel(instrument)} />
+          </dl>
+        </section>}
+        {relations.length > 0 && <section className="vpi-detail-section"><h3>{relationsHeading}</h3><div className="vpi-resolution-grid">{relations.map((relation, index) => {
           const linked = relation.targetOrganMdvsId && relation.resolutionState === "accepted_canonical_organ_relation";
           const url = linked ? `/organs/${encodeURIComponent(relation.targetOrganMdvsId!.replace("MDVS:ENTY:", ""))}` : "";
           return <article key={`${relation.targetOrganMdvsId || "source"}:${index}`}><span>{linked ? "Linked organ" : "Source description"}</span><strong>{url ? <a href={url}>{relation.targetOrganTitle || relation.representedOrganLabel}</a> : relation.representedOrganLabel}</strong>{relation.relationTypeName && <p>{relation.relationTypeName}</p>}{!linked && <p>No confirmed link to a specific organ record is available.</p>}</article>;
@@ -819,7 +917,8 @@ export function VirtualInstrumentsArea({ activeReleaseVersion, baselineReleaseVe
         .then((response) => { if (!request.signal.aborted) {
           setDetail(response.virtualInstrument);
           const path = response.virtualInstrument.canonicalUrl;
-          if (path && path !== window.location.pathname) window.history.replaceState(null, "", path + window.location.search);
+          const { pathname, search, hash } = window.location;
+          if (path && path !== pathname) window.history.replaceState(window.history.state, "", `${path}${search}${hash}`);
         } })
         .catch((reason: Error) => { if (!request.signal.aborted) setError(reason.message); })
         .finally(() => { if (!request.signal.aborted) setLoading(false); });
@@ -859,10 +958,10 @@ export function VirtualInstrumentsArea({ activeReleaseVersion, baselineReleaseVe
     const next = { ...filtersFromLocation(), q: "", producer: "", platform: "", access: "", license_class: "", availability: "", downloaded: "", country: "", link_state: "", organ_link: "", organ_outcome: "", confidence_tier: "", match_method: "", granularity: "", independently_distributed: "yes", place: "", sort: "title", offset: 0 };
     setDraftQuery(""); setFilters(next); updateCatalogRoute(next);
   };
-  const open = (id: string) => {
+  const open = (id: string, href?: string) => {
     catalogScrollPosition.current = window.scrollY;
     setDetail(null); setLoading(true); setError("");
-    window.history.pushState(null, "", `/virtual-instruments/${encodeURIComponent(id.replace(/^MDVS:VMIN:/, ""))}${window.location.search}`);
+    window.history.pushState(null, "", href ?? `${instrumentHref(id.replace(/^MDVS:VMIN:/, ""))}${window.location.search}`);
     setSelectedId(id); window.scrollTo({ top: 0, behavior: "auto" });
   };
   const back = () => {
@@ -879,6 +978,7 @@ export function VirtualInstrumentsArea({ activeReleaseVersion, baselineReleaseVe
       : <VirtualInstrumentDetailPage instrument={detail} activeReleaseVersion={activeReleaseVersion} baselineReleaseVersion={baselineReleaseVersion} onBack={back} onOpen={open} />}</section>;
   }
 
+  const linkFilters = catalogueLinkFilters(window.location.search, filters, publicProjection);
   return (
     <section className="vpi-shell" id="vmi" tabIndex={-1}>
       <header className="vpi-catalog-hero">
@@ -915,7 +1015,7 @@ export function VirtualInstrumentsArea({ activeReleaseVersion, baselineReleaseVe
         : <LoadingContent kind="cards" className="vpi-card-grid" label="Loading virtual instruments…" />)}
       {!error && catalog && (catalog.items.length > 0 || !loading) && <>
         {!loading && <div className="vpi-result-head"><strong>{formatInteger(catalog.total)} {publicProjection ? "virtual instrument" : filters.independently_distributed === "yes" ? "independent package" : "evidence result"}{catalog.total === 1 ? "" : "s"}</strong><span>{publicProjection ? "Listed alphabetically" : filters.place ? "Filtered to one source-backed recording place" : filters.independently_distributed === "yes" ? "Components and variants are nested in each package" : "All package, component and variant rows included"}</span></div>}
-        <div className="vpi-card-grid" aria-busy={loading}>{catalog.items.map((item) => <VirtualInstrumentCard key={item.id} item={item} onOpen={open} publicProjection={publicProjection} />)}</div>
+        <div className="vpi-card-grid" aria-busy={loading}>{catalog.items.map((item) => <VirtualInstrumentCard key={item.id} item={item} href={instrumentCatalogueHref(item, linkFilters)} onOpen={open} publicProjection={publicProjection} />)}</div>
         {!loading && catalog.items.length === 0 && <div className="vpi-empty"><Layers3 size={28} /><strong>No virtual instruments match these filters.</strong><button type="button" onClick={clear}>Reset the collection</button></div>}
         {!loading && <nav className="vpi-pagination" aria-label="Virtual instrument pagination">
           <button type="button" disabled={filters.offset === 0} onClick={() => { const next = { ...filters, offset: Math.max(0, filters.offset - PAGE_SIZE) }; setFilters(next); updateCatalogRoute(next); }}><ChevronLeft size={15} /> Previous</button>

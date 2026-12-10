@@ -23,6 +23,27 @@
   line-height: 1.55;
 }
 
+
+.sources-guide-search {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  align-items: center;
+}
+
+.sources-guide-search .search-field {
+  flex: 0 1 25rem;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+}
+
+.sources-guide-search p {
+  margin: 0;
+  color: #435b52;
+  font-size: .875rem;
+}
+
 .sources-guide-index ul {
   display: flex;
   flex-wrap: wrap;

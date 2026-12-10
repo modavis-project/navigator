@@ -71,6 +71,32 @@ test("technical and division occurrence cards retain source record evidence with
   assert.match(stop, /Division wording/);
 });
 
+test("occurrence return locators distinguish the clicked control and retained row", () => {
+  const item = { id: "stop-1", source: "sr:record", description: "account", label: "Aeoline 8", href: "/organs/organ-1?tab=specification" };
+  const locate = row => [...render(hub.UsageOccurrence, { item: row, family: "stops" }).matchAll(/data-occurrence-link="([^"]+)"/g)]
+    .map(match => match[1]);
+  const [heading, evidence] = locate(item);
+  assert.match(heading, /:heading$/);
+  assert.match(evidence, /:evidence$/);
+  assert.notDeepEqual(locate({ ...item, id: "stop-2" }), [heading, evidence]);
+  assert.notDeepEqual(locate({ ...item, source: "sr:other" }), [heading, evidence]);
+});
+
+test("vocabulary occurrences distinguish an archived Orgelseite ordinal from a live source URL", () => {
+  const source = "sr:orgelseite:orgelseite_id:2705";
+  const sourceHref = `/source/${encodeURIComponent(source)}`;
+  const archived = "https://die-orgelseite.de/?id=2705";
+  const direct = "https://die-orgelseite.de/disp/AUS_Sydney_TownHall.htm";
+  const item = { label: "Manual", organHref: "/organs/example", organLabel: "Example organ", href: "/organs/example?tab=specification", sourceHref, source };
+  const occurrence = source_url => render(hub.UsageOccurrence, { item: { ...item, sourceEvidence: { source_url } }, family: "stops" });
+  const ordinal = occurrence(archived);
+  assert.ok(ordinal.includes(`href="${sourceHref}">Source record`));
+  assert.match(ordinal, /href="https:\/\/die-orgelseite\.de\/" target="_blank"[^>]*>Orgelseite catalogue/);
+  assert.ok(!ordinal.includes(`href="${archived}"`));
+  assert.ok(ordinal.includes(archived));
+  assert.ok(occurrence(direct).includes(`href="${direct}" target="_blank" rel="noreferrer">Original source`));
+});
+
 test("snapshot and server failures never offer broader matching; explicit snapshot recovery uses the known binding", () => {
   const parameters = new URLSearchParams("term=Principal&source=orgbase&snapshot=old");
   const stale = render(hub.UsageError, { error: { status: 409, message: "Unavailable snapshot" }, parameters, go: noAction, retry: noAction, availableSnapshot: "new" });
@@ -84,18 +110,48 @@ test("snapshot and server failures never offer broader matching; explicit snapsh
 });
 
 test("usage API strips only presentation controls and collection links retain source and snapshot scope", () => {
-  const parameters = new URLSearchParams("term=Principal&match=exact&source=orgbase&snapshot=core&section=organs&page=3&view=distribution&groupBy=country&distributionPage=2&zeros=yes&analysis=analysis-pin&dimension=country&bucket=s%3ADE");
+  const parameters = new URLSearchParams("term=Voix+humaine&match=exact&source=orgbase&snapshot=core&section=organs&page=3&view=distribution&groupBy=country&distributionPage=2&zeros=yes&analysis=analysis-pin&dimension=country&bucket=s%3ADE&language=de");
   const api = hub.usageApiParameters(parameters);
   for (const key of ["term", "match", "source", "snapshot", "section", "page", "dimension", "bucket"]) assert.equal(api.get(key), parameters.get(key));
-  for (const key of ["view", "groupBy", "distributionPage", "zeros", "analysis"]) assert.equal(api.has(key), false);
+  for (const key of ["view", "groupBy", "distributionPage", "zeros", "analysis", "language"]) assert.equal(api.has(key), false);
   const back = new URL(hub.usageCollectionLink("stops", parameters), "https://example.test");
   assert.equal(back.searchParams.get("source"), "orgbase");
   assert.equal(back.searchParams.get("snapshot"), "core");
+  assert.equal(back.searchParams.get("language"), "de");
   assert.equal(back.searchParams.has("term"), false);
   assert.equal(back.searchParams.has("dimension"), false);
   assert.equal(hub.usageQueryIssue(new URLSearchParams("snapshot=" )).status, 400);
   assert.equal(hub.usageQueryIssue(new URLSearchParams("source=one&source=two")).status, 400);
   assert.equal(hub.usageApiParameters(new URLSearchParams("snapshot=one&snapshot=two")).getAll("snapshot").length, 2);
+});
+
+test("terminology bookmarks validate their display language independently of research parameters", () => {
+  const originalSearch = browserLocation.search;
+  try {
+    browserLocation.search = "?term=Voix+humaine&match=exact&language=de";
+    const { UiLocaleProvider } = load("uiLocale");
+    const markup = renderToStaticMarkup(createElement(UiLocaleProvider, { enabled: true },
+      createElement(hub.VocabularyUsage, { family: "stops" })));
+    assert.match(markup, /lang="de"/);
+    assert.match(markup, /Quellenterminologie durchsuchen/);
+    assert.match(markup, /Voix humaine/);
+  } finally {
+    browserLocation.search = originalSearch;
+  }
+  for (const part of [undefined, "records", "summary"]) {
+    const params = new URLSearchParams("language=en&term=R%C3%A9cit+expressif&unknown=value");
+    assert.equal(hub.usageQueryIssue(params), undefined);
+    const query = hub.usageApiParameters(params, part);
+    assert.equal(query.has("language"), false);
+    assert.equal(query.get("term"), "Récit expressif");
+    assert.equal(query.get("unknown"), "value");
+  }
+  for (const query of ["language=fr", "language=", "language=de&language=en"]) {
+    const parameters = new URLSearchParams(query);
+    assert.equal(hub.usageQueryIssue(parameters).status, 400);
+    assert.equal(hub.usageApiParameters(parameters).getAll("language").length, parameters.getAll("language").length);
+  }
+  assert.equal(hub.registryQueryIssue(new URLSearchParams("language=fr")), undefined);
 });
 
 test("usage retries only unsupported split records and preserves the exact selection", async () => {
@@ -193,7 +249,7 @@ test("exact wording preserves the recorded spelling when the form hydrates a low
   const summary = { selectionSha256: "selection", counts: { occurrences: 1, organs: 1, sourceRecords: 1, wordings: 1, accounts: 1 }, sourceOptions: [], mappings: [], variants: [{ label: "Principal", occurrences: 1 }] };
   const cells = [query, "", "", 0, { url: "/api/vocab/usage/stops?term=principal&organ_q=Leipzig&part=records", data }, 0, undefined, 0, undefined];
   let cursor = 0;
-  const react = { ...require("react"), useState(initial) { const slot = cursor++; if (!(slot in cells)) cells[slot] = typeof initial === "function" ? initial() : initial; return [cells[slot], value => { cells[slot] = value; }]; }, useEffect() {}, useRef: value => ({ current: value }) };
+  const react = { ...require("react"), useState(initial) { const slot = cursor++; if (!(slot in cells)) cells[slot] = typeof initial === "function" ? initial() : initial; return [cells[slot], value => { cells[slot] = value; }]; }, useEffect() {}, useCallback: callback => callback, useRef: value => ({ current: value }) };
   let locale = "en";
   const presentation = {
     en: createIntl({ locale: "en-GB", onError: () => {} }),
@@ -228,9 +284,38 @@ test("exact wording preserves the recorded spelling when the form hydrates a low
   assert.equal(find(germanForm, node => node.type === "input").props.defaultValue, "Leipzig");
   const germanLink = find(german, node => node.type === "a" && node.props.children === "Link zum Wortlaut mit festem Datenstand");
   assert.equal(germanLink.props.href, share.props.href);
+  assert.equal(find(german, node => node.props?.id === "terminology-results").props["aria-label"], "Erfasste Vorkommen");
+  assert.ok(find(german, node => node.type === "a" && node.props.children === "Hinweise zur Registersuche"));
+  const germanEvidence = render(exports.UsageOccurrence, { family: "stops", item: {
+    label: "Octave Wood", pitch: "8", division: "Pedal", date_kind: "source_listing", source_key: "npor",
+    href: "/organs/TEST?tab=specification#stop-octave-wood", organHref: "/organs/TEST",
+    organLabel: "Trinity Church, Sutton", description: "Recorded specification",
+  } });
+  assert.match(germanEvidence, /Octave Wood/);
+  assert.match(germanEvidence, />Pedal</);
+  assert.match(germanEvidence, />Quelleneintrag</);
+  assert.match(germanEvidence, /Quellenbeschreibung öffnen/);
+  assert.match(germanEvidence, /#stop-octave-wood/);
+
+  const relatedParams = new URLSearchParams(cells[0]);
+  relatedParams.set("section", "organs");
+  cells[0] = `?${relatedParams}`;
+  cells[4] = { url: `/api/vocab/usage/stops?${relatedParams}&part=records`, data: {
+    ...data, section: "organs", items: [{ label: "Trinity Church, Sutton", href: "/organs/TEST", occurrences: 1 }],
+  } };
+  cursor = 0;
+  const related = exports.VocabularyUsage({ family: "stops" });
+  assert.equal(find(related, node => node.props?.id === "terminology-results").props["aria-label"], "Zugehörige Orgeln");
+  assert.ok(find(related, node => node.type === "p" && node.props.children === "1 passendes Vorkommen"));
+  assert.equal(find(related, node => node.type === "a" && node.props.children === "Trinity Church, Sutton").props.href, "/organs/TEST");
+  cells[4] = { ...cells[4], data: { ...cells[4].data, items: [] } };
+  cursor = 0;
+  const empty = exports.VocabularyUsage({ family: "stops" });
+  assert.match(find(empty, node => node.props?.className === "vh-empty").props.children, /^Keine Orgeln entsprechen dieser Auswahl\./);
 
   // An older reader includes the summary alongside the selected page of
   // occurrences, without a second response from the split summary endpoint.
+  cells[0] = `${query}&snapshot=core`;
   cells[2] = "";
   cells[4] = { url: "/api/vocab/usage/stops?term=principal&organ_q=Leipzig&snapshot=core&part=records", data: { ...data, ...summary, total: 1 } };
   cells[8] = undefined;

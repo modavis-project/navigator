@@ -32,6 +32,7 @@ FIRST_PAGES = {
     "literature": ("/api/literature?mode=surface&limit=20&sort=newest", 20),
     "temperaments": ("/api/temperaments?mode=surface&limit=6", 6),
     "virtual-instruments": ("/api/virtual-instruments?limit=12&offset=0&independently_distributed=yes", 12),
+    "stop-wordings": ("/api/vocab/usage/stops", 30),
 }
 FACETS = {
     "scores": ("collections", "formats", "evidence", "analysis"),
@@ -47,6 +48,7 @@ DEFAULT_ROWS = {
         "id": "instrument", "relationships": {"organDecision": {"targets": []}}, "platforms": {"all": []},
         "availability": {}, "physicalInstrument": {}, "localAvailability": {"state": "not_in_public_dataset"},
     },
+    "stop-wordings": {"key": "principal", "label": "Principal", "occurrences": 12, "href": "/vocab/usage/stops?term=Principal"},
 }
 
 
@@ -87,12 +89,16 @@ def reader():
         payload = {"items": [row], "total": 1, "limit": limit, "offset": 0}
         if page in FACETS:
             payload["facets"] = dict.fromkeys(FACETS[page], [])
-        if page != "virtual-instruments" and page in DEFAULT_ROWS:
+        if page in {"scores", "literature", "temperaments"}:
             payload["mode"] = "surface"
         if page in {"scores", "literature"}:
             payload["sort"] = "analyzed" if page == "scores" else "newest"
         if page == "virtual-instruments":
             payload.update(counts={"canonicalVmiInstruments": 1}, reviewQueues=[])
+        if page == "stop-wordings":
+            payload.update(family="stops", query="", sort="frequency", hasMore=False,
+                           title="Stops", description="Recorded wording", group="designations",
+                           publicCoreSha256=BINDING["publicCoreSha256"])
         payloads[uri] = payload
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -121,6 +127,7 @@ def test_capture_keeps_exact_default_queries_and_snapshot_envelopes(tmp_path, re
         assert json.loads((output / f"{page}.json").read_bytes()) == {
             "version": 1, "page": page, "catalogueSnapshot": SNAPSHOT, "response": reader.payloads[uri],
             **({"exploreBuilders": BUILDERS} if page == "organs" else {}),
+            **({"readSnapshot": CONTEXT["readSnapshot"]} if page == "stop-wordings" else {}),
         }
 
 
@@ -143,6 +150,13 @@ def test_missing_shortcuts_do_not_block_explore_examples(tmp_path, reader):
     assert packet["response"] == reader.payloads[FIRST_PAGES["organs"][0]]
 
 
+def test_missing_workbench_keeps_other_startup_pages(tmp_path, reader):
+    del reader.payloads[FIRST_PAGES["stop-wordings"][0]]
+    output = tmp_path / "pages"
+    generate(reader.origin, "1.6.0", output)
+    assert sorted(path.stem for path in output.iterdir()) == sorted(FIRST_PAGES.keys() - {"stop-wordings"})
+
+
 def test_capture_rejects_missing_facets_before_writing_any_pages(tmp_path, reader):
     output = tmp_path / "pages"
     del reader.payloads[FIRST_PAGES["scores"][0]]["facets"]["evidence"]
@@ -158,6 +172,8 @@ def test_capture_rejects_missing_facets_before_writing_any_pages(tmp_path, reade
     ("literature", ("items", 0, "authors"), None, "missing catalogue row fields"),
     ("temperaments", ("items", 0, "precision"), [], "missing catalogue row fields"),
     ("virtual-instruments", ("items", 0, "relationships"), None, "missing catalogue row fields"),
+    ("stop-wordings", ("publicCoreSha256",), "9" * 64, "invalid rows or snapshot binding"),
+    ("stop-wordings", ("sort",), "alphabetical", "default catalogue selection"),
     ("virtual-instruments", ("items", 0, "relationships", "organDecision"), None, "missing catalogue row fields"),
 ])
 def test_capture_rejects_incompatible_page_before_writing(tmp_path, reader, page, path, value, error):

@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import test from 'node:test';
-import { createElement } from 'react';
+import { createElement, useId } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import {testUiLocale} from './ui-locale-test-support.mjs';
+import { activityLabel } from '../src/activityLabels.ts';
 
 // Render the actual presentation components. Query transitions and saved state
 // remain covered by their existing model tests; no browser hooks are simulated.
@@ -20,6 +21,7 @@ const context = {
   exports: {}, require: createRequire(import.meta.url),
   enc: encodeURIComponent, pretty: value => String(value ?? 'Unspecified').replace(/_/g, ' '),
   useUiLocale: () => testUiLocale(), ...labels.exports,
+  useId, activityLabel,
   Bookmark: () => null, ChevronLeft: () => null, ChevronRight: () => null,
   JsonEvidence: () => null, addAccountToWorkspace: () => {},
 };
@@ -30,6 +32,97 @@ vm.runInNewContext(ts.transpileModule(components, { compilerOptions: {
 } }).outputText, context);
 const render = (component, props) => renderToStaticMarkup(createElement(component, props));
 const views = vm.runInNewContext('WORKBENCH_VIEWS', context);
+
+test('data story coverage links to organ records only in the organ count mode', () => {
+  const story = readFileSync(new URL('../src/useCases.tsx', import.meta.url), 'utf8');
+  const components = story.slice(story.indexOf('const COVERAGE_LABELS'), story.indexOf('function useJson'))
+    + story.slice(story.indexOf('function Stat('), story.indexOf('function LifecycleStory'));
+  const data = {
+    counts: {organs: 215769, sourceRecords: 230881},
+    coverage: {multipleSourceOrgans: 12512, features: [], sourceCoverage: [{label: 'npor', organs: 36781, records: 37616}]},
+  };
+  for (const [locale, overlap, organCount, sourceCount] of [
+    ['en', 'A canonical organ record can appear in several collections.', '36,781', '37,616'],
+    ['de', 'Ein kanonischer Orgeldatensatz kann in mehreren Sammlungen vertreten sein.', '36.781', '37.616'],
+  ]) {
+    let measure;
+    const useState = initial => [measure ?? initial, value => { measure = value; }];
+    const storyContext = {...context, useState, ArrowRight: () => null, useUiLocale: () => testUiLocale(locale)};
+    vm.runInNewContext(ts.transpileModule(components, {compilerOptions: {
+      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+    }}).outputText, storyContext);
+    const renderStory = () => render(storyContext.CoverageStory, {data});
+    const switchMode = value => {
+      const {children} = storyContext.CoverageStory({data}).props;
+      const collections = children[2].props.children[1];
+      const select = collections.props.children[0].props.children[1];
+      assert.equal(select.type, 'select');
+      select.props.onChange({target:{value}});
+    };
+    const checkOrganCount = () => {
+      const html = renderStory();
+      assert.ok(html.includes(overlap));
+      assert.ok(html.includes(`<a href="/organs?source=npor">npor</a><strong>${organCount}</strong>`));
+    };
+    checkOrganCount();
+    switchMode('records');
+    const sourceHtml = renderStory();
+    assert.ok(sourceHtml.includes(`<span>npor</span><strong>${sourceCount}</strong>`));
+    assert.doesNotMatch(sourceHtml, /href="\/organs\?source=npor"/);
+    switchMode('organs');
+    checkOrganCount();
+  }
+});
+
+test('the German lifecycle chart localizes controlled labels and preserves source categories', () => {
+  const story = readFileSync(new URL('../src/useCases.tsx', import.meta.url), 'utf8');
+  const components = story.slice(story.indexOf('function Stat('), story.indexOf('function CoverageStory'))
+    + story.slice(story.indexOf('function LifecycleStory'), story.indexOf('function NetworkStory'));
+  const data = {
+    history: {
+      datedAssertions: 134856, undatedAssertions: 28, assertionsWithParticipants: 83644, alternativeDescriptions: 9380,
+      types: [
+        { label: 'Construction', count: 134856, href: '/events?type=construction', sourceOnly: 0 },
+        { label: 'Construction Or Rebuild', count: 65626, href: '/events?type=construction_or_rebuild', sourceOnly: 1 },
+        { label: 'Rebuild', count: 10408, href: '/events?type=rebuild', sourceOnly: 0 },
+        { label: 'Rebuilding', count: 7012, href: '/events?type=rebuilding', sourceOnly: 0 },
+      ],
+      centuries: [{ label: '11', count: 22 }],
+      examples: [{ id: 'c', href: '/organs/JAK1-9S47-7?tab=history', title: 'Schloßkapelle, Celle, Germany' }],
+    },
+  };
+  const renderStory = (locale, controlled) => {
+    const storyContext = {...context, useState: () => [controlled, () => {}], ArrowRight: () => null, useUiLocale: () => testUiLocale(locale)};
+    vm.runInNewContext(ts.transpileModule(components, {compilerOptions: {
+      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+    }}).outputText, storyContext);
+    return render(storyContext.LifecycleStory, {data});
+  };
+  const german = renderStory('de', false);
+  assert.match(german, /\/events\?type=construction">Neubau<\/a><strong>134\.856/);
+  assert.match(german, /\/events\?type=construction_or_rebuild" aria-describedby="([^"]+)">Construction Or Rebuild<\/a><strong>65\.626<\/strong>[\s\S]*?<small id="\1">Quellenbezeichnung<\/small>/);
+  assert.match(german, />11\. Jahrhundert<\/span><strong>22<\/strong>/);
+  assert.match(german, /\/organs\/JAK1-9S47-7\?tab=history"><strong>Schloßkapelle, Celle, Germany<\/strong>/);
+  const controlled = renderStory('de', true);
+  assert.doesNotMatch(controlled, /construction_or_rebuild|Quellenbezeichnung/);
+  assert.match(controlled, /\/events\?type=rebuild" aria-describedby="([^"]+)">Umbau<\/a>[\s\S]*?<small id="\1">Vokabularbezeichnung: <span lang="en">Rebuild/);
+  assert.match(controlled, /\/events\?type=rebuilding" aria-describedby="([^"]+)">Umbau<\/a>[\s\S]*?<small id="\1">Vokabularbezeichnung: <span lang="en">Rebuilding/);
+  const english = renderStory('en', false);
+  assert.match(english, /\/events\?type=construction">Construction<\/a><strong>134,856/);
+  assert.match(english, /\/events\?type=construction_or_rebuild" aria-describedby="[^"]+">Construction Or Rebuild<\/a><strong>65,626/);
+  assert.match(english, />11th century<\/span><strong>22<\/strong>/);
+});
+
+test('German builder dossier identifies the main specification account', () => {
+  const dossier = readFileSync(new URL('../src/organologicalResearch.tsx', import.meta.url), 'utf8');
+  const labels = dossier.slice(dossier.indexOf('const DOSSIER_GERMAN'), dossier.indexOf('const actorHref'));
+  const dossierContext = {};
+  vm.runInNewContext(ts.transpileModule(labels, {
+    compilerOptions: {target: ts.ScriptTarget.ES2022},
+  }).outputText, dossierContext);
+  assert.equal(dossierContext.evidenceTerm('Current source listing', 'de'), 'Hauptbeschreibung der Quelle');
+  assert.equal(dossierContext.evidenceTerm('Current source listing', 'en'), 'Current source listing');
+});
 
 test('German disposition results preserve the source wording and the pinned account revision', () => {
   const original = readFileSync(new URL('../src/DispositionFinder.tsx', import.meta.url), 'utf8');

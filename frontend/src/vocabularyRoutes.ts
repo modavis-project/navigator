@@ -37,3 +37,13 @@ export function editionReadingUrl(route: { edition: VocabularyEditionId; scheme?
   const parts = [route.scheme, route.term].filter((part): part is string => Boolean(part)).map(encodeURIComponent);
   return prefix + (parts.length ? "/" + parts.join("/") : "") + (params.size ? "?" + params : "");
 }
+
+export function vocabularyCrossLinkHref(href: string, origin: string, language: "en" | "de", snapshot?: string) {
+  try {
+    const url = new URL(href, origin);
+    if (url.origin !== origin || url.username || url.password || !url.pathname.startsWith("/vocab/")) return href;
+    url.searchParams.set("language", language);
+    if (snapshot && /^[a-f0-9]{64}$/.test(snapshot)) url.searchParams.set("snapshot", snapshot);
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch { return href; }
+}

@@ -96,10 +96,10 @@ class VocabularyEditions:
 
     @lru_cache(maxsize=1)
     def crosswalk(self):
-        mxp, _ = load_edition('musixplora')
+        mxp, mxp_snapshot = load_edition('musixplora')
         records = {(scheme['id'], term['id']): (scheme, term)
                    for scheme in mxp['schemes'] for term in scheme['concepts']}
-        pod, _ = load_edition('modavis')
+        pod, modavis_snapshot = load_edition('modavis')
         modavis = {(scheme['code'], term['code']): (scheme, term)
                    for scheme in pod['schemes'] for term in scheme['concepts']}
         from_pod, from_mxp = defaultdict(list), defaultdict(list)
@@ -112,9 +112,13 @@ class VocabularyEditions:
             pod_scheme, pod_term = modavis[other]
             metadata = {key: link[key] for key in ('relation', 'note', 'basis', 'evidenceUrl') if key in link}
             from_pod[other].append(dict(metadata, labels=mxp_term['labels'], schemeTitle=mxp_scheme['title'],
-                vocabulary='musiXplora', href=self.musix_href(*local)))
-            from_mxp[local].append(dict(metadata, labels=pod_term['labels'], schemeTitle=pod_scheme['title'],
-                vocabulary='MODAVIS', href=self.term_href('modavis', pod_scheme, pod_term)))
+                vocabulary='musiXplora', href=self.musix_href(*local), snapshot=mxp_snapshot))
+            target = dict(metadata, labels=pod_term['labels'], schemeTitle=pod_scheme['title'],
+                vocabulary='MODAVIS', href=self.term_href('modavis', pod_scheme, pod_term))
+            # POD-backed term routes use their scheme snapshot, not an editorial edition digest.
+            if not pod_term.get('mdvsId'):
+                target['snapshot'] = modavis_snapshot
+            from_mxp[local].append(target)
         return modavis, from_pod, from_mxp
 
     @staticmethod

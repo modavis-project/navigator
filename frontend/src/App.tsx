@@ -757,8 +757,10 @@ function navigatorPageTitle(activeSection: MainSection, selectedOrgan: OrganDeta
     "/applications/vao-standard": "VAO Standard",
     "/applications/vao-cli": "VAO CLI",
     "/applications/vaoxr": "vaoXR",
+    "/applications/vao-blender": "VAO Blender",
+    "/applications/vao-unity": "VAO Unity",
     "/applications/ontology-network": "MODAVIS Ontology Network",
-    "/use-cases/regional-organ-stop-names": "Organ stop names by region and tradition",
+    "/use-cases/regional-organ-stop-names": "Organ stop names by documented location",
     "/use-cases/organ-corpus-coverage": "Organ corpus coverage and documentation gaps",
     "/use-cases/documented-organ-lifecycles": "Documented organ lifecycles",
     "/use-cases/builder-workshop-networks": "Builder and workshop networks",
@@ -5406,6 +5408,7 @@ export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBoo
               actorId={actorId}
               canManageRelease={adminMutationReady}
               publicProjection={publicDatasetProfile}
+              releaseContext={releaseContext}
               onActorIdChange={setActorId}
               route={publicVocabRoute}
               onBack={() => openPublicVocabulary()}
@@ -7435,6 +7438,7 @@ function PublicVocabularyRoutePage({
   actorId,
   canManageRelease,
   publicProjection,
+  releaseContext,
   onActorIdChange,
   onBack,
   route,
@@ -7442,6 +7446,7 @@ function PublicVocabularyRoutePage({
   actorId: string;
   canManageRelease: boolean;
   publicProjection: boolean;
+  releaseContext: ReleaseContext | null;
   onActorIdChange: (value: string) => void;
   onBack: () => void;
   route: PublicVocabRoute;
@@ -7450,7 +7455,7 @@ function PublicVocabularyRoutePage({
     return <VocabularyHub />;
   }
   if (route.kind === "edition") return <VocabularyEdition edition={route.edition} scheme={route.scheme} term={route.term} />;
-  if (route.kind === "usage") return <VocabularyUsage key={route.id} family={route.id}/>;
+  if (route.kind === "usage") return <VocabularyUsage key={route.id} family={route.id} releaseContext={releaseContext} />;
   if (route.kind === "scheme") {
     if (route.id === "omaro") return <OmaroExplorer />;
     if (route.id === "reference" || route.id === "vao") return <ReferenceVocabulary />;

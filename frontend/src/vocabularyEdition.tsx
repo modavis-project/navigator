@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { publicGetJson } from "./api";
 import { LoadingContent } from "./LoadingContent";
 import { SaveVocabularyTerm } from "./SaveVocabularyTerm";
-import { useUiLocale } from "./uiLocale";
-import { editionReadingUrl, type VocabularyEditionId } from "./vocabularyRoutes";
+import { useUiLocale, type UiLocale } from "./uiLocale";
+import { editionReadingUrl, vocabularyCrossLinkHref, type VocabularyEditionId } from "./vocabularyRoutes";
 import "./vocabularyRecords.css";
 
 type Text = Record<string, string>;
 type Link = {
   labels: Text; schemeTitle: Text; vocabulary: string; href: string;
-  relation: string; note?: Text; evidenceUrl?: string;
+  relation: string; note?: Text; evidenceUrl?: string; snapshot?: string;
 };
 type Scheme = { id: string; title: Text; description?: Text; count: number; href: string };
 type Edition = {
@@ -32,15 +32,20 @@ type Term = {
 type Reading = { edition: Edition; scheme?: Scheme; term?: Term; items?: Term[]; offset?: number; limit?: number; total?: number };
 const text = (labels: Text, language: string) => labels[language] || labels.en || labels.de || Object.values(labels)[0];
 
-export function OtherVocabularies({ links, language = "en" }: { links?: Link[]; language?: string }) {
+const relationLabels: Record<string, Text> = {
+  exact: { en: "Documented equivalent", de: "Dokumentierte Entsprechung" },
+  related: { en: "Related term", de: "Verwandter Begriff" },
+  contextual: { en: "Contextual mapping", de: "Kontextbezogene Zuordnung" },
+};
+
+export function OtherVocabularies({ links, language = "en" }: { links?: Link[]; language?: UiLocale }) {
   if (!links?.length) return null;
+  const origin = typeof window === "undefined" ? "https://navigator.invalid" : window.location.origin;
   return <section className="vr-linked-terms">
     <h2>{language === "de" ? "Verwandte Einträge in anderen Vokabularen" : "Terms in other vocabularies"}</h2>
-    <ul className="vr-record-list">{links.map(link => <li key={link.href}><article>
-      <h3><a href={link.href}>{text(link.labels, language)}</a></h3>
-      <p>{link.vocabulary} · {text(link.schemeTitle, language)} · {link.relation === "exact"
-        ? (language === "de" ? "Dokumentierte Entsprechung" : "Documented equivalent")
-        : (language === "de" ? "Verwandte Benennung" : "Related term")}</p>
+    <ul className="vr-record-list">{links.map(link => <li key={`${link.href}:${link.relation}`}><article>
+      <h3><a href={vocabularyCrossLinkHref(link.href, origin, language, link.snapshot)}>{text(link.labels, language)}</a></h3>
+      <p>{link.vocabulary} · {text(link.schemeTitle, language)} · {relationLabels[link.relation] ? text(relationLabels[link.relation], language) : link.relation}</p>
       {link.note && <p>{text(link.note, language)}</p>}
       {link.evidenceUrl && <a href={link.evidenceUrl}>{language === "de" ? "Zuordnungsbeleg" : "Mapping evidence"}</a>}
     </article></li>)}</ul>
@@ -52,7 +57,8 @@ export default function VocabularyEdition({ edition, scheme, term }: {
 }) {
   const { locale } = useUiLocale();
   const params = new URLSearchParams(location.search);
-  const language = params.get("language") || locale;
+  const requestedLanguage = params.get("language");
+  const language = requestedLanguage === "en" || requestedLanguage === "de" ? requestedLanguage : locale;
   const german = language === "de";
   const label = (en: string, de: string) => german ? de : en;
   const prefix = edition === "modavis" ? "/vocab/editions/modavis" : "/vocab/" + edition;
@@ -102,7 +108,7 @@ export default function VocabularyEdition({ edition, scheme, term }: {
     || (data && text(data.edition.title, language))
     || label("Vocabulary edition", "Vokabularausgabe");
   useEffect(() => { document.title = heading + " | MODAVIS Navigator"; }, [heading]);
-  return <article className="vocabulary-reader">
+  return <article className="vocabulary-reader" lang={language}>
     <nav className="vr-breadcrumbs" aria-label={label("Breadcrumb", "Brotkrumennavigation")}>
       <a href="/vocab">{label("Vocabularies", "Vokabulare")}</a>
       {scheme && <a href={localHref(prefix)}>{data ? text(data.edition.title, language) : label("Vocabulary edition", "Vokabularausgabe")}</a>}
@@ -165,6 +171,8 @@ export default function VocabularyEdition({ edition, scheme, term }: {
       <section className="vr-definition-section"><h2>{label("Download and cite", "Download und Zitation")}</h2>
         <p>{data.edition.attribution}</p>
         {data.edition.rights && <p>{text(data.edition.rights, language)}</p>}
+        <p>{label("Edition JSON preserves any cross-vocabulary mappings included in the edition. CSV contains labels and definitions. The RDF formats contain the vocabulary graph.",
+          "Die JSON-Datei enthält die in dieser Ausgabe erfassten vokabularübergreifenden Zuordnungen. CSV enthält Bezeichnungen und Definitionen. Die RDF-Formate enthalten den Vokabulargraphen.")}</p>
         <div className="vr-actions">
           <a href={data.edition.sourceUrl}>{label("Source edition", "Quellausgabe")}</a>
           {(data.edition.licenseUrl || data.edition.rightsUrl) && <a href={data.edition.licenseUrl || data.edition.rightsUrl}>{label("Reuse rights", "Nutzungsrechte")}</a>}

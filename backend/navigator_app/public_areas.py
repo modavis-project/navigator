@@ -31,6 +31,7 @@ ORGAN_PAGE_SIZE = 12
 LOOKUP_LIMIT = 6
 MAX_OFFSET = 1_000_000
 INLINE_MAP_SITES = 160
+AREA_SITE_EXPANSION_LIMIT = 24
 AREA_MAP_CONTRACT = "modavis.navigator.public-area-map/v1"
 # Startup builds the shared index once, including on a cold database reader.
 # Public requests retain their own shorter query budgets.

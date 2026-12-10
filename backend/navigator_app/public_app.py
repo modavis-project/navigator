@@ -57,7 +57,8 @@ from .map_tiles import (
     public_map_tile_bounds,
 )
 from .public_areas import (
-    AREA_MAP_CONTRACT, LOOKUP_LIMIT, area_detail_options, area_map_view, area_panel_options, validate_lookup,
+    AREA_MAP_CONTRACT, AREA_SITE_EXPANSION_LIMIT, LOOKUP_LIMIT,
+    area_detail_options, area_map_view, area_panel_options, validate_lookup,
 )
 from .pipework import (
     build_pipe_position_detail_record,
@@ -1448,17 +1449,58 @@ def create_public_app(
             return jsonify({"error": "invalid_map_filter", "detail": str(exc)}), 400
         return jsonify(repo.public_map_summary(coordinate_scope=scope, **_catalog_filters()))
 
+    def area_map_catalog_selection():
+        if (set(request.args) - {"precision", "snapshot", *_MAP_CATALOG_PARAMETERS}
+                or any(len(values) > 1 for _, values in request.args.lists())):
+            raise ValueError("Use one value per supported map filter.")
+        return parse_coordinate_scope(request.args.get("precision")), _catalog_filters()
+
     @app.get("/api/map/areas/<identifier>/summary.json")
     def map_area_summary(identifier: str):
-        if (set(request.args) - {"precision", *_MAP_CATALOG_PARAMETERS}
-                or any(len(values) > 1 for _, values in request.args.lists())):
-            return jsonify({"error": "invalid_map_filter", "detail": "Use one value per supported map filter."}), 400
         try:
-            scope = parse_coordinate_scope(request.args.get("precision"))
-            summary = repo.public_map_area_summary(identifier, coordinate_scope=scope, **_catalog_filters())
+            scope, filters = area_map_catalog_selection()
+            if wrong_area_snapshot():
+                return jsonify({"error": "dataset_snapshot_not_found"}), 404
+            summary = repo.public_map_area_summary(identifier, coordinate_scope=scope, **filters)
         except ValueError as exc:
             return jsonify({"error": "invalid_map_filter", "detail": str(exc)}), 400
         return (jsonify(summary), 200) if summary else (jsonify({"error": "area_not_found"}), 404)
+
+    @app.get("/api/map/areas/<identifier>/sites.geojson")
+    def map_area_sites(identifier: str):
+        def too_many_sites():
+            return jsonify({"error": "area_site_expansion_too_large", "maximumSites": AREA_SITE_EXPANSION_LIMIT}), 413
+
+        try:
+            scope, filters = area_map_catalog_selection()
+            if wrong_area_snapshot():
+                return jsonify({"error": "dataset_snapshot_not_found"}), 404
+            area = repo.public_areas.resolve(identifier)
+            if area is None:
+                return jsonify({"error": "area_not_found"}), 404
+            rows, indexed = None, False
+            if not any(value for key, value in filters.items() if key != "temperament_scope"):
+                data, indexed = area_site_data(area)
+                count_key = "group_count" if scope == "all" else f"{scope}_group_count"
+                site_count = data[count_key]
+                if site_count > AREA_SITE_EXPANSION_LIMIT:
+                    return too_many_sites()
+                rows = data["inline_groups"] if site_count else []
+            if rows is None:
+                rows = repo.public_map_area_site_groups(area, coordinate_scope=scope, **filters)
+                indexed = False
+                if len(rows) > AREA_SITE_EXPANSION_LIMIT:
+                    return too_many_sites()
+            sites = public_site_groups_geojson(rows, coordinate_scope=scope)
+            if len(sites["features"]) > AREA_SITE_EXPANSION_LIMIT:
+                return too_many_sites()
+            sites["metadata"]["areaId"] = area.identifier
+            response = jsonify(sites)
+            if indexed:
+                response.headers["X-Navigator-Area-Startup"] = "snapshot"
+            return response
+        except ValueError as exc:
+            return jsonify({"error": "invalid_map_filter", "detail": str(exc)}), 400
 
     @app.get("/api/map/nearby.json")
     def map_nearby():
@@ -1498,10 +1540,16 @@ def create_public_app(
     @app.get("/api/map/groups/<path:site_group_id>")
     def map_group(site_group_id: str):
         try:
+            areas = request.args.getlist("area")
+            if areas and (len(areas) != 1 or not 0 < len(areas[0]) <= 180):
+                raise ValueError("Use one valid area for the map site.")
+            if areas and wrong_area_snapshot():
+                return jsonify({"error": "dataset_snapshot_not_found"}), 404
             return jsonify(repo.public_map_group_members(
                 site_group_id,
                 limit=_bounded(request.args.get("limit"), 24),
                 offset=_bounded(request.args.get("offset"), 0, 0, 1_000_000),
+                **({"area_identifier": areas[0]} if areas else {}),
                 **_catalog_filters(),
             ))
         except ValueError as exc:

@@ -32,7 +32,7 @@ from .config import Settings
 from .public_source_actors import PublicSourceActorsMixin
 from .public_actor_pages import PublicActorPagesMixin
 from .public_actor_directory import PublicActorDirectoryMixin
-from .public_areas import AREA_MAP_MEMBER_EXISTS, AREA_MAP_MEMBER_MATCH, PublicAreas
+from .public_areas import AREA_MAP_MEMBERS_CTES, AREA_MAP_MEMBER_EXISTS, AREA_MAP_MEMBER_MATCH, AREA_SITE_EXPANSION_LIMIT, PublicAreas
 from .public_discovery import EventSearchTerms
 from .db import connect
 from .identity_ledger import IdentityLedgerError, cached_ledger_resolver
@@ -3726,6 +3726,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             organs = sites["mapped_organ_counts"]
         exact_sites = sites["exact_group_count"] if coordinate_scope != "fallback" else 0
         fallback_sites = sites["fallback_group_count"] if coordinate_scope != "exact" else 0
+        group_count = exact_sites + fallback_sites
         organ_count_key = "mapped_organ_count" if coordinate_scope == "all" else f"{coordinate_scope}_mapped_organ_count"
         return {
             "contract": "modavis.navigator.public-map-area-summary/v1",
@@ -3733,12 +3734,38 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "dataProfile": PROFILE,
             "countsScope": "documented_area_membership",
             "coordinateScope": coordinate_scope,
-            "groupCount": exact_sites + fallback_sites,
+            "groupCount": group_count,
+            "siteExpansionAvailable": 0 < group_count <= AREA_SITE_EXPANSION_LIMIT,
             "exactGroupCount": exact_sites,
             "fallbackGroupCount": fallback_sites,
             "mappedOrganCount": organs[organ_count_key],
             "canonicalMutationAllowed": False,
         }
+
+    def public_map_area_site_groups(self, area, *, coordinate_scope, **filters):
+        clauses, params = self._organ_filter_sql(**self._public_map_organ_filters(filters))
+        if coordinate_scope != "all":
+            clauses.append("g.coordinate_fallback = %(fallback)s")
+            params["fallback"] = int(coordinate_scope == "fallback")
+        where = "where " + " and ".join(clauses) if clauses else ""
+        params.update(identifier=area.identifier, limit=AREA_SITE_EXPANSION_LIMIT + 1,
+                      place_ids=self.public_areas.index().candidate_places.get(area.identifier, []))
+        # Match the area and catalogue predicates at the position assertion
+        # level before grouping. Several mapped organs can share one point.
+        with connect(self.settings) as conn:
+            return conn.execute(f"""
+                with {AREA_MAP_MEMBERS_CTES}
+                select g.site_group_id, g.latitude, g.longitude, g.coordinate_fallback, g.coordinate_precision,
+                       min(m.title) as title, min(m.organ_mdvs_id) as representative_organ_mdvs_id,
+                       count(distinct m.organ_mdvs_id) as entity_count, count(*) as location_count
+                from area_site_members m
+                join {SCHEMA}.map_site_group g on g.site_group_id = m.site_group_id
+                join {SCHEMA}.organ o on o.mdvs_id = m.organ_mdvs_id
+                {where}
+                group by g.site_group_id
+                order by g.site_group_id
+                limit %(limit)s
+            """, params).fetchall()
 
     def public_map_group_at(
         self,
@@ -3781,12 +3808,24 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "entityCount": int(row.get("entity_count") or 0),
         }
 
-    def public_map_group_members(self, site_group_id: str, *, limit: int = 24, offset: int = 0, **filters: Any) -> dict[str, Any]:
+    def public_map_group_members(
+        self, site_group_id: str, *, limit: int = 24, offset: int = 0,
+        area_identifier: str | None = None, **filters: Any,
+    ) -> dict[str, Any]:
         limit = _bounded(limit, 24)
         offset = max(0, int(offset or 0))
-        relation, where, params = self._public_map_relation(site_group_id=site_group_id, **filters)
+        if area_identifier is not None:
+            area = self.public_areas.resolve(area_identifier)
+            if area is None:
+                raise ValueError("unknown public map area")
+            area_identifier = area.identifier
+        relation, where, params = self._public_map_relation(
+            site_group_id=site_group_id, area_identifier=area_identifier, **filters,
+        )
         organ_clauses, organ_params = self._organ_filter_sql(**self._public_map_organ_filters(filters))
         params.update(organ_params, limit=limit, offset=offset)
+        if area_identifier is not None:
+            organ_clauses.append(AREA_MAP_MEMBER_EXISTS)
         member_where = " and ".join(["m.site_group_id=%(site_group_id)s", *organ_clauses])
         with connect(self.settings) as conn:
             group = conn.execute(f"select g.* from {relation} {where}", params).fetchone()

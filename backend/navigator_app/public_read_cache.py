@@ -26,7 +26,7 @@ PUBLIC_READS = frozenset({
     "tuning_system_list", "tuning_system_detail", "tuning_system_organs",
     "virtual_instrument_list", "virtual_instrument_detail", "vocabulary_schemes",
     "vocabulary_overview", "vocabulary_concepts", "vocabulary_concept",
-    "vocabulary_source_term", "map_places", "map_summary", "map_area_summary", "map_project",
+    "vocabulary_source_term", "map_places", "map_summary", "map_area_summary", "map_area_sites", "map_project",
     "map_movements", "relocation_summary", "public_source", "release_context",
     "pod_sources", "pod_places", "pod_place_kinds", "pod_organ_resources",
 })

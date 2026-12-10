@@ -360,6 +360,7 @@ def test_map_area_summary_counts_distinct_organs_at_selected_precision(index):
     assert (fallback["groupCount"], fallback["mappedOrganCount"], fallback["exactGroupCount"]) == (2, 3, 0)
     # One organ can be at multiple sites or have both precision classes.
     assert (all_sites["groupCount"], all_sites["mappedOrganCount"]) == (6, 6)
+    assert all_sites["siteExpansionAvailable"] is True
     assert repo.public_map_area_summary("locadmin:unknown", coordinate_scope="all") is None
 
 
@@ -379,3 +380,110 @@ def test_map_area_summary_reuses_map_catalogue_filters(index):
     assert any("organ_search_document" in clause for clause in clauses)
     assert any("source_membership" in clause for clause in clauses)
     assert params["source"] == "fixture"
+
+@pytest.mark.parametrize("count,available", [(0, False), (24, True), (25, False)])
+def test_map_area_summary_advertises_only_small_nonempty_expansions(index, count, available):
+    repo = PublicReleaseRepository.__new__(PublicReleaseRepository)
+    repo.public_areas = SimpleNamespace(resolve=index.by_id.get, map_data=lambda _area: {
+        "exact_group_count": count, "fallback_group_count": 0,
+        "mapped_organ_counts": {"exact_mapped_organ_count": 31},
+    })
+    summary = repo.public_map_area_summary(WINTERHUDE, coordinate_scope="exact")
+    assert summary["siteExpansionAvailable"] is available
+
+
+def map_site_fixture(site, *, fallback=False, count=2):
+    return {"site_group_id": site, "longitude": 10.1, "latitude": 53.6, "title": "Fixture site",
+            "coordinate_fallback": int(fallback), "coordinate_precision": "locality" if fallback else "venue",
+            "entity_count": count, "location_count": count + 1}
+
+
+def test_area_site_expansion_uses_the_sidecar_and_bounds_filtered_queries(index, monkeypatch):
+    venue = map_site_fixture("mapsite:venue")
+    locality = map_site_fixture("mapsite:locality", fallback=True)
+    small = {"group_count": 2, "exact_group_count": 1, "fallback_group_count": 1,
+             "inline_groups": [venue, locality]}
+    non_inline = {"group_count": 25, "exact_group_count": 24, "fallback_group_count": 1,
+                  "inline_groups": None}
+    zero = {"group_count": 0, "exact_group_count": 0, "fallback_group_count": 0, "inline_groups": []}
+    available = {WINTERHUDE: small, GERMANY: non_inline, HAMBURG: zero}
+    monkeypatch.setattr("navigator_app.area_startup.AreaStartup", lambda *_args, **_kwargs: SimpleNamespace(map_data=available.get))
+    calls = []
+
+    def grouped(area, *, coordinate_scope, **filters):
+        calls.append((area.identifier, coordinate_scope, {key: value for key, value in filters.items() if value}))
+        return [map_site_fixture(f"mapsite:{number}") for number in range(25)] if filters.get("query") == "Broad" else [venue]
+
+    def unprepared(_area):
+        pytest.fail("Provided map projection should avoid the unprepared query")
+
+    repo = SimpleNamespace(assert_ready=lambda: {}, source_release_version="1.6.0",
+                           snapshot_binding=lambda: {"publicCoreSha256": "a" * 64},
+                           release_context=lambda: {"releaseVersion": "1.6.0"},
+                           public_areas=SimpleNamespace(resolve=index.by_id.get, map_data=unprepared),
+                           public_map_area_site_groups=grouped,
+                           public_map_area_summary=lambda _identifier, **_filters: {"siteExpansionAvailable": True})
+    settings = Settings(uri_release_version="1.6.0", area_startup_db_path="fixture")
+    client = create_public_app(settings, repository=repo).test_client()
+    pin = client.get("/api/release-context").json["readSnapshot"]
+    endpoint = "/api/map/areas/" + WINTERHUDE
+    result = client.get(endpoint + "/sites.geojson", query_string={"precision": "all", "snapshot": pin})
+    assert result.status_code == 200 and result.headers["X-Navigator-Area-Startup"] == "snapshot"
+    assert result.json["type"] == "FeatureCollection"
+    assert result.json["metadata"]["areaId"] == WINTERHUDE
+    assert [feature["properties"]["siteGroupId"] for feature in result.json["features"]] == ["mapsite:locality", "mapsite:venue"]
+    assert [feature["properties"]["entityCount"] for feature in result.json["features"]] == [2, 2]
+    exact = client.get(endpoint + "/sites.geojson?precision=exact").json
+    assert exact["metadata"]["exactGroupCount"] == 1 and exact["metadata"]["fallbackGroupCount"] == 0
+    assert exact["features"][0]["geometry"]["coordinates"] == [10.1, 53.6]
+    assert client.get(f"/api/map/areas/{HAMBURG}/sites.geojson?precision=all").json["features"] == []
+    assert client.get(f"/api/map/areas/{GERMANY}/sites.geojson?precision=all").status_code == 413
+    assert not calls
+
+    filtered = {"precision": "exact", "q": "Church", "builder": "Bach", "source": "fixture", "snapshot": pin}
+    result = client.get(endpoint + "/sites.geojson", query_string=filtered)
+    assert result.status_code == 200 and "X-Navigator-Area-Startup" not in result.headers
+    assert result.json["metadata"]["featureCount"] == 1
+    assert calls[-1] == (WINTERHUDE, "exact", {"query": "Church", "builder": "Bach", "source": "fixture"})
+    filtered["q"] = "Broad"
+    too_many = client.get(endpoint + "/sites.geojson", query_string=filtered)
+    assert too_many.status_code == 413 and too_many.json["maximumSites"] == 24
+    assert client.get(f"/api/map/areas/{GERMANY}/sites.geojson?precision=exact").status_code == 200
+    assert calls[-1] == (GERMANY, "exact", {})
+    assert client.get("/api/map/areas/locadmin:unknown/sites.geojson").status_code == 404
+    assert client.get(endpoint + "/sites.geojson?precision=all&precision=exact").status_code == 400
+    assert client.get(endpoint + "/sites.geojson?area=wrong").status_code == 400
+    assert client.get(endpoint + "/sites.geojson", query_string={"snapshot": "b" * 64}).status_code == 404
+    assert client.get(endpoint + "/summary.json", query_string={"snapshot": pin}).status_code == 200
+
+
+def test_map_site_members_use_the_same_documented_area_for_total_and_page(index, monkeypatch):
+    site = "mapsite:venue"
+    observed = []
+    inside = {"organ_mdvs_id": "MDVS:ENTY:INSIDE", "title": "Inside organ"}
+    outside = {"organ_mdvs_id": "MDVS:ENTY:OUTSIDE", "title": "Outside organ"}
+
+    class Connection:
+        def execute(self, sql, bound):
+            observed.append((sql, bound.copy()))
+            scoped = public_areas.AREA_MAP_MEMBER_EXISTS in sql
+            return SimpleNamespace(fetchone=lambda: map_site_fixture(site, count=1 if scoped else 2),
+                                   fetchall=lambda: [inside] if scoped else [inside, outside])
+
+    @contextmanager
+    def connect(_settings):
+        yield Connection()
+
+    monkeypatch.setattr("navigator_app.public_repository.connect", connect)
+    repo = PublicReleaseRepository(Settings())
+    repo.public_areas = SimpleNamespace(resolve=index.by_id.get)
+    unscoped = repo.public_map_group_members(site, source="fixture")
+    assert unscoped["total"] == 2 and len(unscoped["items"]) == 2
+    assert all("identifier" not in bound for _, bound in observed)
+    observed.clear()
+    scoped = repo.public_map_group_members(site, area_identifier=WINTERHUDE, source="fixture")
+    assert scoped["total"] == 1 and [item["organMdvsId"] for item in scoped["items"]] == [inside["organ_mdvs_id"]]
+    assert all(public_areas.AREA_MAP_MEMBER_EXISTS in sql and bound["identifier"] == WINTERHUDE
+               and bound["source"] == "fixture" for sql, bound in observed)
+    with pytest.raises(ValueError, match="unknown public map area"):
+        repo.public_map_group_members(site, area_identifier="locadmin:unknown")

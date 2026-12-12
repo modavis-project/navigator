@@ -10,6 +10,27 @@ await p.getByRole('button',{name:'Explore distributions',exact:true}).click();aw
 let jsonHref=await section.getByRole('link',{name:'Download complete analysis and methods · JSON'}).getAttribute('href');let full=await api(jsonHref);assert.equal(full.items.length,457);assert(full.completeSelection);assert.equal(full.matchingOccurrences,11080);const csvHref=await section.getByRole('link',{name:'Download complete chart table · CSV'}).getAttribute('href');const csv=await p.request.get(base+csvHref);assert.equal(csv.status(),200);assert((await csv.text()).includes('selection_sha256'));checks.push('JSON and CSV exports include the full analysis independently of pagination');
 await section.getByLabel('Distribution group').selectOption('period');await section.getByText('1–10 of 10 groups',{exact:true}).waitFor();assert((await section.locator('.rx-bar-row a').allTextContents()).some(t=>t.includes('no single established year')));const saved=p.url();await p.reload();await section.getByText('1–10 of 10 groups',{exact:true}).waitFor();assert.equal(p.url(),saved);checks.push('Qualified period groups retain unestablished dates and survive reload');
 await Promise.all([p.waitForResponse(r=>r.url().includes('zeros=yes')&&r.url().includes('research-exploration/terms')),section.getByLabel('Include groups with no matches').check()]);checks.push('Coverage groups with zero matching documentation remain inspectable');
+for (const path of ['/organs/5YAY-AGY9-9', '/people/8Z9J-A25M-M']) {
+  await p.goto(base + path);
+  const entry = p.locator('.connection-entry:visible').first();
+  await entry.locator('summary').first().click();
+  const link = entry.locator('a.cn-open');
+  await link.waitFor();
+  const contrast = () => link.evaluate(element => {
+    const luminance = color => {
+      const [r, g, b] = color.match(/[0-9.]+/g).map(Number).map(n => n / 255)
+        .map(n => n <= .04045 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4);
+      return .2126 * r + .7152 * g + .0722 * b;
+    };
+    const style = getComputedStyle(element);
+    const a = luminance(style.color), b = luminance(style.backgroundColor);
+    return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+  });
+  assert(await contrast() >= 4.5, 'Explorer link contrast on ' + path);
+  await link.hover();
+  assert(await contrast() >= 4.5, 'Explorer link hover contrast on ' + path);
+}
+checks.push('Explorer links remain legible on instrument and person pages');
 await p.goto(base+'/use-cases/builder-workshop-networks?actor=W8AZ-2EJP-P&network=yes');const net=p.getByRole('region',{name:'Interactive builder network'});await net.getByText('1–8 of 163 connections',{exact:true}).waitFor();await p.waitForFunction(()=>new URLSearchParams(location.search).has('assessment'));assert.equal(await net.locator('tbody tr').count(),8);checks.push('Focal network displays eight of 163 connections with explicit scope');
 if(width>650){await net.locator('.conn-node').first().focus();await p.keyboard.press('Enter')}else await net.locator('tbody .rx-text-button').first().click();await net.locator('.rx-peer').waitFor();await net.locator('.rx-peer').getByRole('link',{name:'Inspect supporting records'}).waitFor();checks.push('Keyboard or accessible list selection reveals supporting evidence');await p.screenshot({path:out+'/'+name+'-network.png'});
 const oldActor=new URL(p.url()).searchParams.get('actor');await net.locator('.rx-peer').getByRole('button',{name:'Explore this actor’s network'}).click();await p.waitForFunction(a=>new URLSearchParams(location.search).get('actor')!==a,oldActor);await net.locator('tbody').waitFor();await p.goBack();await net.getByText('1–8 of 163 connections',{exact:true}).waitFor();assert.equal(new URL(p.url()).searchParams.get('actor'),oldActor);checks.push('Changing focal actor and browser Back preserve the network');

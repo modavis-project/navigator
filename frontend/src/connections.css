@@ -66,8 +66,8 @@
   text-align:center;
 }
 .connections :is(.cn-top,.cn-stats,.cn-filters,.cn-buckets,.cn-inspector,.cn-actions) button:hover:not(:disabled),.cn-open:hover {background:#e2eee4;border-color:#699481}
-.connections :is(.cn-segment,.cn-buckets) button[aria-pressed=true],.connections .cn-inspector .cn-primary,.connections .cn-open {background:#1b584a;color:white;border-color:#1b584a}
-.connections :is(.cn-top,.cn-inspector,.cn-buckets) button:is([aria-pressed=true],.cn-primary):hover,.connections .cn-open:hover {background:#123e34;color:white}
+.connections :is(.cn-segment,.cn-buckets) button[aria-pressed=true],.connections .cn-inspector .cn-primary,.connections .cn-top a.cn-open {background:#1b584a;color:white;border-color:#1b584a}
+.connections :is(.cn-top,.cn-inspector,.cn-buckets) button:is([aria-pressed=true],.cn-primary):hover,.connections .cn-top a.cn-open:hover {background:#123e34;color:white}
 .connections button:disabled {opacity:.55;cursor:default}
 .connections :is(button,input,select,a,summary):focus-visible,.cn-page :focus-visible {outline:3px solid #b47d22;outline-offset:3px}
 .cn-segment {gap:0;flex-wrap:nowrap}

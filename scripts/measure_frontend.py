@@ -16,9 +16,11 @@ MAX_REGION_MAP_GZIP_BYTES = 11 * 1024
 MAX_MAP_VIEWER_GZIP_BYTES = 420 * 1024
 MAX_SOURCES_GUIDE_GZIP_BYTES = 4 * 1024
 MAX_FEATURED_GZIP_BYTES = 4 * 1024
+MAX_CONNECTIONS_GZIP_BYTES = 24 * 1024
 REGION_MAP_ASSET = re.compile(r"(?:assets/map(?:Regions|Markers)-[A-Za-z0-9_-]+\.(?:js|css)|geolibre-region-bridge\.mjs)")
 MAP_VIEWER_ASSET = re.compile(r"(?:map-viewer\.html|assets/(?:map-viewer(?:-status)?|maplibre-gl-worker|publicAreas|areaSelectionExport)-[A-Za-z0-9_-]+\.(?:js|css))")
 VOCABULARY_ASSET = re.compile(r"assets/(?:vocabulary(?:Hub|Records|Edition)|activityVocabularySearch|eventTypePicker)-[A-Za-z0-9_-]+\.(?:js|css)")
+CONNECTIONS_ASSET = re.compile(r"assets/(?:Connections|ConnectionCanvas|ConnectionEntry)-[A-Za-z0-9_-]+\.(?:js|css)")
 FEATURED_ASSET = re.compile(r"assets/FeaturedRecords-[A-Za-z0-9_-]+\.(?:js|css)")
 # The catalogue and public record pages share a reader that is split into its own lazy chunk.
 SOURCES_GUIDE_ASSET = re.compile(r"assets/(?:publicSourcesGuide|usePublicRecord)-[A-Za-z0-9_-]+\.(?:js|css)")
@@ -45,6 +47,7 @@ def measure(directory):
             "vocabularyGzipBytes": sum(entry["gzipBytes"] for entry in client if VOCABULARY_ASSET.fullmatch(entry["path"])),
             "regionMapGzipBytes": sum(entry["gzipBytes"] for entry in client if REGION_MAP_ASSET.fullmatch(entry["path"])),
             "mapViewerGzipBytes": sum(entry["gzipBytes"] for entry in client if MAP_VIEWER_ASSET.fullmatch(entry["path"])),
+            "connectionsGzipBytes": sum(entry["gzipBytes"] for entry in client if CONNECTIONS_ASSET.fullmatch(entry["path"])),
             "featuredGzipBytes": sum(entry["gzipBytes"] for entry in client if FEATURED_ASSET.fullmatch(entry["path"])),
             "sourcesGuideGzipBytes": sum(entry["gzipBytes"] for entry in client if SOURCES_GUIDE_ASSET.fullmatch(entry["path"])),
             "largestJavaScriptGzipBytes": max((entry["gzipBytes"] for entry in client if entry["path"].endswith((".js", ".mjs"))), default=0)}
@@ -60,15 +63,17 @@ def main():
     region_bytes = report["regionMapGzipBytes"]
     viewer_bytes = report["mapViewerGzipBytes"]
     vocabulary_bytes = report["vocabularyGzipBytes"]
+    connections_bytes = report["connectionsGzipBytes"]
     featured_bytes = report["featuredGzipBytes"]
     sources_bytes = report["sourcesGuideGzipBytes"]
-    general_bytes = report["clientGzipBytes"] - region_bytes - viewer_bytes - vocabulary_bytes - sources_bytes - featured_bytes
+    general_bytes = report["clientGzipBytes"] - region_bytes - viewer_bytes - vocabulary_bytes - sources_bytes - featured_bytes - connections_bytes
     if (report["largestJavaScriptGzipBytes"] > MAX_JAVASCRIPT_GZIP_BYTES
             or report["initialAssetGzipBytes"] > MAX_INITIAL_ASSET_GZIP_BYTES
             or general_bytes > MAX_CLIENT_GZIP_BYTES
             or vocabulary_bytes > MAX_VOCABULARY_GZIP_BYTES
             or region_bytes > MAX_REGION_MAP_GZIP_BYTES
             or viewer_bytes > MAX_MAP_VIEWER_GZIP_BYTES
+            or connections_bytes > MAX_CONNECTIONS_GZIP_BYTES
             or featured_bytes > MAX_FEATURED_GZIP_BYTES
             or sources_bytes > MAX_SOURCES_GUIDE_GZIP_BYTES):
         raise SystemExit(
@@ -76,6 +81,7 @@ def main():
             f"{MAX_INITIAL_ASSET_GZIP_BYTES // 1024} KiB initial assets, {MAX_CLIENT_GZIP_BYTES // 1024} KiB app, "
             f"{MAX_REGION_MAP_GZIP_BYTES // 1024} KiB map interaction, "
             f"{MAX_MAP_VIEWER_GZIP_BYTES // 1024} KiB map viewer, "
+            f"{MAX_CONNECTIONS_GZIP_BYTES // 1024} KiB connections, "
             f"{MAX_FEATURED_GZIP_BYTES // 1024} KiB featured records, "
             f"{MAX_SOURCES_GUIDE_GZIP_BYTES // 1024} KiB sources guide)"
         )
@@ -85,6 +91,7 @@ def main():
         earlier.setdefault("vocabularyGzipBytes", report["vocabularyGzipBytes"])
         earlier.setdefault("regionMapGzipBytes", 0)
         earlier.setdefault("mapViewerGzipBytes", 0)
+        earlier.setdefault("connectionsGzipBytes", 0)
         earlier.setdefault("featuredGzipBytes", 0)
         earlier.setdefault("sourcesGuideGzipBytes", 0)
         if report != earlier:

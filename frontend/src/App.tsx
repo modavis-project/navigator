@@ -52,6 +52,7 @@ import {
   Info,
   Layers3,
   BookMarked,
+  Network,
   Library,
   ListChecks,
   Map as MapIcon,
@@ -377,6 +378,11 @@ const PipePositionDetailPage = lazy(() => import("./PipePositionDetailPage").the
 const PodExplorer = lazy(() => import("./PodExplorer").then(module => ({ default: module.PodExplorer })));
 const DocumentationArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.DocumentationArea })));
 const ReleaseGuideArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.ReleaseGuideArea })));
+const RecordConnections = lazy(() => import("./ConnectionEntry").then(module => ({ default: module.ConnectionEntry })));
+function ConnectionEntry(props: import("react").ComponentProps<typeof RecordConnections>) {
+  return <Suspense fallback={null}><RecordConnections {...props}/></Suspense>;
+}
+const Connections = lazy(() => import("./Connections"));
 const FeaturedRecords = lazy(() => import("./FeaturedRecords"));
 const SourcesGuideArea = lazy(() => import("./publicSourcesGuide").then((module) => ({ default: module.PublicSourcesGuide })));
 const ApiGuideArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.PublicApiGuide })));
@@ -415,6 +421,7 @@ const CORPUS_BUILD_TARGET = 100000;
 const SURFACE_ICONS: Record<MainSection, typeof Search> = {
   explore: Search,
   featured: BookMarked,
+  connections: Network,
   "pod-explorer": Layers3,
   "use-cases": BarChart3,
   organs: Library,
@@ -4678,6 +4685,7 @@ export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBoo
     });
   };
   const catalogSection = (() => {
+    if (activeSection === "connections") return <Suspense fallback={<LoadingContent kind="article" label={t("shell.section.connections", "Connections", "Verbindungen")} />}><Connections reader={releaseContext?.readSnapshot} /></Suspense>;
     if (activeSection === "featured") return <Suspense fallback={<LoadingContent kind="article" label={t("featured.loading", "Loading featured records…", "Ausgewählte Einträge werden geladen …")} />}><FeaturedRecords /></Suspense>;
     if (activeSection === "pod-explorer") return <Suspense fallback={<LoadingContent kind="article" label="Loading the POD explorer…" />}><PodExplorer releaseContext={releaseContext} /></Suspense>;
     if (activeSection === "explore" && /^\/applications(?:\/|$)/.test(window.location.pathname)) {
@@ -5157,6 +5165,7 @@ export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBoo
           {publicDatasetProfile && !workspaceMode && <details className="nav-group" open>
             <summary>{t("shell.research", "Research", "Forschung")}</summary>
             <nav className="nav-list compact" aria-label={t("shell.research", "Research", "Forschung")}>
+              <a href="/connections" className={activeSection === "connections" ? "active" : ""} aria-current={activeSection === "connections" ? "page" : undefined}><Network size={16} /> {t("shell.section.connections", "Connections", "Verbindungen")}</a>
               <a href="/use-cases/research-workbench" className={window.location.pathname === "/use-cases/research-workbench" ? "active" : ""} aria-current={window.location.pathname === "/use-cases/research-workbench" ? "page" : undefined}><ListChecks size={16} /> {t("shell.workbench", "Research workbench", "Recherchewerkzeuge")}</a>
               <a href="/use-cases" className={activeSection === "use-cases" && window.location.pathname !== "/use-cases/research-workbench" ? "active" : ""} onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); navigate("use-cases"); } }}><BarChart3 size={16} /> {t("shell.section.use-cases", "Data stories", "Datenberichte")}</a>
               {publicCapabilities?.includes("vocabulary") && <a href="/vocab" className={publicVocabRoute ? "active" : ""} aria-current={publicVocabRoute ? "page" : undefined} onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && event.button === 0) { event.preventDefault(); openPublicVocabulary(); } }}><BookOpen size={16} /> {t("shell.vocabularies", "Vocabularies", "Vokabulare")}</a>}
@@ -13691,6 +13700,8 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
         <>
           <EntityPageTabs scope={tabScope} label={actor.title} activeTab={activeTab} exportAvailable={Boolean(actor.export)} onChange={selectTab} />
           <EntityTabPanel scope={tabScope} tab="overview" activeTab={activeTab} className="canonical-actor-overview">
+          {actor.collectionDelivery && actor.mdvsId && !sourceBacked && !["places", "buildings", "source-places"].includes(actor.category) &&
+            <ConnectionEntry key={actor.mdvsId} id={actor.mdvsId} type="actor" label={actor.title} kind={actor.entityTypeLabel || ""} />}
           {(() => {
             const profile = actor.profile ?? {};
             const names = profile.names ?? [];
@@ -17830,7 +17841,9 @@ function OverviewTab({
           />)}
         </div>
         <OrganPublicProfileSections organ={organ} mode="disclosure" />
-      </> : <OrganOverview
+      </> : <>
+      {organ.mdvsId && <ConnectionEntry key={organ.mdvsId} id={organ.mdvsId} type="organ" label={organ.title} kind="Organ" />}
+      <OrganOverview
         organ={organ}
         onOpenTab={onOpenTab}
         facts={publicVisibleFacts.map((fact) => <PublicFactCard fact={fact} key={fact.key} organ={organ} />)}
@@ -17840,7 +17853,7 @@ function OverviewTab({
         accountContext={<OrganLanding organ={organ} onOpenTab={onOpenTab} />}
         narrative={<OrganNarrativeEvidence organ={organ} />}
         comparisons={<><SourceComparisonDisclosure organ={organ} /><TechnicalSourceComparisons groups={organ.technicalEvidence?.comparisonGroups ?? []} idPrefix="overview-technical-comparison" /></>}
-      />}
+      /></>}
       {pendingFactReview && (
         <FactReviewModal
           action={factReviewAction(pendingFactReview.fact, pendingFactReview.evidence, pendingFactReview.option)}

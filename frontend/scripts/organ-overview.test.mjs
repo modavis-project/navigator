@@ -163,6 +163,7 @@ const app=readFileSync(new URL("../src/App.tsx",import.meta.url),"utf8");
 const overviewSource=app.slice(app.indexOf("function OverviewTab("),app.indexOf("function FactReviewModal("));
 const integration=compile(overviewSource,{
   useState:React.useState,useMemo:React.useMemo,useEffect:React.useEffect,PUBLIC_OVERVIEW_FACT_LIMIT:6,
+  ConnectionEntry: ({id})=>React.createElement("div",{"data-connections":id}),
   OrganOverview,OrganLanding:()=>React.createElement("p",null,"Existing complete landing retained"),
   OrganNarrativeEvidence:()=>React.createElement("p",null,"Existing complete narrative retained"),
   SourceComparisonDisclosure:()=>React.createElement("p",null,"Existing complete comparisons retained"),
@@ -176,6 +177,7 @@ const integrationProps={actorId:"",organ:full,onActorIdChange:()=>{},onOrganRefr
 
 test("OverviewTab retains every fact and original evidence component in the public layout", () => {
   const html=render(integration.OverviewTab,integrationProps);
+  assert.match(html,/data-connections=/);
   assert.equal((visibleSummary(html).match(/data-fact=/g)||[]).length,6);
   assert.equal((html.match(/data-fact=/g)||[]).length,8);
   for(const marker of ["Existing complete landing retained","Existing complete narrative retained","Existing complete comparisons retained"])assert.match(html,new RegExp(marker));

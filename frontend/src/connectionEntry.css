@@ -1,0 +1,26 @@
+.connection-entry {
+  grid-column: 1 / -1;
+  background: #fffefa;
+  border: 1px solid #d5ddd1;
+  border-radius: .65rem;
+  margin: .85rem 0;
+  min-width: 0;
+  color: #1c4439;
+}
+.connection-entry > summary {
+  display:flex;
+  align-items:center;
+  gap:.65rem;
+  padding:.9rem 1rem;
+  cursor:pointer;
+  list-style:none;
+  line-height:1.4;
+  flex-wrap:wrap;
+}
+.connection-entry > summary::-webkit-details-marker {display:none}
+.connection-entry > summary span {font-size:.875rem; color:#51655c; flex:1 1 11rem}
+.connection-entry > summary::after {content:"+";font-size:1.25rem;margin-left:auto}
+.connection-entry[open] > summary::after {content:"−"}
+.connection-entry > summary:hover {background:#e9f1e7;border-radius:inherit}
+.connection-entry[open] > summary {border-bottom:1px solid #d5ddd1}
+.connection-entry > .connections {padding:.65rem}

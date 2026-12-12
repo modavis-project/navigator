@@ -440,7 +440,7 @@ test("featured records have localised headings, links and shareable topic select
     const destinations = links(all);
     assert.ok(destinations.length >= 16);
     assert.equal(new Set(destinations).size, destinations.length);
-    assert.ok(destinations.every(url => /^\/(organs|events|people|organizations|areas|historical-places|temperaments|virtual-instruments|scores|vocab)\//.test(url)));
+    assert.ok(destinations.every(url => /^\/(organs|events|people|organizations|areas|historical-places|temperaments|virtual-instruments|scores|vocab)\//.test(url) || /^\/connections\?focus=MDVS%3AENTY%3A/.test(url)));
     const topics = ["history", "evidence", "people", "places", "music"];
     const filtered = topics.map(topic => page("?topic=" + topic));
     assert.deepEqual(filtered.flatMap(links).sort(), destinations.sort());

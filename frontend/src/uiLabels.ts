@@ -2,6 +2,7 @@ import type { UiText } from "./uiLocale";
 
 const publicSections: Record<string, string> = {
   featured: "Ausgewählte Einträge",
+  connections: "Verbindungen",
   explore: "Entdecken", "pod-explorer": "POD erkunden", organs: "Orgeln", events: "Ereignisse",
   persons: "Personen", map: "Karte", literature: "Literatur", scores: "Notenausgaben",
   iconography: "Ikonografie", temperaments: "Stimmungssysteme", vmi: "Virtuelle Instrumente",

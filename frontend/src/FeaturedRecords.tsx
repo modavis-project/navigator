@@ -58,6 +58,7 @@ const selection: Example[] = [
       "Erkunden Sie das Leben des Orgelbauers und prüfen Sie, auf welche Quellen sich die Zuschreibungen seiner Orgeln stützen.",
     ],
     open: { label: ["Explore the builder’s work", "Werk des Orgelbauers erkunden"], href: "/people/SADS-Y14M-M" },
+    related: { label: ["Compare the Silbermanns", "Die beiden Silbermanns vergleichen"], href: "/connections?focus=MDVS%3AENTY%3A8Z9J-A25M-M&type=actor&layer=shared&other=MDVS%3AENTY%3ASADS-Y14M-M" },
   },
   {
     topic: "places", icon: MapPin,
@@ -95,6 +96,7 @@ const selection: Example[] = [
       "Folgen Sie den Verbindungen zwischen Werkstatt und Orgeln. In den Namensvarianten aus den Quellen finden sich auch Opusnummern.",
     ],
     open: { label: ["View the workshop", "Werkstatt ansehen"], href: "/organizations/HP7R-VT8E-E" },
+    related: { label: ["Explore the workshop’s connections", "Verbindungen der Werkstatt erkunden"], href: "/connections?focus=MDVS%3AENTY%3AHP7R-VT8E-E&type=actor&layer=shared" },
   },
   {
     topic: "history", icon: History,

@@ -43,7 +43,7 @@ export type ResearchWorkspaceState = {
 const HASH = /^[a-f0-9]{64}$/;
 const KINDS = new Set(['organ', 'person', 'organization', 'actor', 'place', 'event', 'literature', 'score', 'temperament', 'virtual_instrument']);
 const PRIVATE = /(?:password|secret|authorization|cookie|api[_-]?key|access[_-]?token|refresh[_-]?token|signature|^sig$|^token$|^x-amz-|^x-goog-)/i;
-const PUBLIC_PATH = /^(?:\/(?:organs|persons|people|organizations|names|places|events|literature|scores|temperaments|virtual-instruments|vocab|map|pod-explorer|pipe-positions|source|about|documentation|id|entity)(?:\/|$)|\/use-cases(?:\/|$)|\/$)/;
+const PUBLIC_PATH = /^(?:\/(?:connections|organs|persons|people|organizations|names|places|events|literature|scores|temperaments|virtual-instruments|vocab|map|pod-explorer|pipe-positions|source|about|documentation|id|entity)(?:\/|$)|\/use-cases(?:\/|$)|\/$)/;
 
 function text(value: unknown, label: string, max = 240): string {
   if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u001f]/.test(value)) throw new Error(`Invalid ${label}.`);

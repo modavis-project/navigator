@@ -35,8 +35,8 @@ from .attribution_quality import identity_issue
 from .venue_evidence import (
     HISTORICAL_STATUSES, HISTORY_DIGEST, historical_status_ids, precision_label, reported_organ_ids, venue_report,
 )
-from .public_event_page import participant_page
-from .public_actor_pages import PublicActorPagesMixin, actor_date
+from .public_event_page import participant_ids, participant_page
+from .public_actor_pages import PublicActorPagesMixin, actor_date, add_role_links
 from .public_actor_directory import PublicActorDirectoryMixin
 from .public_areas import AREA_MAP_MEMBERS_CTES, AREA_MAP_MEMBER_EXISTS, AREA_MAP_MEMBER_MATCH, AREA_SITE_EXPANSION_LIMIT, PublicAreas
 from .public_discovery import EventSearchTerms
@@ -256,6 +256,8 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         self._score_facets_cache: dict[str, Any] | None = None
         self._score_facets_cache_lock = Lock()
         self._public_query_cache = BoundedQueryCache()
+        # One repository belongs to one immutable release projection.
+        self._participant_cache = BoundedQueryCache(max_entries=64, max_bytes=2 * 1024 * 1024, ttl=600)
         self.public_areas = PublicAreas(settings)
         self._event_search_terms = EventSearchTerms()
         self._snapshot_manifest_signature = None
@@ -1256,6 +1258,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                 "mdvsId": row.get("place_mdvs_id"),
                 "label": row.get("preferred_label") or row.get("place_mdvs_id") or "Documented place",
                 "kind": "Place",
+                "temporalScope": row.get("temporal_scope"),
                 "relationship": row.get("relation_role") or row.get("temporal_scope") or "Documented place",
                 "entityCategory": "places",
                 "entityPageUrl": _organ_place_page_route(
@@ -1919,12 +1922,18 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         return {"timeline": timeline, "activities": timeline, "documentedStateSummary": summary,
                 "specificationDescriptions": self.get_organ_specification_descriptions(mdvs_id)}
 
-    def get_organ_related_bundle(self, organ_id: str) -> dict[str, Any] | None:
+    def get_organ_related_bundle(self, organ_id: str, *, attributions: bool = False) -> dict[str, Any] | None:
         resolved = self._resolve_organ_mdvs_id(organ_id)
         if not resolved:
             return None
         mdvs_id = resolved[0]
-        related = [*self._organ_builders(mdvs_id), *self._organ_places(mdvs_id)]
+        builders = self._organ_builders(mdvs_id)
+        if attributions and builders:
+            links = self._organ_attributions([mdvs_id])
+            for builder in builders:
+                if builder.get("mdvsId"):
+                    builder["attributions"] = add_role_links(links[builder["mdvsId"], mdvs_id])
+        related = [*builders, *self._organ_places(mdvs_id)]
         return {
             "relatedEntities": related,
             "relatedSummary": self._related_summary(related),
@@ -3262,7 +3271,12 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                 matches.append("e.event_id=ANY(%(endpoint_name_ids)s)")
             clauses.append("(" + " or ".join(matches) + ")")
             params["query"] = literal_pattern(query)
-        if subject:
+        if subject and subject.startswith("MDVS:ENTY:") and re.fullmatch(r"MDVS:ENTY:[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]", subject):
+            # A canonical organ selection has a dedicated event index. Searching
+            # every organ label would also admit unrelated label coincidences.
+            clauses.append("e.organ_mdvs_id=%(subject)s")
+            params["subject"] = subject
+        elif subject:
             clauses.append(f"exists(select 1 from {SCHEMA}.organ o where o.mdvs_id=e.organ_mdvs_id and (o.mdvs_id=%(subject)s or replace(o.mdvs_id,'MDVS:ENTY:','')=%(subject)s or o.label ilike %(subject_label)s))")
             params.update(subject=subject, subject_label=literal_pattern(subject))
         if event_type:
@@ -3305,10 +3319,13 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "type": "coalesce(e.controlled_event_type,e.source_event_type), dates.year_end desc nulls last, e.event_id",
         }.get(sort, "dates.year_end desc nulls last, e.event_id")
         indexed = self._has_actor_event_lookup() if resolved else False
+        ids = None
+        if resolved and not indexed and getattr(self, "_participant_cache", None) is not None:
+            ids = participant_ids(self.settings, self._participant_cache, SCHEMA, resolved[0])
         with connect(self.settings) as conn:
             if resolved:
                 total, rows = participant_page(
-                    conn, SCHEMA, resolved[0], indexed, date_join, where, sort, params,
+                    conn, SCHEMA, resolved[0], indexed, date_join, where, sort, params, ids=ids,
                 )
             else:
                 total = conn.execute(

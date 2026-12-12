@@ -8,6 +8,8 @@ from .attribution_quality import identity_issue, person_boundary
 from .db import connect
 from .participation_vocabulary import participation_role_reference, recorded_participation_roles
 from .public_catalog_context import catalogue_path, decoded
+from .public_actor_relations import relation_page
+from .public_query_cache import snapshot_cached
 
 SCHEMA = "release_1_5_public"
 
@@ -49,6 +51,13 @@ def relationship(mdvs_id, row, attributions):
             "relatedLabel": row["label"], "relatedMdvsId": row["mdvs_id"], "relatedUrl": url,
             "assertionCount": int(row["assertion_count"]), "attributions": attributions,
             "evidenceSummary": f"{row['assertion_count']} source assertion(s)."}
+
+
+def add_role_links(attributions):
+    for attribution in attributions:
+        if role := participation_role_reference(attribution.get("role")):
+            attribution["participationRole"] = role
+    return attributions
 
 
 def mention_rows(rows):
@@ -115,7 +124,14 @@ class PublicActorPagesMixin:
         """Resolve roles in batches, never assigning an organ's dates to a builder."""
         if not rows:
             return []
-        params = {"id": mdvs_id, "organs": [row["mdvs_id"] for row in rows]}
+        links = self._organ_attributions([row["mdvs_id"] for row in rows], mdvs_id)
+        return [relationship(mdvs_id, row, links[mdvs_id, row["mdvs_id"]]) for row in rows]
+
+    def _organ_attributions(self, organs, actor_id=None):
+        """One bounded batch, keyed by both endpoints in either direction."""
+        params = {"id": actor_id, "organs": organs}
+        participant_filter = "p.value->>'targetId'=%(id)s" if actor_id else "p.value->>'targetId' IS NOT NULL"
+        builder_filter = "actor_mdvs_id=%(id)s" if actor_id else "actor_mdvs_id IS NOT NULL"
         has_events = self._has_catalog_context()
         with connect(self.settings) as conn:
             # Start with the page's organs even if the participant GIN index
@@ -129,23 +145,24 @@ class PublicActorPagesMixin:
                 FROM selected e JOIN {SCHEMA}.documented_event_context c USING(event_id)
                 CROSS JOIN LATERAL jsonb_array_elements(c.participants_json::jsonb)
                     WITH ORDINALITY AS p(value,position)
-                WHERE p.value->>'targetId'=%(id)s
+                WHERE {participant_filter}
                 ORDER BY e.organ_mdvs_id,e.event_id,p.position
                 """, params).fetchall() if has_events else []
             assertions = conn.execute(f"""
-                SELECT assertion_id, organ_mdvs_id, source_key, source_record_id, relation_role
+                SELECT assertion_id, organ_mdvs_id, actor_mdvs_id, source_key, source_record_id, relation_role
                 FROM {SCHEMA}.organ_builder_assertion
-                WHERE actor_mdvs_id=%(id)s AND organ_mdvs_id=ANY(%(organs)s)
+                WHERE {builder_filter} AND organ_mdvs_id=ANY(%(organs)s)
                 ORDER BY organ_mdvs_id,source_record_id,assertion_id
                 """, params).fetchall()
-        by_organ = defaultdict(list)
-        bounds = self.actor_vital_bounds.get(mdvs_id) if events and self._has_entity_exports() else None
+        links = defaultdict(list)
+        bounds = self.actor_vital_bounds if events and self._has_entity_exports() else {}
         for event in events:
             participant = decoded(event["participant"], {})
-            status = identity_issue(participant, decoded(event["date_values_json"], []), bounds,
+            actor = participant["targetId"]
+            status = identity_issue(participant, decoded(event["date_values_json"], []), bounds.get(actor),
                                     use_references=self.source_release_version == "1.6.0")
             date = self._event_summary(event)["when"]["rawExpression"]
-            by_organ[event["organ_mdvs_id"]].append({
+            links[actor, event["organ_mdvs_id"]].append({
                 **_source_link(event),
                 "eventUrl": "/events/" + quote(event["event_id"], safe=""),
                 **({"role": participant["role"]} if participant.get("role") else {}),
@@ -154,11 +171,11 @@ class PublicActorPagesMixin:
             })
         # These assertions have their own source and role, but no event date.
         for assertion in assertions:
-            by_organ[assertion["organ_mdvs_id"]].append({
+            links[actor_id or assertion["actor_mdvs_id"], assertion["organ_mdvs_id"]].append({
                 **_source_link(assertion), "assertionId": assertion["assertion_id"],
                 "role": assertion["relation_role"],
             })
-        return [relationship(mdvs_id, row, by_organ[row["mdvs_id"]]) for row in rows]
+        return links
 
     def _actor_identity_context(self, mdvs_id, actor_type, event_evidence, relationships, counts):
         if event_evidence is not None:
@@ -211,8 +228,9 @@ class PublicActorPagesMixin:
                 "sourceCollections": [{"source": row["source_key"].removeprefix("src:"),
                                        "count": int(row["total"])} for row in sources]}
 
+    @snapshot_cached
     def actor_collection_page(self, actor_id, collection, *, query="", limit=100, offset=0):
-        if collection not in {"mentions", "relationships"}:
+        if collection not in {"mentions", "relationships", "musixplora"}:
             raise ValueError("unknown actor collection")
         if not 1 <= limit <= 100 or not 0 <= offset <= 1_000_000 or len(query) > 200:
             raise ValueError("invalid actor pagination")
@@ -221,6 +239,11 @@ class PublicActorPagesMixin:
             return None
         mdvs_id = resolved[0]
         params = {"id": mdvs_id, "query": query.strip().lower(), "limit": limit, "offset": offset}
+        if collection == "musixplora":
+            items, total = relation_page(self, params)
+            return {"items": items, "total": total, "limit": limit, "offset": offset,
+                    "query": query.strip(), "actorMdvsId": mdvs_id,
+                    "hasMore": offset + len(items) < total}
         with connect(self.settings) as conn:
             if collection == "relationships":
                 base = f"""FROM {SCHEMA}.organ_builder b
@@ -252,6 +275,9 @@ class PublicActorPagesMixin:
                     GROUP BY a.source_record_id,a.source_key,a.organ_mdvs_id,o.label,s.source_url
                     ORDER BY a.source_key,a.source_record_id,a.organ_mdvs_id""", params).fetchall()
         items = self._actor_relationships(mdvs_id, rows) if collection == "relationships" else mention_rows(rows)
+        if collection == "relationships":
+            for item in items:
+                add_role_links(item["attributions"])
         return {"items": items, "total": int(total), "limit": limit, "offset": offset,
                 "query": query.strip(), "actorMdvsId": mdvs_id,
                 "hasMore": offset + len(items) < int(total)}

@@ -1,8 +1,10 @@
 """Bound the expensive date projection to an actor's own event records."""
 import json
 
+from .db import connect
 
-def participant_page(conn, schema, actor_id, indexed, date_join, where, sort, params):
+
+def _predicate(indexed):
     # Some releases have no jsonb GIN index. In that case parse only rows
     # containing the literal canonical ID, then verify the exact participant
     # field (other occurrences can be citations or superseded identities).
@@ -10,7 +12,34 @@ def participant_page(conn, schema, actor_id, indexed, date_join, where, sort, pa
     if not indexed:
         predicate = (f"case when strpos(c.participants_json::text, %(actor_id)s)>0 "
                      f"then {predicate} else false end")
-    params = {**params, "actor_id": actor_id, "participant_match": json.dumps([{"targetId": actor_id}])}
+    return predicate
+
+
+def _participant(actor_id):
+    return {"actor_id": actor_id, "participant_match": json.dumps([{"targetId": actor_id}])}
+
+
+def participant_ids(settings, cache, schema, actor_id):
+    """Share one scan across filters and pages on readers without a GIN index."""
+    def read():
+        with connect(settings) as conn:
+            rows = conn.execute(f"""
+                SELECT c.event_id FROM {schema}.documented_event_context c
+                WHERE {_predicate(False)} LIMIT 10001
+            """, _participant(actor_id)).fetchall()
+        # Oversized actors stay on the original SQL path. Never serve a prefix.
+        return json.dumps([row["event_id"] for row in rows] if len(rows) <= 10000 else None).encode()
+
+    return json.loads(cache.get_or_create(actor_id, read, timeout=5)[0])
+
+
+def participant_page(conn, schema, actor_id, indexed, date_join, where, sort, params, *, ids=None):
+    if ids is None:
+        participating = f"select c.event_id from {schema}.documented_event_context c where {_predicate(indexed)}"
+        params = {**params, **_participant(actor_id)}
+    else:
+        participating = "select unnest(%(participant_ids)s::text[]) as event_id"
+        params = {**params, "participant_ids": ids}
     year = "dates.year_start" if sort == "oldest" else "dates.year_end"
     direction = "asc" if sort == "oldest" else "desc"
     type_key = "coalesce(e.controlled_event_type,e.source_event_type)" if sort == "type" else "null::text"
@@ -19,7 +48,7 @@ def participant_page(conn, schema, actor_id, indexed, date_join, where, sort, pa
     # page after the last result. Full records are loaded for this page only.
     rows = conn.execute(f"""
         with participating as materialized (
-            select c.event_id from {schema}.documented_event_context c where {predicate}
+            {participating}
         ), matches as materialized (
             select e.event_id, {year} as sort_year, {type_key} as sort_type
             from participating a join {schema}.documented_event e on e.event_id=a.event_id

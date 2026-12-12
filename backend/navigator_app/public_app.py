@@ -688,6 +688,7 @@ def create_public_app(
             "/about/api",
             "/about/sources",
             "/featured",
+            "/connections",
         )
         urls = "\n".join(
             f"  <url><loc>{xml_escape(base_url + path)}</loc></url>"
@@ -880,7 +881,8 @@ def create_public_app(
 
     @app.get("/api/organs/<path:organ_id>/related")
     def organ_related(organ_id: str):
-        data = repo.get_organ_related_bundle(organ_id)
+        data = (repo.get_organ_related_bundle(organ_id, attributions=True) if request.args.get("view") == "connections"
+                else repo.get_organ_related_bundle(organ_id))
         return (jsonify(data), 200) if data else (jsonify({"error": "organ_not_found"}), 404)
 
     @app.get("/api/organs/<path:organ_id>/media")
@@ -1178,8 +1180,10 @@ def create_public_app(
 
     @app.get("/api/actors/<path:actor_id>/<collection>")
     def actor_collection(actor_id: str, collection: str):
-        if collection not in {"mentions", "relationships"}:
+        if collection not in {"mentions", "relationships", "musixplora"}:
             return jsonify({"error": "actor_collection_not_available"}), 404
+        if collection == "musixplora" and not repo._has_entity_exports():
+            return jsonify({"error": "actor_relations_not_available"}), 503
         try:
             limit = int(request.args.get("limit", "100"))
             offset = int(request.args.get("offset", "0"))
@@ -1239,6 +1243,18 @@ def create_public_app(
             if not concept:
                 raise
             return jsonify({"error": "activity_vocabulary_concept_not_found"}), 404
+        if request.args.get("view") == "connections":
+            # The graph needs the evidence on this page, not catalogue-wide
+            # event facets, technical descriptions or extraction metadata.
+            fields = ("id", "title", "type", "sourceOnly", "sourceEventType", "when", "subject",
+                      "source", "transferEndpoints", "movement", "pageUrl")
+            names = ("mdvsId", "title", "role", "pageUrl", "attributionReview")
+            return jsonify({
+                "total": result["total"], "offset": result["offset"],
+                "items": [{**{k: row.get(k) for k in fields},
+                           "participants": [{k: person.get(k) for k in names} for person in row["participants"]]}
+                          for row in result["items"]],
+            })
         return jsonify(result)
 
     @app.get("/api/events/<path:event_id>")

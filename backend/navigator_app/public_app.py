@@ -345,6 +345,8 @@ def create_public_app(
         settings.area_startup_db_path, release=repo.source_release_version,
         public_core_sha256=binding.get("publicCoreSha256"),
     ) if settings.area_startup_db_path else None
+    if isinstance(repo, PublicReleaseRepository):
+        repo.area_startup = area_startup
     if initial_catalogue_snapshot and not settings.historical_release_mode and isinstance(repo, PublicReleaseRepository):
         try:
             repo.public_areas.warm_index()

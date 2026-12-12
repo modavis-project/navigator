@@ -364,6 +364,32 @@ def test_map_area_summary_counts_distinct_organs_at_selected_precision(index):
     assert repo.public_map_area_summary("locadmin:unknown", coordinate_scope="all") is None
 
 
+@pytest.mark.parametrize("lookup", ["indexed", "missing", "legacy"])
+def test_area_summary_prefers_verified_counts_and_falls_back_when_absent(index, lookup):
+    data = {
+        "exact_group_count": 12000, "fallback_group_count": 4931,
+        "mapped_organ_counts": {
+            "mapped_organ_count": 23941, "exact_mapped_organ_count": 12357,
+            "fallback_mapped_organ_count": 11585,
+        },
+    }
+    calls = []
+
+    def compute(area):
+        calls.append(area.identifier)
+        return data
+
+    repo = PublicReleaseRepository.__new__(PublicReleaseRepository)
+    repo.public_areas = SimpleNamespace(resolve=index.by_id.get, map_data=compute)
+    entries = {"indexed": data, "missing": None, "legacy": {"group_count": 16931, "mapped_organ_counts": {"entity_count": 25000}}}
+    repo.area_startup = SimpleNamespace(map_data={GERMANY: entries[lookup]}.get)
+    for scope, groups, organs in (("all", 16931, 23941), ("exact", 12000, 12357), ("fallback", 4931, 11585)):
+        summary = repo.public_map_area_summary(GERMANY, coordinate_scope=scope)
+        assert summary["siteExpansionAvailable"] is False
+        assert (summary["groupCount"], summary["mappedOrganCount"]) == (groups, organs)
+    assert calls == ([] if lookup == "indexed" else [GERMANY] * 3)
+
+
 def test_map_area_summary_reuses_map_catalogue_filters(index):
     repo = PublicReleaseRepository.__new__(PublicReleaseRepository)
     calls = []
@@ -373,6 +399,7 @@ def test_map_area_summary_reuses_map_catalogue_filters(index):
         return {"exact_group_count": 1, "fallback_group_count": 0, "exact_mapped_organ_count": 2}
 
     repo.public_areas = SimpleNamespace(resolve=index.by_id.get, filtered_map_counts=counts)
+    repo.area_startup = SimpleNamespace(map_data=lambda _: pytest.fail("filtered counts must use the catalogue"))
     summary = repo.public_map_area_summary(WINTERHUDE, coordinate_scope="exact", query="Organ", source="fixture")
     assert (summary["groupCount"], summary["mappedOrganCount"]) == (1, 2)
     identifier, clauses, params = calls[0]

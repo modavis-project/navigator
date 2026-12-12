@@ -21,6 +21,7 @@ from threading import Lock
 from typing import Any
 from urllib.parse import quote
 
+from .area_startup import AreaStartup
 from .temperament_evidence import merge_temperament_rows, summarize_temperament_assertions, temperament_assertion_kind
 from .temperament_lookup import TemperamentSearch, search_temperaments, temperament_wording_tokens
 from .temperament_occurrences import EXACT, FAMILY, OCCURRENCE_SCOPE_KINDS, TemperamentOccurrenceMatcher
@@ -231,6 +232,8 @@ def _year_values(value: Any) -> list[int]:
 
 class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, PublicSourceActorsMixin, PublicCatalogContext):
     """Fail-closed query layer for the Zenodo-reproducible public profile."""
+
+    area_startup: AreaStartup | None = None
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -3735,15 +3738,19 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         if area is None:
             return None
         clauses, params = self._organ_filter_sql(**self._public_map_organ_filters(filters))
+        organ_count_key = "mapped_organ_count" if coordinate_scope == "all" else f"{coordinate_scope}_mapped_organ_count"
         if clauses:
             sites = organs = self.public_areas.filtered_map_counts(area, clauses, params)
         else:
-            sites = self.public_areas.map_data(area)
+            # The verified area projection already counts distinct organs across
+            # precision classes. Summing the two classes can count one organ twice.
+            sites = self.area_startup.map_data(area.identifier) if self.area_startup else None
+            if sites is None or organ_count_key not in (sites.get("mapped_organ_counts") or {}):
+                sites = self.public_areas.map_data(area)
             organs = sites["mapped_organ_counts"]
         exact_sites = sites["exact_group_count"] if coordinate_scope != "fallback" else 0
         fallback_sites = sites["fallback_group_count"] if coordinate_scope != "exact" else 0
         group_count = exact_sites + fallback_sites
-        organ_count_key = "mapped_organ_count" if coordinate_scope == "all" else f"{coordinate_scope}_mapped_organ_count"
         return {
             "contract": "modavis.navigator.public-map-area-summary/v1",
             "area": area.link(),

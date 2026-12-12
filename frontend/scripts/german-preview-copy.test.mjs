@@ -93,3 +93,15 @@ test('Vite configuration can be spread by a local preview wrapper', async () => 
   assert.ok(wrapper.server.proxy['/api']);
   assert.ok(wrapper.plugins.some(plugin => plugin.name === 'modavis-elide-german-preview-copy'));
 });
+
+test('workspace notices retain values and diagnostics in the English build', () => {
+  const code = `import {useUiLocale} from './uiLocale';
+    const message = (id, en, de, values) => [id, en, de, values];
+    const notice = message('state', 'Kept {count}', 'Gespeichert: {count}', {count: 2});
+    const subject = {label: 'Orgelbau'};
+  `;
+  const result = elideGermanPreviewCopy(code, 'ResearchWorkspacePanel.tsx');
+  assert.match(result, /message\('state', 'Kept \{count\}', "", \{count: 2\}\)/);
+  assert.match(result, /label: 'Orgelbau'/);
+  assert.equal(elideGermanPreviewCopy(code, 'Other.tsx'), null);
+});

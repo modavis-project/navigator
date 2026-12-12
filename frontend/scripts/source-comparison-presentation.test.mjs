@@ -18,7 +18,7 @@ function load(name, modules = {}, globals = {}) {
   return context.exports;
 }
 const helpers = load("sourceComparisonPresentation.ts");
-const labels = load("specificationLabels.ts", {"./sourceComparisonPresentation": helpers});
+const labels = load("specificationLabels.ts", {"./sourceComparisonPresentation": helpers, "./specificationAccountComparison": load("specificationAccountComparison.ts")});
 const comparisonDependencies = {"./sourceComparisonPresentation": helpers, "./specificationLabels": labels};
 const ui = load("technicalSourceComparisons.tsx", {...comparisonDependencies, "./uiLocale": {useUiLocale: testUiLocale}});
 const assertion = (id, sourceRecordId, value) => ({factId: id, sourceRecordId, source: "Provider", displayValue: value, sourceWording: value, sourcePath: `field.${id}`, sourceUrl: `https://example.org/${id}`});

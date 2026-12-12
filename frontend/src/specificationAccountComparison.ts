@@ -32,12 +32,12 @@ export function stopWordingKey(entry: Pick<DescriptionEntry, "label" | "pitch">)
 /** Match occurrences, so repeated equal labels are not silently collapsed into a set. */
 export function unmatchedStopEntryIds(entries: DescriptionEntry[], otherEntries: DescriptionEntry[]) {
   const remaining = new Map<string, number>();
-  for (const entry of otherEntries.filter(entry => entry.kind === "stop")) {
+  for (const entry of otherEntries.filter(entry => entry.kind === "stop" && !stopRowCaution(entry))) {
     const key = stopWordingKey(entry);
     remaining.set(key, (remaining.get(key) ?? 0) + 1);
   }
   const unmatched = new Set<string>();
-  for (const entry of entries.filter(entry => entry.kind === "stop")) {
+  for (const entry of entries.filter(entry => entry.kind === "stop" && !stopRowCaution(entry))) {
     const key = stopWordingKey(entry);
     const count = remaining.get(key) ?? 0;
     if (count > 0) remaining.set(key, count - 1);
@@ -99,8 +99,39 @@ export function accountFactHasValue(fact: AccountTechnicalFact) {
 }
 
 function factValueKind(fact: AccountTechnicalFact) {
-  if (fact.qualificationGuidance || fact.aggregateQualification?.headlineEligible === false) return "qualified";
+  // The reader also provides guidance on ordinary, eligible source totals.
+  const quality = fact.aggregateQualification;
+  if (quality ? !quality.headlineEligible || quality.status !== "source_reported" : fact.qualificationGuidance) return "qualified";
+  if (fact.comparisonState === "not_comparable") return "qualified";
   return typeof fact.normalizedNumber === "number" && Number.isFinite(fact.normalizedNumber) ? "number" : "wording";
+}
+
+export function stopCountDifferences(account: ComparableAccount) {
+  if (account.stopCount <= 0 || account.coverage === "retained_source_transfer") return [];
+  return accountComparisonFacts(account).filter(fact =>
+    fact.family === "stop_total" && accountFactHasValue(fact) && factValueKind(fact) !== "qualified"
+    && (!fact.sourceRecordId || fact.sourceRecordId === account.source.id)
+    && /^\d+$/.test(fact.value) && Number.isSafeInteger(Number(fact.value))
+    && (fact.normalizedNumber == null || fact.normalizedNumber === Number(fact.value))
+    && Number(fact.value) !== account.stopCount);
+}
+
+export function partialStoplist(account: ComparableAccount) {
+  return ["partial", "partial_structured_stops"].includes(account.coverage)
+    || (account.chronology?.unresolvedStoplistRowCount ?? 0) > 0;
+}
+
+/** Source prose can include numbered windchest references that resemble foot lengths. */
+export function stopRowCaution(entry: Pick<DescriptionEntry, "kind" | "label" | "pitch">) {
+  if (entry.kind !== "stop") return null;
+  const label = entry.label.trim();
+  if (/^registers? met \d+\b.*\b(?:windlade|bovenste|onderste)\b/i.test(label)) return "note";
+  if (!entry.pitch && /^(?:tremulant|tremblant|tremolo|carillon|glockenspiel|chimes)$/i.test(label)) return "effect";
+  return null;
+}
+
+export function canCompareStopRows(account: ComparableAccount) {
+  return account.stopCount > 0 && account.coverage !== "retained_source_transfer" && !partialStoplist(account);
 }
 
 function factValueKey(fact: AccountTechnicalFact) {

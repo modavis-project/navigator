@@ -1,5 +1,5 @@
 import { useUiLocale, type UiText } from "./uiLocale";
-import { actionReviewCopy, capturedStopSummary, specificationFieldLabel, specificationPeriodLabel } from "./specificationLabels";
+import { actionReviewCopy, capturedStopSummary, coverageScope, dateScope, sourceDatesConfiguration, specificationFieldLabel, specificationPeriodLabel, totalQualification } from "./specificationLabels";
 import { JsonEvidence } from "./JsonEvidence";
 import { LoadingContent } from "./LoadingContent";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -23,7 +23,7 @@ import {
 } from "./api";
 import "./organSpecificationDescriptions.css";
 import { AccountFactDifference, SpecificationAccountComparison } from "./SpecificationAccountComparisonPanel";
-import { accountRelatedReviews, buildAccountComparison, unmatchedStopEntryIds, type AccountComparisonField } from "./specificationAccountComparison";
+import { accountRelatedReviews, buildAccountComparison, canCompareStopRows, stopCountDifferences, stopRowCaution, unmatchedStopEntryIds, type AccountComparisonField } from "./specificationAccountComparison";
 
 import {
   descriptionComponent,
@@ -31,7 +31,7 @@ import {
   updateSpecificationView as updateView,
 } from "./specificationNavigation";
 
-const totalFamilies = new Set(["manual_total", "stop_total", "rank_total", "pipe_total", "stoplist_availability"]);
+const totalFamilies = new Set(["manual_total", "stop_total", "register_total", "transmission_total", "rank_total", "pipe_total", "stoplist_availability"]);
 
 export function SourceReportedTotals({ facts, comparisonFields = [], onCompare = () => {} }: {
   facts: SpecificationDescriptionDetail["technicalFacts"];
@@ -41,12 +41,14 @@ export function SourceReportedTotals({ facts, comparisonFields = [], onCompare =
   const { t } = useUiLocale();
   const totals = facts.filter((f) => totalFamilies.has(f.family));
   if (!totals.length) return null;
-  return <section className="description-source-totals" aria-label={t("organ.spec.sourceReportedTotals.aria", "Source-reported specification totals", "Summen zur Disposition laut Quelle")}>
-    <h4>{t("organ.spec.sourceReportedTotals.title", "Source-reported totals", "Summen laut Quelle")}</h4>
+  const mixed = totals.some(f => f.aggregateQualification && f.aggregateQualification.status !== "source_reported");
+  const heading = mixed ? t("organ.spec.total.mixed", "Totals and their evidence", "Summen und ihre Beleglage") : t("organ.spec.sourceReportedTotals.title", "Source-reported totals", "Summen laut Quelle");
+  return <section className="description-source-totals" aria-label={heading}>
+    <h4>{heading}</h4>
     <dl className="description-technical">
       {totals.map((f) => <div key={f.id}><dt>{specificationFieldLabel(t, f.family, f.label)}</dt><dd><span className="description-total-value">{f.value}</span>
         <AccountFactDifference field={comparisonFields.find(field => field.family === f.family)} onCompare={onCompare} />
-        {f.qualificationGuidance && <p className="description-total-qualification">{f.qualificationGuidance}</p>}
+        {totalQualification(t, f) && <p className="description-total-qualification">{totalQualification(t, f)}</p>}
         {(f.summaryEvidence || f.sourcePath || f.revision) && <details className="description-evidence-inline"><summary>{t("organ.spec.sourceReportedTotals.evidence", "Source evidence for this total", "Quellenbelege zu dieser Summe")}</summary>
           {f.sourcePath && <p>{t("organ.spec.sourceReportedTotals.field", "Source field:", "Quellenfeld:")} <code>{f.sourcePath}</code></p>}
           {f.revision && <p>{t("organ.spec.sourceReportedTotals.revision", "Fact revision:", "Revision der Angabe:")} <code>{f.revision}</code></p>}
@@ -67,21 +69,25 @@ export function SourceReportedTotals({ facts, comparisonFields = [], onCompare =
         </details>}
       </dd></div>)}
     </dl>
-    <p className="description-footnote">{t("organ.spec.sourceReportedTotals.note", "Reported for this source account. Totals do not supply individual stops, divisions or pipe positions, or establish present condition.", "Die Summen gelten für diese Quellenbeschreibung. Sie geben keine einzelnen Register, Werke oder Pfeifenpositionen an und belegen nicht den heutigen Zustand.")}</p>
+    <p className="description-footnote">{t("organ.spec.sourceReportedTotals.note", "Figures apply to this account. Sources may count transmissions and effects differently. A manual can control several divisions.", "Die Zahlen gelten für diese Quellenbeschreibung. Quellen können Transmissionen und Effekte unterschiedlich zählen. Ein Manual kann mehrere Werke anspielen.")}</p>
   </section>;
 }
 
 export function StopCountDifference({ description }: { description: SpecificationDescriptionDetail }) {
-  const {t} = useUiLocale();
-  // Missing captured rows are unavailable coverage, not an assertion that the total is zero.
-  if (description.stopCount === 0) return null;
-  const differences = description.technicalFacts.filter((fact) => fact.family === "stop_total"
-    && !fact.qualificationGuidance && /^\d+$/.test(fact.value) && Number.isSafeInteger(Number(fact.value))
-    && Number(fact.value) !== description.stopCount);
+  const { t } = useUiLocale();
+  const differences = stopCountDifferences(description);
   if (!differences.length) return null;
+  const entries = description.groups.flatMap(group => group.entries);
+  const notes = entries.filter(entry => stopRowCaution(entry) === "note");
+  const effects = entries.some(entry => stopRowCaution(entry) === "effect");
+  const accessories = entries.filter(entry => entry.kind === "accessory");
   return <div className="description-count-difference" role="note">{differences.map((fact) => <p key={fact.id}>
-    {t("organ.spec.stopCountDifference", "The source reports {value} {field}; this account has {captured}. Both are retained separately; a row count is not an independently reported organ total.", "{field} laut Quelle: {value}. In dieser Quellenbeschreibung: {captured}. Beide Angaben bleiben getrennt. Die Zahl der erfassten Einträge ist keine eigenständige Angabe zur Registerzahl der Orgel.", {value:fact.value,field:specificationFieldLabel(t,fact.family,fact.label.toLocaleLowerCase()),captured:capturedStopSummary(t,description)})}
-  </p>)}</div>;
+    {t("organ.spec.stopCountDifference", "{source} reports {value} {field}. This account contains {captured}. Both counts are retained separately.", "{source} nennt für das Feld „{field}“ den Wert {value}. Die Liste enthält {captured}. Beide Angaben bleiben getrennt.", {source:description.source.source,value:fact.value,field:specificationFieldLabel(t,fact.family,fact.label.toLocaleLowerCase()),captured:capturedStopSummary(t,description)})}
+  </p>)}
+    {notes.length > 0 && <p>{t("organ.spec.count.note", "{count, plural, one {# entry resembles a windchest note} other {# entries resemble windchest notes}}. The numbers may identify a windchest.", "{count, plural, one {# Eintrag ähnelt einem Hinweis zu den Windladen} other {# Einträge ähneln Hinweisen zu den Windladen}}. Die Ziffern könnten die Zuordnung zur Windlade angeben.", {count:notes.length})}</p>}
+    {effects && <p>{t("organ.spec.count.effect", "This list includes possible effects. Sources may count them separately from speaking stops.", "Die Liste enthält mögliche Effektregister. Quellen können diese getrennt von den klingenden Registern zählen.")}</p>}
+    {accessories.length > 0 && <p>{t("organ.spec.count.accessory", "Accessories are listed separately in this account. The source may count them differently.", "Spielhilfen sind in dieser Beschreibung gesondert erfasst. Die Quelle kann sie anders zählen.")} <span>{accessories.slice(0, 3).map(entry => entry.label).join(" · ")}{accessories.length > 3 && " …"}</span></p>}
+  </div>;
 }
 
 export function preferredSpecificationDescription(descriptions: SpecificationDescription[], requested: string | null) {
@@ -126,12 +132,6 @@ export function sourcePitchLabel(pitch: string | null) {
   return pitch ? /['’‘′]/.test(pitch) ? pitch : `${pitch}′` : "";
 }
 
-function sourceDatesConfiguration(description: SpecificationDescription) {
-  return description.coverage !== "retained_source_transfer"
-    && description.sortYear !== null && description.chronology?.configurationDateState.startsWith("explicit_")
-    && Boolean(description.chronology.claims.length);
-}
-
 export function SourceAccountEvidence({ description }: { description: SpecificationDescription }) {
   const { t } = useUiLocale();
   const evidence = description.chronology;
@@ -168,15 +168,23 @@ export function SourceAccountTotals({ description, comparisonFields = [], onComp
   </section>;
 }
 
+function relativeBoundary(t: UiText, context: NonNullable<NonNullable<SpecificationDescription["chronology"]>["sourceRelativeContext"]>) {
+  const year = String(context.boundaryYear);
+  if (context.temporalRelation === "before") return t("organ.spec.relative.before", "The source places this account before {year}. This is not an exact configuration year.", "Die Quelle ordnet diese Disposition vor {year} ein. Das genaue Jahr bleibt offen.", {year});
+  if (context.temporalRelation === "after") return t("organ.spec.relative.after", "The source places this account after {year}. This is not an exact configuration year.", "Die Quelle ordnet diese Disposition nach {year} ein. Das genaue Jahr bleibt offen.", {year});
+  return t("organ.spec.relative.boundary", "The source gives {year} as a reference year. The exact date remains open.", "Die Quelle nennt {year} als Bezugsjahr. Die genaue Datierung bleibt offen.", {year});
+}
+
 export function SourceAccountQualification({ description }: { description: SpecificationDescription }) {
   const { t } = useUiLocale();
   const unresolved = description.chronology?.unresolvedStoplistRowCount ?? 0;
   return <div className="description-account-qualification" role="note">
+    <div className="description-quality"><span>{dateScope(t, description)}</span><span>{coverageScope(t, description)}</span></div>
     <p>{contextNote(t, description)}</p>
     {description.stopCount === 0 && <p className="description-coverage-warning">{t("organ.spec.sourceAccountQualification.noRows", "No captured stoplist: this source account has no structured stop rows. Its other components, reported facts and source evidence can still be available. This does not mean the organ has zero stops.", "Für diese Quellenbeschreibung sind keine strukturierten Registereinträge erfasst. Andere Bauteile, Angaben und Quellenbelege können verfügbar sein. Eine Registerzahl von null lässt sich daraus nicht ableiten.")}</p>}
     {unresolved > 0 ? <p className="description-coverage-warning">{t("organ.spec.sourceAccountQualification.partialRows", "Partial stoplist recovery: {count, plural, one {# source row could} other {# source rows could}} not be interpreted as structured stops. The listed count is not a complete register total.", "Die Registerliste konnte teilweise erschlossen werden. {count, plural, one {# Quelleneintrag ließ sich} other {# Quelleneinträge ließen sich}} nicht als strukturierte Registerangaben erfassen. Die Zahl der erfassten Einträge ist keine vollständige Registerzahl.", {count:unresolved})}</p>
       : ["partial", "partial_structured_stops"].includes(description.coverage) && <p className="description-coverage-warning">{t("organ.spec.sourceAccountQualification.partial", "The source identifies partial coverage.", "Die Quelle weist auf eine unvollständige Erfassung hin.")}</p>}
-    {description.chronology?.sourceRelativeContext && <p>The source places this account <strong>{description.chronology.sourceRelativeContext.temporalRelation} {description.chronology.sourceRelativeContext.boundaryYear}</strong>; this boundary is not an exact configuration year.</p>}
+    {description.chronology?.sourceRelativeContext && <p>{relativeBoundary(t, description.chronology.sourceRelativeContext)}</p>}
     {description.chronology?.sourceDateQualification && <p>{t("organ.spec.sourceAccountQualification.intervention", "The source dates the account separately from an intervention whose year is not established by that wording.", "Die Quelle datiert die Beschreibung getrennt von einem Eingriff. Aus dem Wortlaut geht das Jahr des Eingriffs nicht hervor.")}</p>}
   </div>;
 }
@@ -195,22 +203,22 @@ export function ConfigurationChronology({ description }: { description?: Specifi
       : evidence.claims.length > 0 ? <p>{t("organ.spec.configurationChronology.dateWording", "Source date wording is retained below. A configuration date for this description is not established.", "Der Datierungswortlaut der Quelle ist unten wiedergegeben. Die Datierung der beschriebenen Disposition ist nicht belegt.")}</p>
         : <p>{t("organ.spec.configurationChronology.noDate", "A configuration date for this description is not established.", "Die Datierung der beschriebenen Disposition ist nicht belegt.")}</p>}
     {evidence.sourceDateQualification && <p>{t("organ.spec.configurationChronology.intervention", "The source dates the account and separately places it before or after an intervention. The intervention’s year is not established by that wording.", "Die Quelle datiert die Beschreibung und ordnet sie getrennt davon vor oder nach einem Eingriff ein. Aus dem Wortlaut geht das Jahr des Eingriffs nicht hervor.")}</p>}
-    {evidence.sourceRelativeContext && <p>The source places this account <strong>{evidence.sourceRelativeContext.temporalRelation} {evidence.sourceRelativeContext.boundaryYear}</strong>. This is a historical boundary, not an exact configuration year.</p>}
+    {evidence.sourceRelativeContext && <p>{relativeBoundary(t, evidence.sourceRelativeContext)}</p>}
     <details className="description-evidence-inline"><summary>{t("organ.spec.configurationChronology.details", "Dating evidence and source captures", "Datierungsbelege und Quellenabrufe")}</summary>
-      {captures.length > 0 && <p>{t("organ.spec.configurationChronology.capture", "Latest recorded source capture:", "Letzter erfasster Quellenabruf:")} <time dateTime={captures[captures.length - 1]}>{captures[captures.length - 1]}</time>. This is an access date, not an organ survey date.</p>}
+      {captures.length > 0 && <p>{t("organ.spec.configurationChronology.capture", "Latest recorded source capture:", "Letzter erfasster Quellenabruf:")} <time dateTime={captures[captures.length - 1]}>{captures[captures.length - 1]}</time>. {t("organ.spec.capture.date", "This is an access date, not an organ survey date.", "Dieses Datum gibt an, wann die Quelle abgerufen wurde. Der Zeitpunkt der Orgelaufnahme bleibt offen.")}</p>}
       {evidence.eventAssociations.map((association) => <p key={association.eventId}>
         <a href={`/events/${encodeURIComponent(association.eventId)}`}>{t("organ.spec.configurationChronology.event", "Related documented event", "Zugehörige dokumentierte Ereignisangabe")}</a>
-        {" · "}{association.temporalRelation ? <>The source describes this account {association.temporalRelation} this event. An exact configuration date and a causal relationship are not established.</> : <>{t("organ.spec.configurationChronology.matches", "The source’s date and named context correspond; this does not establish that the event caused this configuration.", "Datierung und genannter Kontext der Quelle stimmen überein. Daraus lässt sich kein ursächlicher Zusammenhang mit der Disposition ableiten.")}</>}
+        {" · "}{association.temporalRelation ? t("organ.spec.chronology.related", "The source places this account {relation} the event. The exact date and any causal connection remain open.", "Die Quelle ordnet diese Disposition zeitlich {relation} dem Ereignis ein. Die genaue Datierung und ein ursächlicher Zusammenhang bleiben offen.", {relation:association.temporalRelation === "before" ? t("organ.spec.relation.before","before","vor") : association.temporalRelation === "after" ? t("organ.spec.relation.after","after","nach") : association.temporalRelation}) : <>{t("organ.spec.configurationChronology.matches", "The source’s date and named context correspond; this does not establish that the event caused this configuration.", "Datierung und genannter Kontext der Quelle stimmen überein. Daraus lässt sich kein ursächlicher Zusammenhang mit der Disposition ableiten.")}</>}
       </p>)}
       {evidence.claims.map((claim, i) => <blockquote key={i}>{claim.wording}</blockquote>)}
-      {evidence.sourceObservations.map((observation, i) => <p key={i}>{observation.kind === "source_retrieval" ? t("organ.spec.configurationChronology.retrieved", "Source retrieved", "Quellenabruf") : t("organ.spec.configurationChronology.observed", "Source observation", "Beobachtung zur Quelle")}: {observation.expression}. This does not establish the configuration’s date or present condition.</p>)}
+      {evidence.sourceObservations.map((observation, i) => <p key={i}>{observation.kind === "source_retrieval" ? t("organ.spec.configurationChronology.retrieved", "Source retrieved", "Quellenabruf") : t("organ.spec.configurationChronology.observed", "Source observation", "Beobachtung zur Quelle")} · {observation.expression}. {t("organ.spec.capture.limit", "The date of the configuration and its present condition remain open.", "Datierung und heutiger Zustand der Disposition bleiben offen.")}</p>)}
       {evidence.eventAssociations.length === 0 && <p>{t("organ.spec.configurationChronology.none", "No event association is established by the available date and context.", "Die vorhandene Datierung und der Kontext belegen keine Zuordnung zu einem Ereignis.")}</p>}
     </details>
   </section>;
 }
 
-export function sourceAccountLabel(description: SpecificationDescription, accounts: SpecificationDescription[]) {
-  const base = `${description.periodLabel} · ${description.source.source}`;
+export function sourceAccountLabel(description: SpecificationDescription, accounts: SpecificationDescription[], t?: UiText) {
+  const base = `${t ? specificationPeriodLabel(t, description) : description.periodLabel} · ${description.source.source}`;
   const peers = accounts.filter((account) => account.periodLabel === description.periodLabel && account.source.source === description.source.source);
   if (peers.length < 2) return base;
   const heading = description.sourceHeading.trim();
@@ -223,9 +231,9 @@ export function sourceAccountLabel(description: SpecificationDescription, accoun
 
 function subject(t: UiText, description: SpecificationDescription) {
   if (description.coverage === "retained_source_transfer") return t("organ.spec.subject.transfer", "Retained source transfer", "Übernommene Quelleneinträge");
-  if (description.chronology?.contract === "modavis.source-account-recovery/v1") return t("organ.spec.subject.recovered", "Recovered source account", "Erschlossene Quellenbeschreibung");
   if (description.subjectKind === "earlier_instrument") return t("organ.spec.subject.earlier", "Earlier organ", "Frühere Orgel");
   if (description.realization === "proposed") return t("organ.spec.subject.proposed", "Proposed design", "Entwurf");
+  if (description.chronology?.contract === "modavis.source-account-recovery/v1") return t("organ.spec.subject.recovered", "Recovered source account", "Erschlossene Quellenbeschreibung");
   return description.kind === "main"
     ? t("organ.spec.subject.main", "Main source description", "Erfasste Disposition")
     : t("organ.spec.subject.reported", "Documented description", "Dokumentierte Quellenbeschreibung");
@@ -291,7 +299,7 @@ export function DescriptionEvidence({ description }: { description: Specificatio
 export function filterDescriptionStops(groups: SpecificationDescriptionDetail["groups"], query: string) {
   const needle = query.normalize("NFC").toLocaleLowerCase().trim();
   return groups.map((group) => ({ ...group, entries: group.entries.filter((entry) => entry.kind === "stop"
-    && (!needle || `${entry.label} ${sourcePitchLabel(entry.pitch)}`.normalize("NFC").toLocaleLowerCase().includes(needle))) }))
+    && (!needle || `${entry.label} ${stopRowCaution(entry) === "note" ? "" : sourcePitchLabel(entry.pitch)}`.normalize("NFC").toLocaleLowerCase().includes(needle))) }))
     .filter((group) => group.entries.length > 0);
 }
 
@@ -340,7 +348,7 @@ export function DescriptionStoplist({ organId, description, renderEntries }: {
     <div id="description-stoplist-results">
       {groups.length ? <div className="description-divisions">
         {groups.map((group, index) => <section key={`${group.label}-${index}`} aria-label={group.label}>
-          <header><div><h4>{group.label}</h4><span>{query.trim() ? t("organ.spec.stopFilter.group", "{count, number} shown", "{count, number} angezeigt", {count:group.entries.length}) : t("organ.spec.stopFilter.groupCount", "{count, plural, one {# stop} other {# stops}}", "{count, plural, one {# Register} other {# Register}}", {count:group.entries.length})}</span></div>
+          <header><div><h4>{group.label}</h4><span>{query.trim() ? t("organ.spec.stopFilter.group", "{count, number} shown", "{count, number} angezeigt", {count:group.entries.length}) : t("organ.spec.stopFilter.groupCount", "{count, plural, one {# entry} other {# entries}}", "{count, plural, one {# Eintrag} other {# Einträge}}", {count:group.entries.length})}</span></div>
             {group.compass && <small>{t("organ.spec.descriptionStoplist.compass", "Source compass ·", "Tonumfang laut Quelle ·")} {group.compass}</small>}
           </header>
           {renderEntries(description, group)}
@@ -546,7 +554,7 @@ export function OrganSpecificationDescriptions({
     entry: DescriptionEntry,
     division: string,
   ) {
-    const target = descriptionComponent(organ, d, entry);
+    const target = stopRowCaution(entry) === "note" ? undefined : descriptionComponent(organ, d, entry);
     if (target) {
       updateView({
         specificationView: "components",
@@ -577,19 +585,24 @@ export function OrganSpecificationDescriptions({
           .filter((e) => e.kind === "stop")
           .map((e) => {
             const different = Boolean(unmatched?.has(e.id));
+            const caution = stopRowCaution(e);
+            const pitch = caution === "note" ? "" : sourcePitchLabel(e.pitch);
+            const hint = caution === "note" ? t("organ.spec.row.note", "Possible windchest note", "Möglicher Windladenhinweis")
+              : caution === "effect" ? t("organ.spec.row.effect", "Possible effect", "Mögliches Effektregister") : "";
             return (
               <li key={e.id}>
                 <button
                   className={different ? "description-difference" : ""}
                   type="button"
                   onClick={() => openEntry(d, e, group.label)}
-                  aria-label={`${descriptionComponent(organ, d, e) ? "Stop details" : "Source details"}: ${e.label}${e.pitch ? ` ${sourcePitchLabel(e.pitch)}` : ""}, ${d.periodLabel}, ${group.label}${different ? ". This wording occurrence is not matched in the other account" : ""}`}
+                  aria-label={[caution !== "note" && descriptionComponent(organ, d, e) ? t("organ.spec.row.stopDetails", "Stop details", "Registerdetails") : t("organ.spec.row.details", "Source details", "Quellendetails"), e.label, pitch, hint, specificationPeriodLabel(t,d), group.label, different && t("organ.spec.row.unmatched", "Wording not matched in the other account", "Keine Entsprechung in der anderen Quellenbeschreibung")].filter(Boolean).join(" · ")}
                 >
                   <span>
                     {e.label}
+                    {hint && <small className="description-entry-difference-label">{hint}</small>}
                     {different && <small className="description-entry-difference-label">{t("organ.spec.unmatched", "Wording not matched", "Quellenwortlaut ohne Übereinstimmung")}</small>}
                   </span>
-                  <strong>{sourcePitchLabel(e.pitch)}</strong>
+                  <strong>{pitch}</strong>
                 </button>
               </li>
             );
@@ -643,7 +656,7 @@ export function OrganSpecificationDescriptions({
     <h3>{t("organ.spec.linkIssue", "This specification link needs attention", "Der Link zur Disposition kann so nicht geöffnet werden")}</h3>
     <p lang="en">{selectionIssue.message}</p>
     {selectionIssue.recovery === "comparison" ? <button type="button" onClick={() => updateView({ compare: null, compareRevision: null })}>{t("organ.spec.clearComparison", "Clear comparison", "Vergleich zurücksetzen")}</button>
-      : selected && <><p>{t("organ.spec.available", "Available account:", "Verfügbare Quellenbeschreibung:")} <strong>{sourceAccountLabel(selected, descriptions)}</strong>. {t("organ.spec.openAvailableNote", "Opening it uses the revision available in this dataset.", "Beim Öffnen wird die in diesem Datensatz verfügbare Revision verwendet.")}</p>
+      : selected && <><p>{t("organ.spec.available", "Available account:", "Verfügbare Quellenbeschreibung:")} <strong>{sourceAccountLabel(selected, descriptions, t)}</strong>. {t("organ.spec.openAvailableNote", "Opening it uses the revision available in this dataset.", "Beim Öffnen wird die in diesem Datensatz verfügbare Revision verwendet.")}</p>
         <button type="button" onClick={() => updateView({ tab: "specification", specificationView: null, specificationSource: null,
           description: selected.id, descriptionRevision: selected.revision, compare: null, compareRevision: null, component: null, pipe: null })}>{t("organ.spec.openAvailable", "Open available account", "Verfügbare Quellenbeschreibung öffnen")}</button></>}
   </div>;
@@ -704,8 +717,8 @@ export function OrganSpecificationDescriptions({
                 type="button"
                 className="description-option"
                 aria-pressed={selected.id === d.id}
-                aria-label={`${sourceAccountLabel(d, descriptions)} · ${subject(t, d)} · ${capturedStopSummary(t, d)}`}
-                title={sourceAccountLabel(d, descriptions)}
+                aria-label={`${sourceAccountLabel(d, descriptions, t)} · ${subject(t, d)} · ${capturedStopSummary(t, d)}`}
+                title={sourceAccountLabel(d, descriptions, t)}
                 onClick={() => select(d.id)}
               >
                 <strong>
@@ -715,7 +728,7 @@ export function OrganSpecificationDescriptions({
                   )}
                 </strong>
                 <span>{d.source.source}</span>
-                {sourceAccountLabel(d, descriptions) !== `${d.periodLabel} · ${d.source.source}` && <span className="description-option-distinction">{sourceAccountLabel(d, descriptions).slice(`${d.periodLabel} · ${d.source.source} · `.length)}</span>}
+                {sourceAccountLabel(d, descriptions, t) !== `${specificationPeriodLabel(t,d)} · ${d.source.source}` && <span className="description-option-distinction">{sourceAccountLabel(d, descriptions, t).slice(`${specificationPeriodLabel(t,d)} · ${d.source.source} · `.length)}</span>}
                 <small>
                   {capturedStopSummary(t, d)} · {subject(t, d)}
                 </small>
@@ -735,7 +748,7 @@ export function OrganSpecificationDescriptions({
               >
                 {descriptions.map((d) => (
                   <option value={d.id} key={d.id}>
-                    {sourceAccountLabel(d, descriptions)} · {subject(t, d)} · {capturedStopSummary(t, d)}
+                    {sourceAccountLabel(d, descriptions, t)} · {subject(t, d)} · {capturedStopSummary(t, d)}
                   </option>
                 ))}
               </select>
@@ -804,7 +817,7 @@ export function OrganSpecificationDescriptions({
               <button type="button" onClick={() => compareAllAccounts(review.id)}>{t("organ.spec.review", "Review action descriptions", "Angaben zur Traktur prüfen")}</button>
             </div>)}
             <SpecificationAccountComparison accounts={comparisonAccounts} fields={comparisonFields} selectedId={selected.id}
-              accountLabel={account => sourceAccountLabel(account, descriptions)} focusFamily={comparisonFocusFamily}
+              accountLabel={account => sourceAccountLabel(account, descriptions, t)} focusFamily={comparisonFocusFamily}
               open={allComparisonOpen} onClose={closeAllComparison} onAccount={select} onFocusFamily={setComparisonFocusFamily}
               onStoplists={id => {
                 const other = descriptions.find(description => description.id === id)!;
@@ -815,7 +828,7 @@ export function OrganSpecificationDescriptions({
             {comparison && (
               <div className="description-compare-control">
                 <label htmlFor="comparison-description">
-                  {t("organ.spec.compareWith", "Compare {account} with", "„{account}“ vergleichen mit", {account:sourceAccountLabel(selected, descriptions)})}
+                  {t("organ.spec.compareWith", "Compare {account} with", "„{account}“ vergleichen mit", {account:sourceAccountLabel(selected, descriptions, t)})}
                 </label>
                 <select
                   id="comparison-description"
@@ -831,7 +844,7 @@ export function OrganSpecificationDescriptions({
                     .filter((d) => d.id !== selected.id)
                     .map((d) => (
                       <option key={d.id} value={d.id}>
-                        {sourceAccountLabel(d, descriptions)} · {subject(t, d)}
+                        {sourceAccountLabel(d, descriptions, t)} · {subject(t, d)}
                       </option>
                     ))}
                 </select>
@@ -839,7 +852,9 @@ export function OrganSpecificationDescriptions({
             )}
             {comparison ? <div className="description-notice">
               <Info size={17} aria-hidden="true" />
-              <span>{t("organ.spec.highlights", "Highlights identify wording occurrences that cannot be matched in the other captured list, including additional repeated rows. A difference does not establish when a physical stop was added, removed, or replaced. No stoplist differences are inferred against an account with no captured stop rows.", "Hervorgehoben sind Wortlautvorkommen ohne Entsprechung in der anderen erfassten Liste, einschließlich zusätzlicher Wiederholungen. Daraus lässt sich nicht ableiten, wann ein physisches Register hinzugefügt, entfernt oder ersetzt wurde. Bei einer Quellenbeschreibung ohne erfasste Registereinträge werden keine Unterschiede zur Registerliste abgeleitet.")}</span>
+              <span>{canCompareStopRows(selected) && canCompareStopRows(comparison)
+                ? t("organ.spec.highlights", "Highlights mark unmatched wording and pitch, including repeated entries. Possible notes and effects are left unmarked. A change to the instrument requires separate evidence.", "Hervorgehoben sind Einträge ohne Entsprechung in Wortlaut und Fußtonlage, auch bei Wiederholungen. Mögliche Anmerkungen und Effekte bleiben unmarkiert. Eine Veränderung am Instrument muss gesondert belegt werden.")
+                : t("organ.spec.noHighlights", "At least one list is partial, missing or unassigned. You can read the accounts side by side without automatic highlighting.", "Mindestens eine Liste ist unvollständig, fehlt oder lässt sich nicht sicher zuordnen. Die Beschreibungen stehen ohne automatische Hervorhebungen nebeneinander.")}</span>
             </div> : <SourceAccountQualification description={selected} />}
             {error ? (
               <div role="alert" className="description-error">
@@ -863,7 +878,7 @@ export function OrganSpecificationDescriptions({
                     <div className="description-compare-summary">
                       {[data, otherData].map((d) => (
                         <div key={d.id}>
-                          <span>{sourceAccountLabel(d, descriptions)}</span>
+                          <span>{sourceAccountLabel(d, descriptions, t)}</span>
                           <strong>
                             {capturedStopSummary(t, d)}
                           </strong>
@@ -880,9 +895,7 @@ export function OrganSpecificationDescriptions({
                     {repeatedDivisions ? (
                       <>
                         <p className="description-notice">
-                          Some division names repeat. Every group is shown
-                          separately; automatic alignment and difference
-                          highlighting are unavailable for these lists.
+                          {t("organ.spec.repeated", "Some division names repeat. Each group is shown separately without automatic alignment or highlighting.", "Mehrere Werke tragen denselben Namen. Jede Gruppe wird einzeln und ohne automatische Zuordnung oder Hervorhebung angezeigt.")}
                         </p>
                         <div className="description-unaligned">
                           {[data, otherData].map((d) => (
@@ -921,7 +934,7 @@ export function OrganSpecificationDescriptions({
                               {pairs.map((d, i) => {
                                 const g = group(d);
                                 const other = group(pairs[1 - i]);
-                                const unmatched = g && pairs[1 - i].stopCount > 0 ? unmatchedStopEntryIds(g.entries, other?.entries ?? []) : undefined;
+                                const unmatched = g && pairs.every(canCompareStopRows) ? unmatchedStopEntryIds(g.entries, other?.entries ?? []) : undefined;
                                 return (
                                   <div key={d.id}>
                                     <header>
@@ -944,13 +957,11 @@ export function OrganSpecificationDescriptions({
                       })
                     )}
                     <p className="description-footnote">
-                      Spelling variants remain distinct. Pedal and Pedaal are
-                      aligned for display; this does not identify shared
-                      physical pipes.
+                      {t("organ.spec.alignment", "Spellings remain distinct. Pedal and Pedaal share a heading. Identical names alone cannot establish that the same pipes were used.", "Schreibweisen bleiben erhalten. Pedal und Pedaal stehen unter einer gemeinsamen Überschrift. Gleiche Namen allein belegen keine Verwendung derselben Pfeifen.")}
                     </p>
                     <div className="description-compare-evidence">
-                      {[data, otherData].map((description) => <section key={description.id} aria-label={`${sourceAccountLabel(description, descriptions)} evidence`}>
-                        <h4>{sourceAccountLabel(description, descriptions)}</h4>
+                      {[data, otherData].map((description) => <section key={description.id} aria-label={`${sourceAccountLabel(description, descriptions, t)} evidence`}>
+                        <h4>{sourceAccountLabel(description, descriptions, t)}</h4>
                         <DescriptionEvidence description={description} />
                       </section>)}
                     </div>
@@ -1007,17 +1018,13 @@ export function OrganSpecificationDescriptions({
                           })}
                         </dl>
                         <p>
-                          These assertions belong to the selected source
-                          account. Missing values are not inherited from another
-                          period.
+                          {t("organ.spec.facts.period", "These facts come from the selected account. Missing values remain open.", "Die Angaben stammen aus der ausgewählten Quellenbeschreibung. Fehlende Werte bleiben offen.")}
                         </p>
                       </details>
                     )}
                     <DescriptionEvidence description={data} />
                     <p className="description-footnote">
-                      Counts describe source entries. Mixtures remain single
-                      stops; no physical pipe total or present condition is
-                      inferred.
+                      {t("organ.spec.count.scope", "Each row counts once, even for a mixture with several ranks. Couplers and accessories are listed separately. Counting conventions can vary by source.", "Jeder Eintrag zählt einmal, auch bei einer mehrchörigen Mixtur. Koppeln und Spielhilfen sind gesondert erfasst. Die Zählweise kann je nach Quelle abweichen.")}
                     </p>
                   </>
                 )}
@@ -1042,7 +1049,7 @@ export function OrganSpecificationDescriptions({
                 </span>
                 <h3 id="description-evidence-title">
                   {evidence.entry.label}
-                  {evidence.entry.pitch ? ` ${sourcePitchLabel(evidence.entry.pitch)}` : ""}
+                  {evidence.entry.pitch && stopRowCaution(evidence.entry) !== "note" ? ` ${sourcePitchLabel(evidence.entry.pitch)}` : ""}
                 </h3>
               </div>
               <button
@@ -1060,8 +1067,7 @@ export function OrganSpecificationDescriptions({
             <p>{contextNote(t, evidence.description)}</p>
             {evidence.entry.dates.length > 0 && (
               <p>
-                {t("organ.spec.date", "Dates on this entry:", "Datierungen dieses Eintrags:")} {evidence.entry.dates.join(" / ")}. These
-                do not date the whole specification.
+                {t("organ.spec.date", "Dates on this entry", "Datierungen dieses Eintrags")} · {evidence.entry.dates.join(" / ")}. {t("organ.spec.entryLimit", "These dates apply only to this entry.", "Diese Datierungen gelten nur für diesen Eintrag.")}
               </p>
             )}
             <details className="description-disclosure">
@@ -1074,8 +1080,7 @@ export function OrganSpecificationDescriptions({
               ))}
               {evidence.entry.recoveredFromHeading && (
                 <p>
-                  This entry was preserved in the division heading and recovered
-                  during normalization.
+                  {t("organ.spec.recoveredEntry", "This entry was recovered from the division heading.", "Dieser Eintrag wurde aus der Werküberschrift erschlossen.")}
                 </p>
               )}
               <p>

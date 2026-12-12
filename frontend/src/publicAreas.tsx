@@ -1,3 +1,4 @@
+import { VenueReport, type VenueEvidence } from "./VenueReport";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Download, Map as MapIcon, MapPin, Search } from "lucide-react";
 import { useRecord } from "./usePublicRecord";
@@ -28,7 +29,7 @@ interface Area extends AreaLink {
   statistics: { organs: number; places: number; mappedSites?: number | null };
   mapCoordinates?: { exact: number; fallback: number };
   children: Page<AreaLink>;
-  organs: Page<{ id: string; title: string; url: string }>;
+  organs: Page<{ venueReport?: VenueEvidence; id: string; title: string; url: string }>;
 }
 
 type MapSite = { id: string; title: string; approximate: boolean; focus: boolean };
@@ -234,7 +235,7 @@ function AreaMapSite({ areaId, site, onClose }: { areaId: string; site: MapSite;
     </header>
     {error ? <p role="alert">{t("area.map.siteFailed", "Could not load the organ records for this site.", "Die Orgelauswahl für diesen Standort konnte nicht geladen werden.")} <button type="button" className="secondary" onClick={retry}>{t("area.retry", "Try again", "Erneut versuchen")}</button></p>
       : data ? <>
-        <ul className="area-links">{data.items.map(organ => <li key={organ.id}><a href={organ.url}>{organ.title}</a></li>)}</ul>
+        <ul className="area-links">{data.items.map(organ => <li key={organ.id}><a href={organ.url}>{organ.title}</a><VenueReport compact evidence={organ.venueReport} /></li>)}</ul>
         {data.total > data.items.length && <p className="muted">{t("area.map.siteMore", "Showing {visible} of {total} organ records.", "{visible} von {total} Orgeldatensätzen werden angezeigt.", { visible: data.items.length, total: data.total })}</p>}
       </> : <LoadingContent label={t("area.map.siteLoading", "Loading site records…", "Standortdatensätze werden geladen …")} />}
   </aside>;
@@ -266,7 +267,7 @@ function AreaMap({ area, mappedSites, coordinates }: {
         {coordinates && coordinates.exact > 0 && coordinates.fallback > 0 && <label>
           <span>{t("area.map.showPrecision", "Show", "Anzeigen")}</span>
           <select value={precision} onChange={event => setPrecision(event.currentTarget.value === "fallback" ? "fallback" : "exact")}>
-            <option value="exact">{t("area.map.exact", "Current positions", "Aktuelle Positionen")} ({formatNumber(coordinates.exact)})</option>
+            <option value="exact">{t("area.map.exact", "Recorded positions", "Erfasste Standorte")} ({formatNumber(coordinates.exact)})</option>
             <option value="fallback">{t("area.map.fallback", "Approximate positions", "Ungefähre Positionen")} ({formatNumber(coordinates.fallback)})</option>
           </select>
         </label>}
@@ -334,7 +335,7 @@ export function PublicAreaPage({ id }: { id: string }) {
     </header>
     <section className="panel-block area-statistics" aria-label={t("area.statistics", "Catalogue coverage", "Katalogabdeckung")}>
       <dl>{metrics.map(([label, value]) => value != null && <div key={label}><dt>{label}</dt><dd>{formatNumber(value)}</dd></div>)}</dl>
-      <p className="muted">{t("area.scope", "Counts cover records with a documented current location in this area. They depend on the administrative hierarchy recorded in the dataset.", "Die Zahlen umfassen Datensätze mit einem dokumentierten aktuellen Standort in diesem Gebiet. Grundlage ist die im Datensatz erfasste Verwaltungshierarchie.")}</p>
+      <p className="muted">{t("area.scope", "Counts cover records with a documented location in this area. They depend on the administrative hierarchy recorded in the dataset.", "Die Zahlen umfassen Datensätze mit einem dokumentierten Standort in diesem Gebiet. Grundlage ist die im Datensatz erfasste Verwaltungshierarchie.")}</p>
       {needsMap && mappedSites == null && (mapRead.error ? <p role="alert">
         {t("area.map.coverageFailed", "Mapped sites could not be loaded.", "Kartierte Standorte konnten nicht geladen werden.")}{" "}
         <button type="button" className="secondary" onClick={mapRead.retry}>{t("area.retry", "Try again", "Erneut versuchen")}</button>
@@ -347,8 +348,8 @@ export function PublicAreaPage({ id }: { id: string }) {
     </section>}
     <section className="panel-block" id="area-organs">
       <h2>{t("area.organs", "Organs in this area", "Orgeln in diesem Gebiet")}</h2>
-      <ul className="area-links">{area.organs.items.map(organ => <li key={organ.id}><a href={organ.url}>{organ.title}</a></li>)}</ul>
-      {!area.organs.total && <p className="muted">{t("area.organs.empty", "No organ records have a documented current location here.", "Hier sind keine aktuellen Orgelstandorte dokumentiert.")}</p>}
+      <ul className="area-links">{area.organs.items.map(organ => <li key={organ.id}><a href={organ.url}>{organ.title}</a><VenueReport compact evidence={organ.venueReport} /></li>)}</ul>
+      {!area.organs.total && <p className="muted">{t("area.organs.empty", "No organ records have a documented location here.", "Hier sind keine Orgelstandorte dokumentiert.")}</p>}
       <AreaPagination area={area} field="organs" />
       <details className="area-export" onToggle={event => {
         if (event.currentTarget.open) setExportOpened(true);

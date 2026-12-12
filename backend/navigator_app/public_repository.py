@@ -30,7 +30,10 @@ from .public_catalog_context import PublicCatalogContext, catalogue_path
 from .public_relocations import EVENT_ROUTE_FILTERS, MAP_FILTERS, matches_endpoint_filter
 from .config import Settings
 from .public_source_actors import PublicSourceActorsMixin
-from .public_actor_pages import PublicActorPagesMixin
+from .attribution_quality import identity_issue
+from .venue_evidence import precision_label, reported_organ_ids, venue_report
+from .public_event_page import participant_page
+from .public_actor_pages import PublicActorPagesMixin, actor_date
 from .public_actor_directory import PublicActorDirectoryMixin
 from .public_areas import AREA_MAP_MEMBERS_CTES, AREA_MAP_MEMBER_EXISTS, AREA_MAP_MEMBER_MATCH, AREA_SITE_EXPANSION_LIMIT, PublicAreas
 from .public_discovery import EventSearchTerms
@@ -557,8 +560,8 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         precision = row.get("precision")
         layer = row.get("marker_layer") if coordinate else None
         location_state, location_label = {
-            "current_exact": ("coordinates", "Exact current location"),
-            "current_fallback": ("fallback_coordinates", "Approximate current location"),
+            "current_exact": ("coordinates", precision_label(precision)),
+            "current_fallback": ("fallback_coordinates", precision_label(precision, True)),
             "historical": ("historical_coordinates", "Historical location only"),
         }.get(layer, ("missing", "Location not available"))
         return {
@@ -586,6 +589,8 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "locationReadiness": {
                 "state": location_state,
                 "label": location_label,
+                "presence": "historical" if layer == "historical" else "unverified",
+                **venue_report(mdvs_id, self.source_release_version),
                 "georeferenceStatus": str(row.get("coordinate_state") or location_state),
                 "hasTextLocation": bool(place),
                 "hasStructuredLocation": bool(row.get("place_mdvs_id")),
@@ -687,6 +692,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         specification_state: str | None = None, event_type: str | None = None,
         virtual_instrument: str | None = None,
         organ_ids: tuple[str, ...] | None = None,
+        report_ids: tuple[str, ...] = (),
     ) -> tuple[list[str], dict[str, Any]]:
         """Apply every catalogue constraint to the same canonical organ."""
         clauses: list[str] = []
@@ -724,7 +730,13 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             f"select 1 from {SCHEMA}.coordinate_assertion c "
             "where c.organ_mdvs_id=o.mdvs_id and c.latitude is not null and c.longitude is not null"
         )
-        if location_state == "coordinates":
+        if location_state in {"venue_report", "without_venue_report"}:
+            # This is a filter on cited supplementary reports, never a
+            # presumption of survival for the remaining catalogue.
+            exclude = "not " if location_state == "without_venue_report" else ""
+            clauses.append(f"{exclude}(o.mdvs_id=any(%(report_ids)s))")
+            params["report_ids"] = list(report_ids)
+        elif location_state == "coordinates":
             clauses.append(f"exists({coordinate} and c.marker_layer='current_exact')")
         elif location_state == "fallback_coordinates":
             clauses.extend([
@@ -906,6 +918,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         offset = max(0, int(offset or 0))
         clauses, params = self._organ_filter_sql(
             query=query, source=source, builder=builder, location_state=location_state,
+            report_ids=reported_organ_ids(self.source_release_version) if location_state else (),
             media_state=media_state, conflict_scope=conflict_scope,
             specification_state=specification_state, event_type=event_type, virtual_instrument=virtual_instrument,
         )
@@ -1006,10 +1019,11 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                 "builders": facet(builders, "builder"),
                 "countries": [],
                 "institutions": [],
+                "hasVenueReports": bool(reported_organ_ids(self.source_release_version)),
                 "locationStates": [
                     {
                         "state": ("coordinates", "fallback_coordinates", "historical_coordinates", "missing")[row["priority"]],
-                        "label": ("Exact current location", "Approximate current location", "Historical location only", "No coordinates")[row["priority"]],
+                        "label": ("Recorded position", "Approximate position", "Historical location only", "No coordinates")[row["priority"]],
                         "count": int(row["count"]),
                     }
                     for row in locations
@@ -1290,7 +1304,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                 "sections": [
                     {"key": "overview", "title": "The instrument", "items": [
                         {"label": "Location", "value": card.get("location"), "relatedUrl": card.get("placeUrl")},
-                        {"label": "Documented builder", "value": card.get("builder"), "relatedUrl": card.get("builderUrl")},
+                        {"label": "Builder association", "value": card.get("builder"), "relatedUrl": card.get("builderUrl")},
                         {"label": "Source-reported stops", "value": str(row["stop_count"]) if row.get("stop_count") is not None else ("No single usable total · inspect source evidence" if row.get("stop_assertion_count") else None),
                          "relatedUrl": _organ_page_route(mdvs_id) + "?tab=specification"},
                         {"label": "Map precision", "value": card["locationReadiness"]["label"]},
@@ -1831,6 +1845,11 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
 
     def _organ_history(self, mdvs_id: str, *, overview: bool = False) -> dict[str, Any]:
         columns = "event_id, date_values_json, controlled_event_type, source_event_type, source_only, source_key" if overview else "*"
+        if overview and self.source_release_version == "1.6.0" and self._has_catalog_context():
+            # Only the selected organ's event IDs are probed. Do not fetch
+            # full history, movements or source representations for a badge.
+            columns += (f", (select participants_json from {SCHEMA}.documented_event_context c "
+                        "where c.event_id=documented_event.event_id) as review_participants")
         with connect(self.settings) as conn:
             rows = conn.execute(
                 f"""select {columns} from {SCHEMA}.documented_event where organ_mdvs_id=%(id)s
@@ -1841,6 +1860,14 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         if not overview:
             rows.sort(key=lambda row: (min(_year_values(row["date_values_json"]), default=9999), row["event_id"]))
             timeline = [self._event_summary(row) for row in self._event_context(rows)]
+        if overview:
+            review_count = sum(
+                any(identity_issue(p, row["date_values_json"], self.actor_vital_bounds.get(p.get("targetId")))
+                    for p in _json(row.get("review_participants"), []) or [])
+                for row in rows
+            )
+        else:
+            review_count = sum(any(p.get("attributionReview") for p in item["participants"]) for item in timeline)
         years = [year for row in rows for year in _year_values(row["date_values_json"])]
         # Earlier versioned representations retain their published count semantics.
         legacy_counts = self.policy.release_version in {"1.5", "1.5.1"}
@@ -1863,6 +1890,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "lastYear": max(years) if years else None,
             "yearLabel": (f"{min(years)}–{max(years)}" if years and min(years) != max(years) else str(years[0]) if years else None),
             "historyAvailable": bool(rows),
+            **({"attributionReviewCount": review_count} if review_count else {}),
             "guidance": "These are documented source assertions and do not imply an undocumented present condition.",
         }
         return {"timeline": timeline, "activities": timeline, "documentedStateSummary": summary,
@@ -3038,21 +3066,10 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             }
             for row in names
         ]
-        relationships = [
-            {
-                "id": f"{mdvs_id}:{row['mdvs_id']}", "direction": "outgoing",
-                "relationType": "builder_of", "relationLabel": "Builder of",
-                "label": row["label"], "relationship": "Builder of", "kind": "Organ",
-                "mdvsId": row["mdvs_id"],
-                "entityPageUrl": _organ_page_route(row["mdvs_id"]),
-                "relatedLabel": row["label"], "relatedMdvsId": row["mdvs_id"],
-                "relatedUrl": _organ_page_route(row["mdvs_id"]),
-                "evidenceSummary": f"{row['assertion_count']} source assertion(s).",
-            }
-            for row in organs
-        ]
+        relationships = self._actor_relationships(mdvs_id, organs)
         mentions = [] if summary else self._actor_mentions(mdvs_id)
         counts = self._actor_collection_summary(mdvs_id) if summary else None
+        event_evidence = self._actor_event_evidence(mdvs_id) if summary else None
         identifier_items = [{"scheme": "MODAVIS", "value": mdvs_id, "url": actor["canonical_uri"]}] + [
             {
                 "id": item["identifier_mdvs_id"], "scheme": item["scheme_code"],
@@ -3061,15 +3078,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             }
             for item in identifiers
         ]
-        date_items = [
-            {
-                "id": item["temporality_mdvs_id"], "kind": str(item.get("anchor_code") or "activity").removeprefix("anchetype:"),
-                "label": item.get("anchor_label") or "Documented date", "display": item.get("raw_expression") or item.get("start_year") or item.get("end_year"),
-                "start": item.get("start_date"), "end": item.get("end_date"),
-                "startYear": item.get("start_year"), "endYear": item.get("end_year"),
-            }
-            for item in temporal
-        ]
+        date_items = [actor_date(item, actor_type) for item in temporal]
         return {
             "id": mdvs_id, "mdvsId": mdvs_id, "resolvedFromMdvsId": resolved_from,
             "coreEntityId": int(actor["actor_pk"]), "kind": "canonical_actor", "category": category,
@@ -3077,7 +3086,9 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "entityTypeCode": actor_type, "entityTypeLabel": actor_type.title(), "status": "canonical",
             "canonicalUrl": route,
             "apiUrl": f"/api/entities/{category}/{quote(mdvs_id, safe='')}",
-            "profile": {"names": name_items, "preferredNames": name_items[:1], "variantNames": name_items[1:], "identifiers": identifier_items, "dates": date_items},
+            # The public actor_name link carries no preferred or variant status.
+            "profile": {"names": name_items, "preferredNames": [], "variantNames": [],
+                        "identifiers": identifier_items, "dates": date_items},
             "publicProfile": {
                 "status": "canonical", "summary": f"Reconciled {actor_type} identity.",
                 "factCount": len(name_items), "evidenceCount": counts["evidenceCount"] if counts else sum(int(row["assertion_count"]) for row in organs),
@@ -3087,12 +3098,13 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "labelInterpretations": list(label_evidence.values()),
             "relationships": relationships,
             "candidateSupport": [], "candidateSupportCount": 0,
-            "identityAliases": [{"mdvsId": row["alias_mdvs_id"], "label": row.get("alias_label") or row["alias_mdvs_id"], "sharedEvidenceCount": 1} for row in aliases],
+            "identityAliases": [{"mdvsId": row["alias_mdvs_id"], "label": row.get("alias_label") or row["alias_mdvs_id"]} for row in aliases],
             "identityProjection": {"releaseVersion": self.policy.release_version, "projectionId": aliases[0]["projection_id"] if aliases else None, "differentAuthorityIdentifiersRemainDistinct": True},
             "sourceRecords": [], "sourceRecordCount": counts["sourceRecordCount"] if counts else len(mentions),
             "sourceFamilyCount": len(counts["sourceCollections"]) if counts else len({m["sourceFamily"] for m in mentions}),
             "sourceMentions": mentions,
-            **({"eventEvidence": self._actor_event_evidence(mdvs_id), "collectionDelivery": {
+            **self._actor_identity_context(mdvs_id, actor_type, event_evidence, relationships, counts),
+            **({"eventEvidence": event_evidence, "collectionDelivery": {
                 "mode": "paginated", "pageSize": 100,
                 "scope": "Builder assertions and their supporting source records",
                 "mentionsUrl": f"/api/actors/{quote(mdvs_id, safe='')}/mentions",
@@ -3210,13 +3222,9 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         offset = max(0, int(offset or 0))
         clauses: list[str] = []
         params: dict[str, Any] = {"limit": limit, "offset": offset}
-        if participant:
-            resolved = self._resolve_actor_mdvs_id(participant)
-            if resolved:
-                clauses.append(f"e.event_id IN (SELECT c.event_id FROM {SCHEMA}.documented_event_context c WHERE c.participants_json::jsonb @> %(participant_match)s::jsonb)")
-                params["participant_match"] = json.dumps([{"targetId": resolved[0]}])
-            else:
-                clauses.append("false")
+        resolved = self._resolve_actor_mdvs_id(participant) if participant else None
+        if participant and not resolved:
+            clauses.append("false")
         if query:
             texts = ["e.event_id", "e.source_event_type", "e.controlled_event_type", "e.organ_mdvs_id"]
             matches = [f"{field} ilike %(query)s" for field in texts]
@@ -3273,16 +3281,22 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "oldest": "dates.year_start asc nulls last, e.event_id",
             "type": "coalesce(e.controlled_event_type,e.source_event_type), dates.year_end desc nulls last, e.event_id",
         }.get(sort, "dates.year_end desc nulls last, e.event_id")
+        indexed = self._has_actor_event_lookup() if resolved else False
         with connect(self.settings) as conn:
-            total = conn.execute(
-                f"select count(*)::int as count from {SCHEMA}.documented_event e "
-                f"{date_join if year_from is not None or year_to is not None else ''} {where}", params,
-            ).fetchone()["count"]
-            rows = conn.execute(
-                f"select e.*, (select o.label from {SCHEMA}.organ o where o.mdvs_id=e.organ_mdvs_id) as organ_label "
-                f"from {SCHEMA}.documented_event e {date_join} {where} "
-                f"order by {order} limit %(limit)s offset %(offset)s", params,
-            ).fetchall()
+            if resolved:
+                total, rows = participant_page(
+                    conn, SCHEMA, resolved[0], indexed, date_join, where, sort, params,
+                )
+            else:
+                total = conn.execute(
+                    f"select count(*)::int as count from {SCHEMA}.documented_event e "
+                    f"{date_join if year_from is not None or year_to is not None else ''} {where}", params,
+                ).fetchone()["count"]
+                rows = conn.execute(
+                    f"select e.*, (select o.label from {SCHEMA}.organ o where o.mdvs_id=e.organ_mdvs_id) as organ_label "
+                    f"from {SCHEMA}.documented_event e {date_join} {where} "
+                    f"order by {order} limit %(limit)s offset %(offset)s", params,
+                ).fetchall()
         facets = self._public_event_facets()
         return {
             "items": [self._event_summary(row) for row in self._event_context(rows)], "total": total, "limit": limit, "offset": offset,
@@ -3430,6 +3444,8 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
 
     def _public_map_organ_filters(self, filters: dict[str, Any]) -> dict[str, Any]:
         filters = dict(filters)
+        if filters.get("location_state") in {"venue_report", "without_venue_report"}:
+            filters["report_ids"] = reported_organ_ids(self.source_release_version)
         temperament = filters.pop("temperament", None)
         scope = filters.pop("temperament_scope", None) or "exact"
         if temperament:
@@ -3854,7 +3870,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             ),
             "siteGroup": dict(group),
             "items": [
-                self._public_map_member(row)
+                {**self._public_map_member(row), **venue_report(row["organ_mdvs_id"], self.source_release_version)}
                 for row in rows
             ],
             "total": total,
@@ -3953,8 +3969,9 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                     "navigatorUrl": _organ_page_route(row["organ_mdvs_id"]),
                     "coordinateFallback": bool(row["coordinate_fallback"]),
                     "coordinatePrecision": row["coordinate_precision"],
-                    "locationLabel": "Approximate current location" if row["coordinate_fallback"] else "Exact current location",
-                    "activities": [{"label": "Documented builder relationship"}],
+                    "locationLabel": precision_label(row["coordinate_precision"], row["coordinate_fallback"]),
+                    **venue_report(row["organ_mdvs_id"], self.source_release_version),
+                    "activities": [{"label": "Builder association"}],
                 },
             }
             for row in rows[:5000]

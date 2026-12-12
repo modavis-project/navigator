@@ -12,6 +12,8 @@ import { RELEASE_CONTEXT_REVALIDATE_MS, type ReleaseBootstrap } from "./releaseB
 import { fetchDiscoveryContext } from "./api";
 import { PageFaq } from "./PageFaq";
 import { ActorRelationshipPages, useActorCollection } from "./actorCollections";
+import { ActorAttributionNote, ActorDates, ActorNames, actorDateDisplay } from "./actorEvidence";
+import { VenueFilterOptions, venueFilterLabel, VenueReport, type VenueEvidence } from "./VenueReport";
 import { ContextualEventSummary, EventTransferEndpoints, eventSourcePresentation, ParticipantIdentityNote, ParticipantSourceEvidence, ParticipationRoleLink, SourceOccurrenceEvidence } from "./eventParticipation";
 import { UiLanguagePreviewNotice, UiLanguageSelector, useUiLocale } from "./uiLocale";
 import { publicOrganTabLabel, publicPageLabel, publicSectionLabel } from "./uiLabels";
@@ -6239,7 +6241,7 @@ function OrganFilterPanel({
   const activeFilters = [
     queryText && { id: "query", label: "Search", value: queryText, onRemove: () => onQueryChange("") },
     filters.country && { id: "country", label: "Country", value: filters.country, onRemove: () => onChange({ ...filters, country: undefined }) },
-    filters.locationState && { id: "location", label: "Location", value: labelForLocationState(filters.locationState, facets), onRemove: () => onChange({ ...filters, locationState: undefined }) },
+    filters.locationState && { id: "location", label: "Location", value: venueFilterLabel(filters.locationState, t) || labelForLocationState(filters.locationState, facets), onRemove: () => onChange({ ...filters, locationState: undefined }) },
     mediaAvailable && filters.mediaState && { id: "media", label: "Media", value: labelForMediaState(filters.mediaState, facets), onRemove: () => onChange({ ...filters, mediaState: undefined }) },
     filters.builder && { id: "builder", label: "Builder", value: filters.builder, onRemove: () => onChange({ ...filters, builder: undefined }) },
     filters.institution && { id: "institution", label: "Building", value: filters.institution, onRemove: () => onChange({ ...filters, institution: undefined }) },
@@ -6415,6 +6417,7 @@ function OrganFilterPanel({
               <select value={filters.locationState || ""} onChange={(event) => onChange({ ...filters, locationState: event.target.value || undefined })}>
                 <option value="">{t("organs.filters.anyLocation", "Any location state", "Alle Arten von Standortangaben")}</option>
                 {(facets?.locationStates ?? []).map((item) => <option key={item.state} value={item.state}>{item.label} ({formatNumber(item.count)})</option>)}
+                {facets?.hasVenueReports && <VenueFilterOptions />}
               </select>
             </label>
           </div>
@@ -13578,10 +13581,11 @@ function ActorIdentityDetails({ actor }: { actor: CanonicalActorDetail }) {
             {aliases.map((alias) => (
               <li key={alias.mdvsId}>
                 <a href={`/entity/${actor.category}/${encodeURIComponent(alias.mdvsId)}`}>{alias.mdvsId}</a>
-                <small>{t("actor.identity.sharedEvidence",
+                {alias.label && alias.label !== actor.title && alias.label !== alias.mdvsId && <small>{alias.label}</small>}
+                {alias.sharedEvidenceCount != null && <small>{t("actor.identity.sharedEvidence",
                   "{count, plural, one {# shared evidence signature} other {# shared evidence signatures}}",
                   "{count, plural, one {# gemeinsame Belegsignatur} other {# gemeinsame Belegsignaturen}}",
-                  { count: alias.sharedEvidenceCount })}</small>
+                  { count: alias.sharedEvidenceCount })}</small>}
               </li>
             ))}
           </ul>
@@ -13640,7 +13644,8 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
         <div>
           <p className="eyebrow">{actor?.entityTypeLabel || "Person or organization"}</p>
           <h1>{actor?.title || id} {!sourceBacked && <ActorInfoButton topic="canonicalActor" onOpen={setInfoTopic} />}</h1>
-          <p>{actor?.guidance || "Promoted actor identity with source-backed candidate support."}</p>
+          {actor?.guidance && !actor.collectionDelivery && <p>{actor.guidance}</p>}
+          {actor && <ActorAttributionNote actor={actor} />}
         </div>
         <div className="actor-page-head-actions">
           {actor && !sourceBacked && !["places", "buildings", "source-places"].includes(actor.category) && (
@@ -13651,10 +13656,10 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
               onFocus={preloadMapRuntime}
               onPointerDown={preloadMapRuntime}
               onClick={() => { setActivityMapMounted(true); setActivityMapOpen(true); }}
-              aria-label={`Open activity map for ${actor.title}`}
+              aria-label={t("actor.map.open", "Show mapped organs associated with {name}", "Mit {name} verknüpfte Orgeln auf der Karte anzeigen", { name: actor.title })}
             >
               <MapIcon size={17} aria-hidden="true" />
-              <span><strong>Map</strong><small>Activity places</small></span>
+              <span><strong>{t("actor.map.label", "Map", "Karte")}</strong><small>{t("actor.map.scope", "Associated organs", "Verknüpfte Orgeln")}</small></span>
             </button>
           )}
           {staffMode && <Pill tone="strong">{actor?.promotionState ? friendlyLabel(actor.promotionState) : "Canonical"}</Pill>}
@@ -13669,8 +13674,6 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
           {(() => {
             const profile = actor.profile ?? {};
             const names = profile.names ?? [];
-            const preferredNames = profile.preferredNames ?? [];
-            const variantNames = profile.variantNames ?? [];
             const dates = profile.dates ?? [];
             const identifiers = profile.identifiers ?? [];
             const properties = profile.properties ?? [];
@@ -13729,8 +13732,6 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
             const relationships = actor.relationships ?? [];
             const publicSections = actor.publicProfile?.sections ?? [];
             const hasPublicProfile = publicSections.some((section) => (section.items ?? []).length > 0);
-            const vitalDates = dates.filter((date) => actorField(date, "criticality") === "vital");
-            const activityDates = dates.filter((date) => actorField(date, "criticality") !== "vital" && actorField(date, "criticality") !== "provenance");
             const provenanceDates = dates.filter((date) => actorField(date, "criticality") === "provenance");
             const mediaFacts = properties.filter(actorPropertyIsMedia);
             const contextFacts = properties.filter((property) => !actorPropertyIsMedia(property));
@@ -13739,9 +13740,6 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
             const priorityIdentifiers = identifiers.filter((identifier) => actorImportance(identifier) <= 380).slice(0, 8);
             const displayedIdentifiers = priorityIdentifiers.length > 0 ? priorityIdentifiers : identifiers.slice(0, 8);
             const additionalIdentifiers = identifiers.filter((identifier) => !displayedIdentifiers.includes(identifier));
-            const born = vitalDates.find((date) => actorField(date, "kind").toLowerCase().includes("birth"));
-            const died = vitalDates.find((date) => actorField(date, "kind").toLowerCase().includes("death"));
-            const active = activityDates.find((date) => ["active", "floruit", "start"].some((key) => actorField(date, "kind").toLowerCase().includes(key)));
             const publicRolePreview = (publicSections.find((section) => section.key === "roles_and_professions")?.items ?? [])
               .map((item) => item.value || "")
               .filter(Boolean)
@@ -13753,12 +13751,6 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
               .filter(Boolean)
               .slice(0, 3)
               .join(", ");
-            const glanceItems = [
-              { label: "Born", value: actorDateDisplay(born) },
-              { label: "Died", value: actorDateDisplay(died) },
-              { label: "First activity", value: actorDateDisplay(active) },
-              { label: "Role", value: rolePreview },
-            ].filter((item) => item.value);
             return (
               <>
           <div className="evidence-status-grid">
@@ -13773,21 +13765,27 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
             {staffMode && <div><ExplainedLabel label="Promotion" topic="promotion" onOpen={setInfoTopic} /><strong>{friendlyLabel(actor.promotionState || actor.status || "promoted")}</strong></div>}
             {actor.sourceRecordCount > 0 && (
               <div className="actor-mention-metric">
-                <button type="button" onClick={() => setMentionsOpen(true)} aria-label={`Inspect ${formatNumber(actor.sourceRecordCount)} documented mentions`}>
-                  <span>{actor.collectionDelivery?.scope ? "Builder source records" : "Mentions"}</span>
+                <button type="button" onClick={() => setMentionsOpen(true)} aria-label={t("actor.mentions.inspect", "Inspect {count, number} source records", "{count, number} Quelldatensätze einsehen", { count: actor.sourceRecordCount })}>
+                  <span>{actor.collectionDelivery?.scope ? t("actor.mentions.builders", "Builder source records", "Quellen zum Orgelbau") : t("actor.mentions.label", "Mentions", "Erwähnungen")}</span>
                   <strong>{formatNumber(actor.sourceRecordCount)}</strong>
-                  <small>Inspect records</small>
+                  <small>{t("actor.mentions.action", "Inspect records", "Einträge ansehen")}</small>
                 </button>
               </div>
             )}
             {actor.candidateSupportCount > 0 && <div><span>Documented mentions</span><strong>{formatNumber(actor.candidateSupportCount)}</strong></div>}
             {staffMode && <div><ExplainedLabel label="Core row" topic="coreRow" onOpen={setInfoTopic} /><strong>{actor.coreEntityId}</strong></div>}
           </div>
-          {actor.eventEvidence && <section className="canonical-resolution-banner" aria-label="Event participation evidence">
-            <div><h3>Event participation evidence</h3>
-              <p>{formatInteger(actor.eventEvidence.eventCount)} event records across {formatInteger(actor.eventEvidence.sourceRecordCount)} source records have an established participant link to this identity.</p>
-              {actor.eventEvidence.combinedSourceRecordCount != null && <p>The directory counts {formatInteger(actor.eventEvidence.combinedSourceRecordCount)} distinct source records across builder and event evidence. These evidence sets can overlap.</p>}
-              <p>{actor.eventEvidence.scope}</p>
+          {!isPlace && !publicSections.some(section => section.key === "life_and_activity" && section.items?.length)
+            && <ActorDates actor={actor} compact />}
+          {actor.eventEvidence && <section className="canonical-resolution-banner" aria-label={t("actor.events.label", "Linked events", "Verknüpfte Ereignisse")}>
+            <div><h3>{t("actor.events.label", "Linked events", "Verknüpfte Ereignisse")}</h3>
+              <p>{t("actor.events.count", "{events, plural, one {# event record} other {# event records}} from {sources, plural, one {# source record} other {# source records}}",
+                "{events, plural, one {# Ereigniseintrag} other {# Ereigniseinträge}} aus {sources, plural, one {# Quelldatensatz} other {# Quelldatensätzen}}",
+                { events: actor.eventEvidence.eventCount, sources: actor.eventEvidence.sourceRecordCount })}</p>
+              {actor.eventEvidence.combinedSourceRecordCount != null && <p>{t("actor.events.combined",
+                "Across organ associations and events, {count, plural, one {# distinct source record} other {# distinct source records}}. Multiple records may describe the same work.",
+                "Verknüpfte Orgeln und Ereignisse zusammen sind in {count, plural, one {# Quelldatensatz} other {# verschiedenen Quelldatensätzen}} belegt. Mehrere Einträge können dieselben Arbeiten beschreiben.",
+                { count: actor.eventEvidence.combinedSourceRecordCount })}</p>}
               {Boolean(actor.eventEvidence.participationRoles?.length) && <p>
                 {t("actor.participationRoles", "Recorded participation roles", "Belegte Mitwirkungsrollen")}{" "}
                 {actor.eventEvidence.participationRoles?.map((reference, index) => <span key={reference.code}>
@@ -13795,7 +13793,7 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
                 </span>)}
               </p>}
             </div>
-            <a className="button-like" href={actor.eventEvidence.directoryUrl}>Explore all participant events</a>
+            <a className="button-like" href={actor.eventEvidence.directoryUrl}>{t("actor.events.open", "Explore linked events", "Verknüpfte Ereignisse ansehen")}</a>
           </section>}
           {sourceActorRoute && (
             <section className="canonical-resolution-banner" aria-label="Source actor navigation context">
@@ -13929,23 +13927,15 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
           </div>
           )}
           {hasPublicProfile && <ActorPublicProfileSections actor={actor} onInfoOpen={setInfoTopic} />}
-          {!isPlace && !hasPublicProfile && (
+          {!isPlace && !hasPublicProfile && rolePreview && (
           <div className="evidence-section actor-at-a-glance">
-            <h3>Identity Summary <ActorInfoButton topic="structuredProfile" onOpen={setInfoTopic} /></h3>
-            {glanceItems.length > 0 ? (
-              <div className="evidence-status-grid">
-                {glanceItems.map((item) => (
-                  <div key={item.label}><span>{item.label}</span><strong>{item.value}</strong></div>
-                ))}
-              </div>
-            ) : (
-              <p className="muted">No high-priority life facts are linked yet.</p>
-            )}
+            <h3>{t("actor.profile.roles", "Recorded roles", "Belegte Rollen")} <ActorInfoButton topic="structuredProfile" onOpen={setInfoTopic} /></h3>
+            <p>{rolePreview}</p>
           </div>
           )}
           <details className="evidence-section actor-detailed-facts actor-compact-details">
             <summary>
-              <span>{actor.promotionState === "canonical" ? "Details" : "Detailed Source-Backed Facts"} <ActorInfoButton topic="structuredProfile" onOpen={setInfoTopic} /></span>
+              <span>{t("actor.profile.details", "Details and evidence", "Angaben und Belege")} <ActorInfoButton topic="structuredProfile" onOpen={setInfoTopic} /></span>
               <small>{t("actor.detail.profileCounts",
                 "{names, plural, one {# name} other {# names}} · {dates, plural, one {# date} other {# dates}} · {facts, plural, one {# fact} other {# facts}} · {identifiers, plural, one {# identifier} other {# identifiers}}",
                 "{names, plural, one {# Name} other {# Namen}} · {dates, plural, one {# Datum} other {# Datumsangaben}} · {facts, plural, one {# Angabe} other {# Angaben}} · {identifiers, plural, one {# Kennung} other {# Kennungen}}",
@@ -13957,41 +13947,14 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
               <div><ExplainedLabel label="Dates" topic="dates" onOpen={setInfoTopic} /><strong>{dates.length}</strong></div>
               <div><ExplainedLabel label="Facts" topic="profileFacts" onOpen={setInfoTopic} /><strong>{properties.length}</strong></div>
               <div><ExplainedLabel label="Media" topic="media" onOpen={setInfoTopic} /><strong>{mediaFacts.length}</strong></div>
-              <div><ExplainedLabel label="Stored relationship rows" topic="relationships" onOpen={setInfoTopic} /><strong>{actor.publicProfile?.relationshipCount ?? relationships.length}</strong></div>
+              <div><ExplainedLabel label={actor.collectionDelivery ? t("actor.profile.organs", "Associated organ records", "Verknüpfte Orgeldatensätze") : t("actor.profile.relationships", "Relationships", "Beziehungen")} topic="relationships" onOpen={setInfoTopic} /><strong>{formatNumber(actor.publicProfile?.relationshipCount ?? relationships.length)}</strong></div>
               <div><ExplainedLabel label="Identifiers" topic="identifiers" onOpen={setInfoTopic} /><strong>{identifiers.length}</strong></div>
             </div>
-            {(preferredNames.length > 0 || variantNames.length > 0) && (
+            <ActorNames actor={actor} />
+            {dates.length > provenanceDates.length && (
               <div className="actor-profile-block">
-                <h4>Names</h4>
-              <div className="research-evidence-list compact">
-                {[...preferredNames, ...variantNames].map((name, index) => {
-                  const value = actorField(name, "value") || actor.title;
-                  const pageUrl = actorField(name, "pageUrl");
-                  return (
-                    <article key={`name-${index}`}>
-                      <div>
-                        <strong>{pageUrl ? <a href={pageUrl}>{value}</a> : value}</strong>
-                        <span>{friendlyLabel(actorField(name, "type") || "name")} {preferredNames.includes(name) ? "· preferred" : "· variant"}</span>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-              </div>
-            )}
-            {(vitalDates.length > 0 || activityDates.length > 0) && (
-              <div className="actor-profile-block">
-                <h4>Life And Work</h4>
-              <div className="research-evidence-list compact">
-                {[...vitalDates, ...activityDates].map((date, index) => (
-                  <article key={`date-${index}`}>
-                    <div>
-                      <strong>{actorField(date, "label") || friendlyLabel(actorField(date, "kind") || "Date")}</strong>
-                      <span>{actorDateDisplay(date)}</span>
-                    </div>
-                  </article>
-                ))}
-              </div>
+                <h4>{t("actor.profile.dates", "Recorded dates", "Datumsangaben")}</h4>
+                <ActorDates actor={actor} />
               </div>
             )}
             {primaryFacts.length > 0 && (
@@ -14051,7 +14014,7 @@ function CanonicalActorPage({ category, id, staffMode }: { category: string; id:
             )}
           </details>
           {(relationships.length > 0 || (actor.publicProfile?.relationshipCount ?? 0) > 0) && <div className="evidence-section">
-            <h3>Relationships <ActorInfoButton topic="publicRelationships" onOpen={setInfoTopic} /></h3>
+            <h3>{t("actor.profile.relationships", "Relationships", "Beziehungen")} <ActorInfoButton topic="publicRelationships" onOpen={setInfoTopic} /></h3>
             {actor.collectionDelivery && actor.mdvsId && <ActorResearchPanel key={`research-${actor.mdvsId}`} actorId={actor.mdvsId} />}
             {actor.collectionDelivery ? <ActorRelationshipPages key={actor.mdvsId} actor={actor} /> : <ActorRelationshipGroups
               key={actor.mdvsId}
@@ -14218,6 +14181,7 @@ function actorActivityMapItems(value: unknown): Record<string, unknown>[] {
 }
 
 function ActorActivityMapModal({ actor, open, onClose }: { actor: CanonicalActorDetail; open: boolean; onClose: () => void }) {
+  const { t } = useUiLocale();
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const fittedFrame = useRef<HTMLIFrameElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -14248,11 +14212,11 @@ function ActorActivityMapModal({ actor, open, onClose }: { actor: CanonicalActor
         setProject(payload);
         setVisibleActivities(Object.fromEntries(payload.metadata.categories.map((category) => [category.key, category.mappedOrganCount > 0])));
       })
-      .catch((error: unknown) => {
-        if (active) setLoadError(error instanceof Error ? error.message : "Actor map could not be loaded");
+      .catch(() => {
+        if (active) setLoadError(t("map.context.actorProjectFailed", "The organ locations could not be loaded.", "Die Orgelstandorte konnten nicht geladen werden."));
       });
     return () => { active = false; };
-  }, [actor.mdvsId]);
+  }, [actor.mdvsId, t]);
 
   useEffect(() => {
     if (!open) return;
@@ -14334,27 +14298,35 @@ function ActorActivityMapModal({ actor, open, onClose }: { actor: CanonicalActor
   const selectedProperties = selectedFeature?.properties || {};
   // MapLibre may serialize non-scalar GeoJSON properties while promoting a
   // rendered feature. Accept both representations without weakening links.
-  const activities = actorActivityMapItems(selectedProperties.activities);
+  const activities = actorActivityMapItems(selectedProperties.activities)
+    .filter(activity => activity.date || activity.url || activity.sourceUrl || !["Documented builder relationship", "Builder association"].includes(String(activity.label)));
+  const categoryLabel = (category: ActorMapContextProject["metadata"]["categories"][number]) =>
+    category.key === "builder" || category.code === "builder_of" || category.code === "builder_association"
+      ? t("map.context.builderActivity", "Builder association", "Zuschreibung im Orgelbau") : category.label;
   const category = project?.metadata.categories.find((item) => item.layerId === selectedFeature?.layerId);
-  const selectedTitle = String(selectedProperties.title || "Mapped organ");
-  const selectedLocation = String(selectedProperties.locationLabel || "Location label not available");
+  const selectedTitle = String(selectedProperties.title || t("map.context.mappedOrgan", "Mapped organ", "Kartierte Orgel"));
+  const selectedLocation = String(selectedProperties.locationLabel || t("map.context.recordedLocation", "Recorded location", "Erfasster Standort"));
   const selectedOrganUrl = typeof selectedProperties.navigatorUrl === "string" ? selectedProperties.navigatorUrl : "";
   const mappedCount = project?.metadata.mappedOrganCount || 0;
   const relationshipCount = project?.metadata.relationshipCount || 0;
-  const directoryUrl = actor.eventEvidence?.directoryUrl || project?.metadata.directoryUrl || `/events?participant=${encodeURIComponent(actor.title)}`;
+  const directoryUrl = project?.metadata.directoryUrl || actor.eventEvidence?.directoryUrl || `/organs?builder=${encodeURIComponent(actor.mdvsId)}`;
+  const directoryLabel = directoryUrl.startsWith("/organs?")
+    ? t("map.context.relatedOrgans", "Browse associated organs", "Verknüpfte Orgeln ansehen")
+    : t("actor.events.open", "Explore linked events", "Verknüpfte Ereignisse ansehen");
 
   return (
     <div className="modal-backdrop organ-context-map-backdrop" style={{ display: open ? undefined : "none" }} inert={!open} aria-hidden={!open} role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <section className="organ-context-map-modal actor-activity-map-modal" role="dialog" aria-modal="true" aria-labelledby="actor-activity-map-title">
         <header className="organ-context-map-header">
           <div>
-            <p className="eyebrow">Actor activity map</p>
+            <p className="eyebrow">{t("map.context.actorMap", "Associated organs", "Verknüpfte Orgeln")}</p>
             <h2 id="actor-activity-map-title">{actor.title}</h2>
-            <p>{mappedCount} mapped organ{mappedCount === 1 ? "" : "s"} across {project?.metadata.categories.length || 0} documented activity class{project?.metadata.categories.length === 1 ? "" : "es"}</p>
+            {project && <p>{t("map.context.actorCounts", "{count, plural, one {# mapped organ record} other {# mapped organ records}}",
+              "{count, plural, one {# kartierter Orgeldatensatz} other {# kartierte Orgeldatensätze}}", { count: mappedCount })}</p>}
           </div>
-          <button ref={closeRef} type="button" className="icon-button" onClick={onClose} aria-label="Close actor activity map"><X size={20} /></button>
+          <button ref={closeRef} type="button" className="icon-button" onClick={onClose} aria-label={t("map.context.closeActor", "Close organ map", "Orgelkarte schließen")}><X size={20} /></button>
         </header>
-        <div className="actor-activity-map-controls" aria-label="Activity map filters">
+        <div className="actor-activity-map-controls" aria-label={t("map.context.actorFilters", "Organ map filters", "Filter für die Orgelkarte")}>
           {(project?.metadata.categories || []).map((item) => (
             <label className="organ-context-switch" key={item.key} style={{ "--activity-color": item.color } as CSSProperties}>
               <input
@@ -14365,49 +14337,53 @@ function ActorActivityMapModal({ actor, open, onClose }: { actor: CanonicalActor
                 onChange={(event) => toggleActivity(item.key, item.layerId, event.target.checked)}
               />
               <i aria-hidden="true" />
-              <span><strong>{item.label}</strong><small>{item.mappedOrganCount} mapped of {item.targetOrganCount} related organ{item.targetOrganCount === 1 ? "" : "s"}</small></span>
+              <span><strong>{categoryLabel(item)}</strong><small>{t("map.context.activityCoverage", "{mapped, number} of {total, number} related organs mapped", "{mapped, number} von {total, number} zugehörigen Orgeln kartiert", { mapped: item.mappedOrganCount, total: item.targetOrganCount })}</small></span>
             </label>
           ))}
         </div>
-        <aside className="organ-context-map-legend actor-activity-map-legend" aria-label="Actor activity map legend">
-          <strong>Activity</strong>
+        <aside className="organ-context-map-legend actor-activity-map-legend" aria-label={t("map.context.actorLegend", "Map legend", "Kartenlegende")}>
+          <strong>{t("map.context.association", "Association", "Verknüpfung")}</strong>
           {(project?.metadata.categories || []).map((item) => (
-            <span key={item.key} className={!visibleActivities[item.key] ? "is-muted" : ""}><i style={{ background: item.color }} /> {item.label}</span>
+            <span key={item.key} className={!visibleActivities[item.key] ? "is-muted" : ""}><i style={{ background: item.color }} /> {categoryLabel(item)}</span>
           ))}
-          <small>Points show current/latest organ places, not the actor’s travel route.</small>
+          <small>{t("map.context.actorScope", "Points mark documented organ locations. The work may have taken place elsewhere.", "Die Punkte zeigen belegte Orgelstandorte. Die Arbeiten können andernorts erfolgt sein.")}</small>
         </aside>
         <div className={`organ-context-map-shell ${runtimeReady ? "is-ready" : loadError ? "has-error" : "is-loading"}`}>
-          {frameUrl && <iframe ref={frameRef} className="organ-context-map-frame" src={frameUrl} sandbox="allow-scripts allow-same-origin allow-downloads" title={`Activity map for ${actor.title}`} />}
+          {frameUrl && <iframe ref={frameRef} className="organ-context-map-frame" src={frameUrl} sandbox="allow-scripts allow-same-origin allow-downloads" title={t("map.context.actorFrame", "Mapped organs associated with {name}", "Karte der mit {name} verknüpften Orgeln", { name: actor.title })} />}
           {!runtimeReady && (
             <div className="organ-context-map-loading" role="status">
               <MapPin size={24} aria-hidden="true" />
-              <strong>{loadError || "Loading documented activity places…"}</strong>
+              <strong>{loadError || t("map.context.actorLoading", "Loading organ locations…", "Orgelstandorte werden geladen …")}</strong>
               {!loadError && <small>Only this actor’s bounded relationship context is loaded.</small>}
             </div>
           )}
           {runtimeReady && selectedFeature && (
             <article className="organ-context-feature-card actor-activity-feature-card" aria-live="polite">
-              <button type="button" className="icon-button" onClick={() => setSelectedFeature(null)} aria-label="Close activity place details"><X size={15} /></button>
-              <small>{category?.label || String(selectedProperties.activityLabel || "Documented activity")}</small>
+              <button type="button" className="icon-button" onClick={() => setSelectedFeature(null)} aria-label={t("map.context.closeActivityPlace", "Close location details", "Standortangaben schließen")}><X size={15} /></button>
+              <small>{category ? categoryLabel(category) : String(selectedProperties.activityLabel || t("map.context.association", "Association", "Verknüpfung"))}</small>
               <strong>{selectedTitle}</strong>
               <span>{selectedLocation}</span>
+              <VenueReport compact evidence={selectedProperties.venueReport as VenueEvidence | undefined} />
               {activities.slice(0, 3).map((activity, index) => (
                 <p key={`${String(activity.url || activity.label || index)}:${index}`}>
-                  {[String(activity.label || category?.label || "Activity"), activity.date ? String(activity.date) : ""].filter(Boolean).join(" · ")}
-                  {typeof activity.url === "string" && <a href={activity.url}> Open event</a>}
+                  {[["Documented builder relationship", "Builder association"].includes(String(activity.label))
+                    ? t("map.context.builderActivity", "Builder association", "Zuschreibung im Orgelbau")
+                    : String(activity.label || (category ? categoryLabel(category) : t("map.context.activity", "Activity", "Tätigkeit"))), activity.date ? String(activity.date) : ""].filter(Boolean).join(" · ")}
+                  {typeof activity.url === "string" && <> <a href={activity.url}>{t("map.context.openEvent", "Open event", "Ereignis öffnen")}</a></>}
                 </p>
               ))}
-              {activities.length > 3 && <span>{activities.length - 3} more documented activities for this organ</span>}
+              {activities.length > 3 && <span>{t("map.context.moreActivities", "{count, plural, one {# more documented activity} other {# more documented activities}} for this organ", "{count, plural, one {# weitere belegte Tätigkeit} other {# weitere belegte Tätigkeiten}} zu dieser Orgel", { count: activities.length - 3 })}</span>}
               <div>
-                {selectedOrganUrl && <a href={selectedOrganUrl}>Open organ</a>}
-                {typeof activities[0]?.sourceUrl === "string" && <a href={activities[0].sourceUrl}>Source evidence</a>}
+                {selectedOrganUrl && <a href={selectedOrganUrl}>{t("map.context.openOrgan", "Open organ", "Orgel öffnen")}</a>}
+                {typeof activities[0]?.sourceUrl === "string" && <a href={activities[0].sourceUrl}>{t("map.context.sourceEvidence", "Source evidence", "Quellenbeleg")}</a>}
               </div>
             </article>
           )}
         </div>
         <footer className="organ-context-map-footer">
-          <p>{relationshipCount} documented relationships{project?.metadata.bounded ? " · map limited to 5,000 organs" : ""}. Unmapped organs remain in the directory.</p>
-          <div><a className="secondary" href={directoryUrl}><ListChecks size={15} /> {project?.metadata.directoryLabel || "Open activity directory"}</a></div>
+          {project && <p>{t("map.context.relationshipTotal", "{count, number} documented relationships", "{count, number} belegte Beziehungen", { count: relationshipCount })}
+            {project.metadata.bounded && ` · ${t("map.context.actorMapLimit", "Map limited to 5,000 organs", "Karte auf 5.000 Orgeln begrenzt")}`}</p>}
+          <div><a className="secondary" href={directoryUrl}><ListChecks size={15} /> {directoryLabel}</a></div>
         </footer>
       </section>
     </div>
@@ -14552,6 +14528,7 @@ function ActorPublicProfileSections({
   actor: CanonicalActorDetail;
   onInfoOpen: (topic: ActorInfoKey) => void;
 }) {
+  const { t } = useUiLocale();
   const sections = actor.publicProfile?.sections ?? [];
   const sectionTopic = (key?: string | null): ActorInfoKey => {
     if (key === "why_this_page_exists") return "publicWhyPageExists";
@@ -14564,7 +14541,7 @@ function ActorPublicProfileSections({
   };
   return (
     <div className="actor-public-profile">
-      {actor.publicProfile?.summary && <p className="actor-public-profile-summary">{actor.publicProfile.summary}</p>}
+      {!actor.collectionDelivery && actor.publicProfile?.summary && <p className="actor-public-profile-summary">{actor.publicProfile.summary}</p>}
       {sections.map((section) => {
         const items = section.items ?? [];
         const emptyState = section.emptyState || "";
@@ -14626,8 +14603,8 @@ function ActorPublicProfileSections({
         return (
           <section className={`evidence-section actor-public-section actor-public-${section.key || "facts"}`} key={key}>
             <div className="section-heading">
-              <h3>{section.title || friendlyLabel(String(key))} <ActorInfoButton topic={sectionTopic(section.key)} onOpen={onInfoOpen} /></h3>
-              <span>{items.length} item{items.length === 1 ? "" : "s"}</span>
+              <h3>{section.key === "names" ? t("actor.names.heading", "Recorded names", "Belegte Namensformen") : section.title || friendlyLabel(String(key))} <ActorInfoButton topic={sectionTopic(section.key)} onOpen={onInfoOpen} /></h3>
+              <span>{t("actor.profile.items", "{count, plural, one {# item} other {# items}}", "{count, plural, one {# Eintrag} other {# Einträge}}", { count: items.length })}</span>
             </div>
             {section.summary && <p>{section.summary}</p>}
             {items.length === 0 ? (
@@ -14920,21 +14897,6 @@ function actorImportance(payload: Record<string, unknown>): number {
     if (Number.isFinite(parsed)) return parsed;
   }
   return 500;
-}
-
-function actorDateDisplay(date?: Record<string, unknown>): string {
-  if (!date) return "";
-  const formatPart = (value: string) => {
-    if (!/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(value)) return value;
-    const parsed = new Date(value.length === 10 ? `${value}T00:00:00Z` : value);
-    return Number.isNaN(parsed.getTime())
-      ? value
-      : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(parsed);
-  };
-  const start = actorField(date, "start");
-  const end = actorField(date, "end");
-  if (start || end) return [start, end].filter(Boolean).map(formatPart).join(" – ");
-  return actorField(date, "display");
 }
 
 function actorFactKey(property: Record<string, unknown>): string {
@@ -16327,7 +16289,7 @@ function OrganList({
                 <th role="columnheader" scope="col">{t("organs.list.institution", "Organ / institution", "Orgel / Einrichtung")}</th>
                 {publicProjection && <th role="columnheader" scope="col">{t("organs.list.stops", "Documented stops", "Dokumentierte Register")}</th>}
                 <th role="columnheader" scope="col">{t("organs.list.place", "Place", "Ort")}</th>
-                <th role="columnheader" scope="col">{t("organs.list.builder", "Builder", "Orgelbauer")}</th>
+                <th role="columnheader" scope="col">{t("organs.list.builderAssociation", "Associated builder", "Zugeordneter Orgelbauer")}</th>
                 {!publicProjection && <th role="columnheader" scope="col">{t("organs.list.date", "Date", "Datum")}</th>}
                 {!publicProjection && <th role="columnheader" scope="col">{t("organs.list.specification", "Specification", "Disposition")}</th>}
                 <th role="columnheader" scope="col">{t("organs.list.sources", "Sources", "Quellen")}</th>
@@ -16386,12 +16348,17 @@ function OrganList({
                       {placeUrl ? (
                         <a className="organ-result-entity-link" href={placeUrl}><strong>{organPlaceLabel(organ)}</strong></a>
                       ) : <strong>{organPlaceLabel(organ)}</strong>}
+                      {publicProjection && <VenueReport compact evidence={organ.locationReadiness?.venueReport} />}
                       {publicProjection && organ.locationReadiness?.state !== "coordinates" && <small className="organ-location-qualifier">{organ.locationReadiness?.label}</small>}
                     </td>
-                    <td role="cell" data-label="Builder">
+                    <td role="cell" data-label={t("organs.list.builderAssociation", "Associated builder", "Zugeordneter Orgelbauer")}>
                       {organ.builderUrl ? (
                         <a className="organ-result-entity-link" href={organ.builderUrl}>{organ.builder || "—"}</a>
                       ) : organ.builder || "—"}
+                      {publicProjection && (organ.builderSummary?.documentedActorCount ?? 0) > 1 &&
+                        <small className="organ-location-qualifier">{t("organs.list.associationCount",
+                          "One of {count, number} associated builders", "Eine von {count, number} Zuordnungen im Orgelbau",
+                          { count: organ.builderSummary?.documentedActorCount ?? 0 })}</small>}
                     </td>
                     {!publicProjection && <td role="cell" data-label="Date">{organ.dateLabel || "—"}</td>}
                     {!publicProjection && <td role="cell" data-label="Specification">{specificationLink}</td>}
@@ -24613,7 +24580,7 @@ function MapSection({
         headingLevel={1}
         eyebrow={t("map.eyebrow", "Map", "Karte")}
         title={eventMode ? t("map.relocationHeading", "Documented organ relocations", "Dokumentierte Orgelverlegungen") : t("map.heading", "Mapped organ locations", "Kartierte Orgelstandorte")}
-        detail={showQueue ? `${explore?.counts.georeferencingBacklog ?? 0} organ page${explore?.counts.georeferencingBacklog === 1 ? "" : "s"} need coordinates` : movementSimulation ? "ARTIFICIAL relocation simulation · local-restricted" : eventMode ? "Source-documented endpoints with qualified coordinates" : canReadLocalMap ? "Local-restricted Localizer diagnostics" : t("map.precisionNote", "Current locations with coordinate precision", "Erfasste Standorte mit Angabe der Koordinatengenauigkeit")}
+        detail={showQueue ? `${explore?.counts.georeferencingBacklog ?? 0} organ page${explore?.counts.georeferencingBacklog === 1 ? "" : "s"} need coordinates` : movementSimulation ? "ARTIFICIAL relocation simulation · local-restricted" : eventMode ? "Source-documented endpoints with qualified coordinates" : canReadLocalMap ? "Local-restricted Localizer diagnostics" : t("map.precisionNote", "Recorded sites and coordinate precision", "Erfasste Standorte mit Angabe der Koordinatengenauigkeit")}
       />
       {publicProjection && !eventMode && <Suspense fallback={null}><AreaLookup /></Suspense>}
       <div className={`map-layout ${showQueue ? "has-queue" : "map-only"}`}>
@@ -24646,6 +24613,7 @@ function MapSection({
 }
 
 type MapSiteGroupMember = {
+  venueReport?: VenueEvidence;
   organMdvsId: string;
   organCode?: string;
   title: string;
@@ -24683,7 +24651,9 @@ function MapSiteMemberLink({
   member: MapSiteGroupMember;
   primary?: boolean;
 }) {
-  const identityLabel = [member.dateLabel, member.builder]
+  const { t } = useUiLocale();
+  const identityLabel = [member.dateLabel, member.builder && t("map.member.builder",
+    "Associated builder · {name}", "Zugeordneter Orgelbauer · {name}", { name: member.builder })]
     .filter(Boolean)
     .join(" · ");
   const specificationLabels = [
@@ -24712,6 +24682,7 @@ function MapSiteMemberLink({
         </i>
       </span>
       {identityLabel && <span className="map-site-member-venue"><a href={member.navigatorUrl}>{member.title}</a></span>}
+      <VenueReport compact evidence={member.venueReport} />
       {member.locationLabel && (
         <span className="map-site-member-venue">
           {member.placeUrl ? <a href={member.placeUrl}>{member.locationLabel}</a> : member.locationLabel}
@@ -25189,6 +25160,7 @@ function GeoLibreMap({
               organCode: item.organCode ? String(item.organCode) : undefined,
               title: String(item.title || organMdvsId || "Mapped organ"),
               builder: item.builder ? String(item.builder) : undefined,
+              venueReport: item.venueReport as VenueEvidence | undefined,
               dateLabel: item.dateLabel ? String(item.dateLabel) : undefined,
               sourceRecordId: item.sourceRecordId ? String(item.sourceRecordId) : undefined,
               locationMdvsId: item.locationMdvsId ? String(item.locationMdvsId) : undefined,
@@ -25756,7 +25728,7 @@ function GeoLibreMap({
     catalogFilters.institution && ["Building", catalogFilters.institution],
     catalogFilters.yearFrom && ["From", catalogFilters.yearFrom],
     catalogFilters.yearTo && ["To", catalogFilters.yearTo],
-    catalogFilters.locationState && ["Location", labelForLocationState(catalogFilters.locationState, organFacets)],
+    catalogFilters.locationState && [t("map.state", "Location", "Standort"), venueFilterLabel(catalogFilters.locationState, t) || labelForLocationState(catalogFilters.locationState, organFacets)],
     catalogFilters.mediaState && ["Media", labelForMediaState(catalogFilters.mediaState, organFacets)],
     catalogFilters.source && ["Source", catalogFilters.source],
     catalogFilters.conflictScope && ["Conflict", friendlyLabel(catalogFilters.conflictScope)],
@@ -25867,8 +25839,8 @@ function GeoLibreMap({
                 event.target.value as "all" | "exact" | "fallback",
               )}
             >
-              <option value="all">{t("map.scope.all", "All current locations", "Alle erfassten Standorte")}</option>
-              <option value="exact">{t("map.scope.exact", "Current positions", "Standortkoordinaten")}</option>
+              <option value="all">{t("map.scope.all", "All recorded sites", "Alle erfassten Standorte")}</option>
+              <option value="exact">{t("map.scope.exact", "Recorded positions", "Standortkoordinaten")}</option>
               <option value="fallback">{t("map.scope.approximate", "Approximate localities", "Näherungsweise verortete Orgeln")}</option>
             </select>
           </label>
@@ -26008,6 +25980,18 @@ function GeoLibreMap({
                   ))}
                 </select>
               </label>
+              {publicProjection && organFacets?.hasVenueReports && <label>
+                {t("map.locationScope", "Site evidence", "Standortnachweise")}
+                <select value={catalogFilterDraft.locationState}
+                  onChange={event => setCatalogFilterDraft({ ...catalogFilterDraft, locationState: event.target.value })}>
+                  <option value="">{t("map.allEvidence", "All mapped records", "Alle kartierten Einträge")}</option>
+                  {organFacets.locationStates.filter(item => item.state === "coordinates" || item.state === "fallback_coordinates"
+                    || item.state === catalogFilterDraft.locationState).map(item =>
+                    <option key={item.state} value={item.state}>{item.state === "coordinates" ? t("map.known", "Recorded positions", "Erfasste Standorte")
+                      : item.state === "fallback_coordinates" ? t("map.approx", "Approximate positions", "Ungefähre Standorte") : item.label}</option>)}
+                  <VenueFilterOptions />
+                </select>
+              </label>}
               {!publicProjection && <label className="map-year-filter">
                 Year from
                 <input

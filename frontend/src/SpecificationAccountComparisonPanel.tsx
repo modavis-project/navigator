@@ -1,11 +1,12 @@
 import { useUiLocale } from "./uiLocale";
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight, X } from "lucide-react";
-import { actionReviewCopy, capturedStopSummary, specificationDifferenceLabel, specificationFieldLabel } from "./specificationLabels";
+import { actionReviewCopy, capturedStopSummary, coverageScope, dateScope, specificationDifferenceLabel, specificationFieldLabel, specificationPeriodLabel, totalQualification } from "./specificationLabels";
 import {
   accountComparisonFieldId,
   accountFactHasValue,
   accountRelatedReviews,
+  stopCountDifferences,
   type AccountComparisonField,
   type AccountTechnicalFact,
   type AccountRelatedReview,
@@ -96,11 +97,10 @@ export function SpecificationAccountComparison({ accounts, fields, selectedId, a
       <table>
         <caption>{t("organ.compare.caption", "Reported assertions and captured coverage, by source account", "Quellenangaben und Erfassungsumfang je Quellenbeschreibung")}</caption>
         <thead><tr><th scope="col">{t("organ.compare.fieldScope", "Field / scope", "Feld und Geltungsbereich")}</th>{accounts.map(account => <th scope="col" key={account.id}>
-          <span>{account.periodLabel}</span><small>{account.source.source}</small>
-          {accountLabel(account) !== `${account.periodLabel} · ${account.source.source}` && <small className="account-comparison-account-distinction">{accountLabel(account).slice(`${account.periodLabel} · ${account.source.source} · `.length)}</small>}
+          <span>{specificationPeriodLabel(t, account)}</span><small>{account.source.source} · {dateScope(t, account)}</small>
+          {accountLabel(account) !== `${specificationPeriodLabel(t,account)} · ${account.source.source}` && <small className="account-comparison-account-distinction">{accountLabel(account).slice(`${specificationPeriodLabel(t,account)} · ${account.source.source} · `.length)}</small>}
           <details><summary>{t("organ.compare.context", "Account context", "Kontext der Quellenbeschreibung")}</summary><p>{accountLabel(account)}</p><p>{account.sourceHeading}</p>
             <p>{account.realization === "proposed" ? t("organ.compare.proposed", "Proposed design; realization is not established.", "Entwurf. Die Ausführung ist nicht belegt.") : account.subjectKind === "earlier_instrument" ? t("organ.compare.earlier", "Earlier instrument; continuity is not established.", "Früheres Instrument. Ein Fortbestand ist nicht belegt.") : t("organ.compare.reported", "Reported account; present condition is not established.", "Quellenbeschreibung. Der heutige Zustand ist nicht belegt.")}</p>
-            <p>{t("organ.compare.date", "Configuration date:", "Datierung der Disposition:")} {account.sortYear !== null && account.chronology?.configurationDateState.startsWith("explicit_") ? `${account.sortYear} (source account claim)` : t("organ.compare.noExactYear", "not established as an exact year", "kein genaues Jahr belegt")}.</p>
             {account.chronology?.claims.map((claim, index) => <p key={index}>{t("organ.compare.dateWording", "Source dating wording:", "Datierungswortlaut der Quelle:")} <q>{claim.wording}</q>{claim.qualification ? ` · ${claim.qualification}` : ""}</p>)}
             <p>{t("organ.compare.accountRevision", "Account revision:", "Revision der Quellenbeschreibung:")} <code>{account.revision}</code></p>
             {account.source.url && <a href={account.source.url} target="_blank" rel="noreferrer">{t("organ.compare.original", "Original source", "Originalquelle")}</a>}
@@ -111,12 +111,17 @@ export function SpecificationAccountComparison({ accounts, fields, selectedId, a
         <tbody>
           <tr className="account-comparison-coverage"><th scope="row">{t("organ.compare.captured", "Captured stoplist rows", "Erfasste Registereinträge")}<small>{t("organ.compare.coverage", "Coverage, separate from reported totals", "Erfassungsumfang, getrennt von Summen laut Quelle")}</small></th>
             {accounts.map(account => <td key={account.id}><strong>{capturedStopSummary(t, account)}</strong>
+              <small>{coverageScope(t, account)}</small>
+              {stopCountDifferences(account).map(fact => <span className="account-comparison-status" key={fact.id}>{t("organ.compare.rowsDiffer", "Source total of {value} differs from the row count.", "Die Quellenangabe von {value} Registern weicht von der Zahl der Einträge ab.", {value:fact.value})}</span>)}
               {account.stopCount === 0 && <p>{t("organ.compare.noCaptured", "No structured stoplist was captured. This is not a report of zero stops.", "Es wurde keine strukturierte Registerliste erfasst. Daraus lässt sich keine Registerzahl von null ableiten.")}</p>}
               {account.coverageSummary?.reportedZero && <p>{t("organ.compare.reportedZero", "A source also explicitly reports zero; that assertion is retained separately below.", "Eine Quelle nennt ausdrücklich null. Diese Angabe ist unten separat aufgeführt.")}</p>}
               <small>{t("organ.compare.components", "{count, number} captured component rows in this account. Components can include couplers and accessories.", "{count, number} erfasste Bauteileinträge in dieser Quellenbeschreibung. Dazu können Koppeln und Spielhilfen gehören.", {count:account.componentCount})}</small>
             </td>)}</tr>
           {visible.map(field => <tr key={field.family} id={accountComparisonFieldId(field.family)} tabIndex={-1} className={`${field.differing ? "account-comparison-differing" : ""}${relatedFamilies.has(field.family) ? " account-comparison-related" : ""}`}>
             <th scope="row">{specificationFieldLabel(t, field.family, field.label)}
+              {field.family === "stop_total" && <small>{t("organ.compare.convention", "Sources may count transmissions and effects differently.", "Quellen können Transmissionen und Effekte unterschiedlich zählen.")}</small>}
+              {field.family === "manual_total" && <small>{t("organ.compare.manualUnit", "Hand keyboards. A keyboard can play several divisions.", "Handklaviaturen. Ein Manual kann mehrere Werke anspielen.")}</small>}
+              {field.family === "rank_total" && <small>{t("organ.compare.rankUnit", "Pipe ranks. A mixture can have several ranks.", "Pfeifenreihen. Eine Mixtur kann mehrere Reihen umfassen.")}</small>}
               <small>{t("organ.compare.fieldCounts", "{groups, plural, one {# value group} other {# value groups}} · {assertions, plural, one {# assertion} other {# assertions}} · {sources, plural, one {# source record} other {# source records}}", "{groups, plural, one {# Wertegruppe} other {# Wertegruppen}} · {assertions, plural, one {# Angabe} other {# Angaben}} · {sources, plural, one {# Quelldatensatz} other {# Quelldatensätze}}", {groups:field.valueGroups.length,assertions:field.assertionCount,sources:field.sourceCount})}</small>
               {field.differing && <span className="account-comparison-status">{specificationDifferenceLabel(t, field)}</span>}
               {relatedFamilies.has(field.family) && <span className="account-comparison-related-status">{field.family === "action_system" ? t("organ.compare.generalAction", "General action description", "Allgemeine Trakturbeschreibung") : t("organ.compare.specificAction", "Function-specific action assertion", "Angabe zur Spiel- oder Registertraktur")} · {t("organ.compare.reviewFields", "review related fields", "zugehörige Felder prüfen")}</span>}
@@ -125,7 +130,7 @@ export function SpecificationAccountComparison({ accounts, fields, selectedId, a
             {field.cells.map(cell => <td key={cell.accountId}>{cell.facts.length ? cell.facts.map((fact, index) => <div className="account-comparison-assertion" key={`${fact.id}-${index}`}>
               {accountFactHasValue(fact) ? <strong>{fact.value}</strong> : <span className="account-comparison-missing">{t("organ.compare.noValue", "No reported value", "Kein Wert angegeben")}</span>}
               {fact.valueKind === "source_code" && <small>{t("organ.compare.opaque", "Source code with no verified temperament label.", "Quellencode ohne bestätigte Stimmungsbezeichnung.")}</small>}
-              {fact.qualificationGuidance && <p className="description-total-qualification">{fact.qualificationGuidance}</p>}
+              {totalQualification(t, fact) && <p className="description-total-qualification">{totalQualification(t, fact)}</p>}
               <FactEvidence fact={fact} />
             </div>) : <span className="account-comparison-missing">{t("organ.compare.noAssertion", "No assertion for this account", "Keine Angabe in dieser Quellenbeschreibung")}</span>}</td>)}
           </tr>)}

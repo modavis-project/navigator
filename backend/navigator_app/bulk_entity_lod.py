@@ -318,7 +318,7 @@ class PublicCoreEntityReader:
                     "id": f"{actor_id}:{row['organ_mdvs_id']}",
                     "mdvsId": row["organ_mdvs_id"],
                     "label": row["organ_label"],
-                    "relationType": "builder_of",
+                    "relationType": "builder_association",
                     "assertionCount": row["assertion_count"],
                     "relationCount": row["relation_count"],
                 } for row in related["links"]],

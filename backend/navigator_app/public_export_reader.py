@@ -38,7 +38,7 @@ class PublicEntityExportReader(_PostgresRows, PublicCoreEntityReader):
     pass
 
 
-def complete_public_record(connection, kind: str, identifier: str) -> dict[str, Any] | None:
+def complete_public_record(connection, kind: str, identifier: str, *, quality_bounds=None) -> dict[str, Any] | None:
     """Read the same fields and ordering used by the SQLite corpus builders."""
     domains = {
         "person": ("actors", "ENTY"), "organization": ("actors", "ENTY"),
@@ -55,6 +55,7 @@ def complete_public_record(connection, kind: str, identifier: str) -> dict[str, 
         connection.execute("SET LOCAL transaction_read_only = on")
         if kind == "organ":
             reader = PublicOrganExportReader(connection)
+            reader.quality_bounds = quality_bounds
             if not reader._rows("select mdvs_id from organ where mdvs_id=?", (identifier,)):
                 return None
             return reader.record(identifier)[0]

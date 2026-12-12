@@ -2278,6 +2278,8 @@ export interface OrganCard {
   coordinates?: { lat: number; lon: number } | null;
   country?: string | null;
   locationReadiness?: {
+    presence?: "historical" | "unverified";
+    venueReport?: import("./VenueReport").VenueEvidence;
     state: "coordinates" | "needs_georeferencing" | "missing" | string;
     label: string;
     georeferenceStatus: string;
@@ -2792,6 +2794,7 @@ export interface OrganDetail extends OrganCard {
   timeline: Record<string, unknown>[];
   activities: Record<string, unknown>[];
   documentedStateSummary?: {
+    attributionReviewCount?: number;
     state: "documented_assertions_available" | "not_documented_in_current_sources" | string;
     scope: "documented_source_assertions_not_present_condition" | string;
     label: string;
@@ -4528,8 +4531,11 @@ export interface ActorCollectionPage<T> {
 }
 
 export interface CanonicalActorDetail {
+  hasConflictingIdentity?: boolean;
+  referenceBoundary?: { kind: "death"; year: number; url: string };
   eventEvidence?: {
     eventCount: number;
+    conflictingIdentityCount?: number;
     sourceRecordCount: number;
     combinedSourceRecordCount: number | null;
     participationRoles?: ParticipationRoleReference[];
@@ -4709,6 +4715,15 @@ export interface CanonicalActorDetail {
     guidance?: string | null;
   };
   relationships?: Array<{
+    assertionCount?: number;
+    attributions?: Array<{
+      role?: string | null;
+      date?: string | null;
+      source: string;
+      sourceUrl: string;
+      eventUrl?: string | null;
+      status?: "conflicting_canonical_targets" | "outside_person_lifetime" | null;
+    }>;
     id?: number | string | null;
     direction?: string | null;
     relationType?: string | null;
@@ -4770,7 +4785,7 @@ export interface CanonicalActorDetail {
     mdvsId: string;
     label: string;
     authorityMusiXploraId?: string | null;
-    sharedEvidenceCount: number;
+    sharedEvidenceCount?: number | null;
   }>;
   identityProjection?: {
     releaseVersion?: string | null;
@@ -5300,6 +5315,7 @@ export interface OrganFacets {
   countries: Array<{ country: string; code?: string | null; count: number }>;
   sources: Array<{ source: string; count: number }>;
   statuses: Array<{ status: string; count: number }>;
+  hasVenueReports?: boolean;
   locationStates: Array<{ state: string; label: string; count: number }>;
   mediaStates: Array<{ state: string; label: string; count: number }>;
   reviewStates: Array<{ state: string; label: string; count: number }>;

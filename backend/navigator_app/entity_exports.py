@@ -13,7 +13,7 @@ from rdflib import Graph, Literal, Namespace, RDF, RDFS, URIRef
 from rdflib.namespace import DC, DCTERMS, OWL, PROV, SKOS, XSD
 from rdflib.plugins.serializers.turtle import TurtleSerializer
 
-from .lod import MODAVIS_0153_PROFILE, PROFILES
+from .lod import MODAVIS_0153_PROFILE, PROFILES, _association_only, _builder_association
 from .resource_families import require_resource_family
 from .uri_policy import ResourceUriFactory, UriPolicy, canonical_resource_digest
 
@@ -685,7 +685,11 @@ def _event_interpretation_evidence(graph, policy, event, item):
 
 
 def _participant_evidence(graph, policy, event, predicate, actor, participant, index):
-    if not participant.get("resolutionState") and not participant.get("sourceNativeEvidence"):
+    # A reified statement preserves the source's claim without endorsing a disputed match.
+    review = participant.get("attributionReview")
+    if not review:
+        graph.add((event, predicate, actor))
+    if not review and not participant.get("resolutionState") and not participant.get("sourceNativeEvidence"):
         if predicate == EVENT.hasParticipant:
             _literal(graph, actor, DCTERMS.type, participant.get("role"))
         return
@@ -699,9 +703,10 @@ def _participant_evidence(graph, policy, event, predicate, actor, participant, i
     _literal(graph, node, DCTERMS.type, participant.get("role"))
     _literal(graph, node, RDF.value, participant.get("sourceWording") or participant.get("wording"))
     _literal(graph, node, DCTERMS.description, participant.get("resolutionState"))
+    _literal(graph, node, DCTERMS.description, _map(review).get("issue"))
     _literal(graph, node, DCTERMS.source, participant.get("evidencePath"))
     _literal(graph, node, DCTERMS.identifier, participant.get("evidenceSha256"))
-    for key in ("identityEvidence", "evidenceSpans", "sourceNativeEvidence"):
+    for key in ("identityEvidence", "evidenceSpans", "sourceNativeEvidence", "attributionReview"):
         if participant.get(key):
             _literal(graph, node, PROV.value, json.dumps({key: participant[key]}, ensure_ascii=False, sort_keys=True))
 
@@ -744,7 +749,6 @@ def _add_events(graph: Graph, policy: UriContext, subject: URIRef, record: Mappi
         for index, participant in enumerate(_items(item.get("participants"))):
             if isinstance(participant, Mapping):
                 actor = _actor_uri(participant, policy, f"{event_id}:participant:{index}")
-                graph.add((event, EVENT.hasParticipant, actor))
                 graph.add((actor, RDF.type, CORE.Agent))
                 _label(graph, actor, participant.get("label") or participant.get("name"))
                 _participant_evidence(graph, policy, event, EVENT.hasParticipant, actor, participant, index)
@@ -812,21 +816,23 @@ def _add_organ(graph: Graph, subject: URIRef, record: Mapping[str, Any], policy:
         _label(graph, place, place_label or place_id)
         _literal(graph, place, SCHEMA.latitude, coordinates.get("lat"), XSD.double)
         _literal(graph, place, SCHEMA.longitude, coordinates.get("lon"), XSD.double)
-    builders: list[Mapping[str, Any]] = []
+    builders: list[tuple[Mapping[str, Any], bool]] = []
     if record.get("builder"):
-        builders.append({"label": record.get("builder"), "mdvsId": record.get("builderMdvsId"), "pageUrl": record.get("builderUrl")})
+        builders.append(({
+            "label": record["builder"], "mdvsId": record.get("builderMdvsId"), "pageUrl": record.get("builderUrl"),
+        }, _builder_association(record)))
     for item in _items(record.get("relatedEntities") or record.get("related")):
         if isinstance(item, Mapping):
             relation = " ".join(str(item.get(key) or "") for key in ("kind", "relationship", "relationType")).casefold()
             if any(word in relation for word in ("builder", "maker", "construction")):
-                builders.append(item)
+                builders.append((item, _builder_association(record, item)))
     seen: set[str] = set()
-    for index, item in enumerate(builders):
+    for index, (item, association) in enumerate(builders):
         actor = _actor_uri(item, policy, f"builder:{index}")
         if str(actor) in seen:
             continue
         seen.add(str(actor))
-        graph.add((subject, INST.hasBuilder, actor))
+        graph.add((subject, DCTERMS.relation if association else INST.hasBuilder, actor))
         graph.add((actor, RDF.type, CORE.Organization if "/organizations/" in str(item.get("pageUrl") or item.get("entityPageUrl") or "") else CORE.Agent))
         _label(graph, actor, item.get("label") or item.get("name"))
     source_index = _sources(record)
@@ -947,6 +953,7 @@ def _add_actor(graph: Graph, subject: URIRef, record: Mapping[str, Any], policy:
             _literal(graph, span, CORE.rawTemporalExpression, item.get("display"))
             _literal(graph, span, DCTERMS.type, item.get("kind"))
             _literal(graph, span, SKOS.prefLabel, item.get("label"))
+    associations = set()
     for relation in _items(record.get("relationships")):
         if isinstance(relation, Mapping) and relation.get("mdvsId"):
             try:
@@ -954,7 +961,11 @@ def _add_actor(graph: Graph, subject: URIRef, record: Mapping[str, Any], policy:
             except ValueError:
                 related = _node(policy, "related-entity", relation["mdvsId"])
             graph.add((related, RDF.type, ORGAN.PipeOrgan))
-            graph.add((related, INST.hasBuilder, subject))
+            if _association_only(relation):
+                associations.add(related)
+                graph.add((related, DCTERMS.relation, subject))
+            else:
+                graph.add((related, INST.hasBuilder, subject))
             _label(graph, related, relation.get("label") or relation.get("relatedLabel"))
     for alias in _items(record.get("identityAliases")):
         if not isinstance(alias, Mapping):
@@ -995,7 +1006,8 @@ def _add_actor(graph: Graph, subject: URIRef, record: Mapping[str, Any], policy:
         _literal(graph, assertion, DCTERMS.type, item.get("relationRole"))
         _literal(graph, assertion, CORE.resolutionState, item.get("resolutionState"))
         if organ:
-            graph.add((organ, INST.hasBuilder, subject))
+            if organ not in associations and not _association_only(item):
+                graph.add((organ, INST.hasBuilder, subject))
             _label(graph, organ, item.get("organLabel"))
         source_id = str(item.get("sourceRecordId") or "")
         _add_evidence(
@@ -1012,7 +1024,8 @@ def _add_actor(graph: Graph, subject: URIRef, record: Mapping[str, Any], policy:
         graph.add((relation, RDF.type, CORE.Relationship))
         graph.add((relation, CORE.relatedEntity, organ))
         graph.add((relation, CORE.relatedAgent, subject))
-        graph.add((organ, INST.hasBuilder, subject))
+        if organ not in associations and not _association_only(item):
+            graph.add((organ, INST.hasBuilder, subject))
         _literal(graph, relation, CORE.confidence, item.get("confidence"), XSD.double)
         source_id = str(item.get("sourceRecordId") or "")
         if source_id and source_id in source_index:
@@ -1480,7 +1493,6 @@ def cidoc_graph(
                         else f"{item.get('id')}:{index}"
                     )
                     actor = _actor_uri(participant, policy, fallback)
-                    graph.add((event, CRM["P14_carried_out_by"], actor))
                     _participant_evidence(graph, policy, event, CRM["P14_carried_out_by"], actor, participant, index)
                     graph.add((actor, RDF.type, CRM["E39_Actor"]))
                     _label(graph, actor, participant.get("label") or participant.get("name"))
@@ -1529,12 +1541,15 @@ def cidoc_graph(
             if not isinstance(relation_item, Mapping) or not relation_item.get("mdvsId"):
                 continue
             target = URIRef(policy.identity_uri(str(relation_item["mdvsId"])))
+            graph.add((target, RDF.type, CRM["E22_Human-Made_Object"]))
+            _label(graph, target, relation_item.get("label"))
+            if _association_only(relation_item):
+                graph.add((target, DCTERMS.relation, subject))
+                continue
             production = _node(policy, "cidoc-production", relation_item.get("id") or _digest(relation_item, policy))
             graph.add((production, RDF.type, CRM["E12_Production"]))
             graph.add((production, CRM["P14_carried_out_by"], subject))
             graph.add((target, CRM["P108i_was_produced_by"], production))
-            graph.add((target, RDF.type, CRM["E22_Human-Made_Object"]))
-            _label(graph, target, relation_item.get("label"))
     elif kind == "place":
         coordinate = _map(record.get("coordinate"))
         geometry = _node(policy, "cidoc-space-primitive", _entity_id(record))
@@ -1799,7 +1814,6 @@ def edm_graph(
                         policy,
                         f"{item.get('id')}:participant:{participant_index}",
                     )
-                    graph.add((event, DCTERMS.contributor, actor))
                     _participant_evidence(graph, policy, event, DCTERMS.contributor, actor, participant, participant_index)
                     graph.add((actor, RDF.type, EDM.Agent))
                     _literal(graph, actor, SKOS.prefLabel, participant.get("label") or participant.get("name"))

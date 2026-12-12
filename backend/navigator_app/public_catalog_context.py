@@ -6,6 +6,7 @@ from functools import lru_cache
 import json
 from urllib.parse import quote
 
+from .attribution_quality import AttributionContext, attribution_review
 from .db import connect
 from .public_relocations import movement_context, transfer_endpoints
 from .uri_policy import ResourceUriFactory
@@ -36,7 +37,7 @@ def _virtual_instrument_source(record):
     }
 
 
-class PublicCatalogContext:
+class PublicCatalogContext(AttributionContext):
     def release_resource_lookup(self, operation, key):
         from .public_export_reader import _PostgresRows
         from .release_resource_reader import ReleaseResourceReader
@@ -82,12 +83,18 @@ class PublicCatalogContext:
         for row in rows:
             context = by_event.get(row["event_id"], {})
             names = []
+            dates = decoded(row.get("date_values_json"), [])
             for index, value in enumerate(participants.get(row["event_id"], [])):
                 actor = actors.get(value.get("targetId"))
                 name = value.get("preferredLabel") or value.get("wording") or (actor["label"] if actor else "")
                 if not name:
                     continue
+                review = None
+                if self.source_release_version == "1.6.0":
+                    bounds = self.actor_vital_bounds.get(actor["mdvs_id"]) if actor and actor["actor_type"] == "person" else None
+                    review = attribution_review(value, dates, bounds)
                 names.append({
+                    **({"attributionReview": review} if review else {}),
                     "sourceWording": value.get("sourceWording") or value.get("wording"),
                     "resolutionState": value.get("resolutionState"),
                     "evidenceSpans": value.get("evidenceSpans"),
@@ -495,8 +502,9 @@ class PublicCatalogContext:
         """Return an untruncated public record for linked-data serialization."""
         if self.policy.policy_version == "2":
             from .public_export_reader import complete_public_record
+            bounds = self.actor_vital_bounds if kind == "organ" and self.source_release_version == "1.6.0" else None
             with connect(self.settings) as connection:
-                return complete_public_record(connection, kind, identifier)
+                return complete_public_record(connection, kind, identifier, quality_bounds=bounds)
 
         if kind in {"person", "organization"}:
             record = self.get_actor(identifier)
@@ -553,7 +561,7 @@ class PublicCatalogContext:
             } for row in suppressions]
             record["relationships"] = [{
                 "id": f"{actor_id}:{row['organ_mdvs_id']}", "mdvsId": row["organ_mdvs_id"],
-                "label": row["organ_label"], "relationType": "builder_of",
+                "label": row["organ_label"], "relationType": "builder_association",
                 "assertionCount": row["assertion_count"], "relationCount": row["relation_count"],
             } for row in links]
             record["builderAssertions"] = [{

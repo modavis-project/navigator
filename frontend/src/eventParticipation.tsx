@@ -3,6 +3,7 @@ import { useUiLocale } from "./uiLocale";
 import type { EventSummary, ParticipationRoleReference } from "./api";
 type ParticipationEvidence = {
   resolutionState?: unknown;
+  attributionReview?: unknown;
   pageUrl?: unknown;
   mdvsId?: unknown;
   sourceWording?: unknown;
@@ -56,6 +57,15 @@ export function ParticipationRoleLink({ reference }: { reference: ParticipationR
 export function ParticipantIdentityNote({ participant }: { participant: ParticipationEvidence }) {
   const { t } = useUiLocale();
   const state = participant.resolutionState;
+  const review = participant.attributionReview as { issue?: string; boundary?: string; year?: number; url?: string } | undefined;
+  const native = participant.sourceNativeEvidence as { identityCorrespondence?: string } | undefined;
+  if (review?.issue === "outside_person_lifetime" && Number.isInteger(review.year)) {
+    const year = String(review.year);
+    return <> · <strong>{review.boundary === "birth"
+      ? t("event.beforeBirth", "Attribution uncertain. The event predates the recorded birth year ({year}).", "Zuordnung unklar. Das Ereignis liegt vor dem angegebenen Geburtsjahr ({year}).", {year})
+      : t("event.afterDeath", "Attribution uncertain. The event follows the recorded year of death ({year}).", "Zuordnung unklar. Das Ereignis liegt nach dem angegebenen Todesjahr ({year}).", {year})}</strong>
+      {review.url?.startsWith("https://") && <>{" "}<a href={review.url} target="_blank" rel="noreferrer">{t("event.biography", "Biographical source", "Biografische Quelle")}</a></>}</>;
+  }
   if (state === "unresolved_person_lifetime_conflict") return <> · {t("organ.participant.lifetime", "identity unresolved: event date conflicts with the person’s recorded lifetime", "Identität ungeklärt. Das Ereignisdatum steht im Widerspruch zu den erfassten Lebensdaten.")}</>;
   if (state === "unresolved_native_actor_identifier") return <> · {t("organ.participant.native", "source builder identifier retained; canonical identity unresolved", "Kennung des Orgelbauers laut Quelle erfasst. Kanonische Identität ungeklärt.")}</>;
   if (state === "explicit_unknown") return <> · {t("organ.participant.unknown", "unidentified by source", "laut Quelle nicht identifiziert")}</>;
@@ -65,19 +75,22 @@ export function ParticipantIdentityNote({ participant }: { participant: Particip
       ? t("organ.participant.unresolvedLink", "identity unresolved (link opens source evidence)", "Identität ungeklärt (der Link öffnet den Quellenbeleg)")
       : t("organ.participant.unresolved", "identity unresolved", "Identität ungeklärt")}</>;
   }
+  if (review?.issue === "conflicting_canonical_targets" || native?.identityCorrespondence === "conflicting_canonical_targets") {
+    return <> · {t("event.participantAmbiguous", "Attribution uncertain. The source identifier matches several profiles.", "Zuordnung unklar. Die Quellenkennung ist mit mehreren Profilen verknüpft.")}</>;
+  }
   return null;
 }
 
 export function ParticipantSourceEvidence({ participant }: { participant: ParticipationEvidence }) {
+  const { t } = useUiLocale();
   const native = participant.sourceNativeEvidence as { nativeBuilder?: { nativeId?: string; href?: string; name?: string }; sourceRecordId?: string; decision?: string; identityCorrespondence?: string; sourceGenerationNotes?: string[] } | undefined;
-  if (native?.nativeBuilder) return <details className="participant-source-evidence"><summary>Source builder identity evidence</summary>
-    <p>Source builder: <a href={native.nativeBuilder.href} target="_blank" rel="noreferrer">{native.nativeBuilder.name} · Orgbase {native.nativeBuilder.nativeId}</a>.</p>
-    {native.decision === "resolved_source_native_builder_identifier" && <p>This participant is linked through the same retained builder catalogue identifier in verified source records with an accepted canonical target.</p>}
-    {native.identityCorrespondence && <p>Several canonical identities refer to this source builder identifier. Their correspondence remains unresolved; no identity merge is asserted.</p>}
-    {native.sourceGenerationNotes?.length ? <p>Retained generation qualifier: {native.sourceGenerationNotes.join("; ")}</p> : null}
-    <ParticipantIdentityNote participant={participant}/>
-    {native.sourceRecordId && <p><a href={"/source/"+encodeURIComponent(native.sourceRecordId)}>Inspect the source record</a></p>}
-    <details><summary>Retained prior interpretation and evidence</summary><JsonEvidence value={native} label="Retained participant interpretation"/></details>
+  if (native?.nativeBuilder) return <details className="participant-source-evidence"><summary>{t("event.builder.source", "Builder identity in the source", "Angaben zum Orgelbauer in der Quelle")}</summary>
+    <p>{t("event.builder.credit", "Builder as listed", "Orgelbauer laut Quelle")} · <a href={native.nativeBuilder.href} target="_blank" rel="noreferrer">{native.nativeBuilder.name} · Orgbase {native.nativeBuilder.nativeId}</a>.</p>
+    {native.decision === "resolved_source_native_builder_identifier" && <p>{t("event.builder.sourceMatch", "The builder catalogue identifier matches a confirmed link in other source records.", "Die Kennung im Orgelbauerkatalog stimmt mit einer bestätigten Zuordnung in anderen Quellen überein.")}</p>}
+    {native.identityCorrespondence === "conflicting_canonical_targets" && <p>{t("event.builder.ambiguity", "The source may refer to a workshop, a family or an individual. The original attribution is retained.", "Die Quelle kann eine Werkstatt, eine Familie oder eine Einzelperson meinen. Die ursprüngliche Angabe bleibt erhalten.")}</p>}
+    {native.sourceGenerationNotes?.length ? <p>{t("event.builder.generation", "Generation in the source", "Generationsangabe der Quelle")} · {native.sourceGenerationNotes.join("; ")}</p> : null}
+    {native.sourceRecordId && <p><a href={"/source/"+encodeURIComponent(native.sourceRecordId)}>{t("event.builder.sourceRecord", "View source record", "Quelldatensatz ansehen")}</a></p>}
+    <details><summary>{t("event.builder.prior", "Earlier interpretation and evidence", "Frühere Zuordnung und Belege")}</summary><JsonEvidence value={native} label="Retained participant interpretation"/></details>
   </details>;
   const proof = participant.identityEvidence;
   if (!proof || typeof proof !== "object" || !("fieldBinding" in proof)) return null;

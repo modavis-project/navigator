@@ -41,7 +41,7 @@ class PublicSourceActorsMixin:
             'entityType':first['actor_type'],'entityTypeLabel':'Source-mentioned actor','status':'Source-backed assertion',
             'canonicalUrl':route(key),'apiUrl':'/api/entities/source-actors/'+quote(key,safe=''),
             'profile':{'names':[{'value':r['source_label'],'type':'Exact source wording'} for r in rows],
-                'preferredNames':[{'value':label}],'variantNames':[],'dates':[],'identifiers':[], 'properties':[], 'statusItems':[], 'sourceSnapshots':[]},
+                'preferredNames':[],'variantNames':[],'dates':[],'identifiers':[], 'properties':[], 'statusItems':[], 'sourceSnapshots':[]},
             'publicProfile':{'summary':'This page preserves source-specific actor evidence. It does not establish a new canonical identity.',
                 'sections':sections,'relationshipCount':len(relationships)},
             'relationships':relationships,'sourceRecords':list(sources.values()),'sourceRecordCount':len(sources),'sourceMentions':mentions,'sourceFamilyCount':len({r['source_key'] for r in rows}),

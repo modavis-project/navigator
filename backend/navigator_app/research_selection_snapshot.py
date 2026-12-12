@@ -14,7 +14,7 @@ AREA_SELECTION_CONTRACT = "modavis.navigator.public-area-selection/v1"
 _CORPUS_DIGESTS = ("publicCoreSha256", "publicManifestSha256", "identifierLedgerSha256")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 
-# The two public readers used identical area export queries and record projections.
+# These public readers used identical area export queries and record projections.
 # Bind these old read keys to the reviewed corpus and contract explicitly.
 _REVIEWED_AREA_BINDING = {
     "contract": "modavis.navigator.public-area-selection/v1",
@@ -27,6 +27,7 @@ _REVIEWED_AREA_BINDING = {
     "identifierLedgerSha256": "8be027fddeb9597141ac87b28be028afdced18b1f5423cf9f629673dd8167192",
 }
 _REVIEWED_AREA_READ_KEYS = frozenset({
+    "002a47c518387a98f82c800913e0bd26e350f175bd0125ea4b7811bf15229f1e",
     "eff820a85950d7587b6fc12d888d7bfc1bcecef59ef51b4f3ade51e510a76aeb",
     "fe8104598a97d85f2060e3ad528fc2018b28bfaa196c610fd86de405c71ad481",
 })

@@ -214,6 +214,69 @@ test("captured and source-reported stop discrepancies stay separate without inte
   assert.match(evidence, /Fact revision: <code>fact-revision<\/code>/);
 });
 
+test("qualified capture comparisons preserve source totals and exclude imported or unresolved quantities", () => {
+  const total = {
+    id: "count", family: "stop_total", value: "53", label: "Stops", normalizedNumber: 53,
+    aggregateQualification: { status: "source_reported", headlineEligible: true },
+    qualificationGuidance: "Source-reported total; not independently verified physical inventory.",
+  };
+  const account = description({
+    stopCount: 55, technicalFacts: [total],
+    groups: [{label: "Pedal", entries: [
+      {id: "row-a", kind: "stop", label: "Registers met 1 staan op de onderste windlade", pitch: "1"},
+      {id: "row-b", kind: "stop", label: "registers met 2 op de bovenste", pitch: "2"},
+    ]}],
+  });
+  const original = JSON.stringify(account);
+  const html = render(StopCountDifference, {description:account});
+  assert.match(html, /53 stops/);
+  assert.match(html, /55 captured stop rows/);
+  assert.match(html, /2 entries resemble windchest notes/);
+  assert.equal(filterDescriptionStops(account.groups, "1′").length, 0);
+  assert.equal(filterDescriptionStops(account.groups, "windlade").length, 1);
+  assert.equal(JSON.stringify(account), original);
+  assert.equal(render(StopCountDifference, {description:{...account,coverage:"retained_source_transfer"}}), "");
+  for (const extra of [
+    { sourceRecordId: "different-source" }, { normalizedNumber: 52 }, { family: "register_total" },
+    { comparisonState: "not_comparable" }, { aggregateQualification: {status:"derived_component_count", headlineEligible:false} },
+  ]) {
+    assert.equal(render(StopCountDifference, {description:{...account, technicalFacts:[{...total,...extra}]}}), "");
+  }
+});
+
+test("accessories remain separate and no speaking-stop total is inferred", () => {
+  const accessory = {id:"control",kind:"accessory",label:"Tremulant",pitch:null};
+  const account = description({stopCount:18,technicalFacts:[{id:"stops",family:"stop_total",label:"Stops",value:"19"}],
+    groups:[{label:"Manual II",entries:[accessory]}]});
+  const html = render(StopCountDifference, {description:account});
+  assert.match(html, /19 stops/);
+  assert.match(html, /18 captured stop rows/);
+  assert.match(html, /Accessories are listed separately/);
+  assert.match(html, /Tremulant/);
+  assert.doesNotMatch(html, /18 speaking stops|19 speaking stops/);
+  const derived = render(SourceReportedTotals, {facts:[{
+    id:"pipes",family:"pipe_total",value:"450",label:"Pipes",
+    aggregateQualification:{status:"derived_component_count",headlineEligible:false},
+  }]});
+  assert.match(derived,/Counted from captured rows/);
+  assert.doesNotMatch(derived,/Source-reported totals/);
+});
+
+test("German date and coverage labels preserve uncertain, partial and conflicting claims", () => {
+  const { dateScope, coverageScope, specificationPeriodLabel } = load("specificationLabels");
+  const { t } = testUiLocale("de");
+  const explicit = description({timeKind:"year", sortYear:1890, periodLabel:"1890",
+    chronology:chronology({configurationDateState:"explicit_configuration_year", claims:[{year:1890}]})});
+  assert.equal(dateScope(t,explicit),"Jahr laut Quelle");
+  assert.equal(dateScope(t,{...explicit,timeKind:"document_date"}),"Nur Dokumentdatum");
+  assert.equal(dateScope(t,{...explicit,timeKind:"relative"}),"Relative Datierung");
+  assert.equal(dateScope(t,{...explicit,chronology:chronology({configurationDateState:"conflicting_configuration_years"})}),"Widersprüchliche Datierungen");
+  assert.equal(dateScope(t,{...explicit,chronology:null}),"Datierung der Disposition ungewiss");
+  assert.equal(coverageScope(t,explicit),"Vollständigkeit ungeklärt");
+  assert.equal(coverageScope(t,{...explicit,coverage:"partial_structured_stops"}),"Unvollständige Registerliste");
+  assert.equal(specificationPeriodLabel(t,description({periodLabel:"Current source listing"})),"Undatierte Disposition");
+});
+
 test("local stop filtering preserves source wording, order, groups, non-stop exclusions and original counts", () => {
   const account = description();
   const frozen = JSON.stringify(account);

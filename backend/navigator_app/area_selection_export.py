@@ -13,6 +13,7 @@ from flask import Response, jsonify, request
 from .public_query_identity import MAX_SEARCH_TEXT_LENGTH, semantic_query_identity
 from .research_selection_snapshot import AreaSelectionSnapshots, MapSnapshotUnavailable
 from .uri_policy import UriPolicy
+from .venue_evidence import venue_report
 
 
 CONTRACT = "modavis.navigator.public-spatial-selection/v1"
@@ -135,6 +136,7 @@ def _geojson(receipt):
         properties = {
             "id": row["id"], "title": row["title"], "recordUrl": row["recordUrl"], "role": "site",
             "coordinateState": "mapped" if location is not None else "unmapped",
+            **({"venueReport": report} if (report := receipt.get("venueReports", {}).get(row["id"])) else {}),
             "location": {key: value for key, value in site.items() if key != "coordinates"} if site else None,
         }
         features.append({
@@ -168,11 +170,14 @@ def _csv(receipt):
     writer.writerow((
         "selection_sha256", "pod_version", "pod_version_doi", "read_snapshot", "complete", "selection_json",
         "record_id", "title", "record_url", "site_id", "site_title", "site_longitude", "site_latitude",
-        "site_precision", "site_approximate", "site_geometry_state", "coordinate_source", "selection_snapshot", "replay_url",
+        "site_precision", "site_approximate", "site_geometry_state", "coordinate_source",
+        "venue_report", "report_year", "report_source", "selection_snapshot", "replay_url",
     ))
     for row in receipt["records"]:
         values = (row["id"], row["title"], row["recordUrl"], *_csv_location(row["site"]),
-                  (row["site"] or {}).get("coordinateSource"), dataset.get("selectionSnapshot"), receipt["replayUrl"])
+                  (row["site"] or {}).get("coordinateSource"),
+                  *(receipt.get("venueReports", {}).get(row["id"], {}).get(k) for k in ("kind", "year", "url")),
+                  dataset.get("selectionSnapshot"), receipt["replayUrl"])
         writer.writerow([_csv_cell(value) for value in (*prefix, *values)])
     return out.getvalue()
 
@@ -251,6 +256,9 @@ def register_area_selection_export(app, repository, settings, binding, read_snap
             return response
 
         rows = _area_records(result["items"], settings.public_base_url)
+        # Keep external reports outside the pinned POD query and record projections.
+        reports = {row["id"]: evidence["venueReport"] for row in rows
+                   if (evidence := venue_report(row["id"], dataset["version"]))}
         digest = _digest({"semanticQuery": identity["sha256"], "records": rows})
         locations = sum((row["site"] or {}).get("coordinates") is not None for row in rows)
         receipt = {
@@ -261,6 +269,7 @@ def register_area_selection_export(app, repository, settings, binding, read_snap
             "recordCount": len(rows), "recordIds": [row["id"] for row in rows],
             "geometryPositions": locations, "unmappedPositions": len(rows) - locations,
             "coordinateReference": CRS, "records": rows,
+            **({"venueReports": reports} if reports else {}),
         }
         headers = {
             "Content-Disposition": f'attachment; filename="modavis-map-area-{digest[:12]}.{output}"',

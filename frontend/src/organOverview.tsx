@@ -1,3 +1,4 @@
+import {VenueReport} from "./VenueReport";
 import {useId, type ReactNode} from "react";
 import {ArrowRight, BookOpen, History, Music2} from "lucide-react";
 import type {OrganDetail} from "./api";
@@ -56,6 +57,7 @@ export function OrganOverview({
       <header>
         <h2 id={label + "-title"}>{t("organ.overview.instrument", "Evidence for this record", "Quellenlage im Überblick")}</h2>
         <p className="overview-source-scope">{t("organ.overview.scope", "Descriptions retain their source and date. They do not establish the organ’s present condition.", "Jede Beschreibung behält ihre Quellenangabe und Datierung. Der heutige Zustand der Orgel lässt sich daraus allein nicht ableiten.")}</p>
+        <VenueReport evidence={organ.locationReadiness?.venueReport} />
       </header>
       <div className="overview-evidence-list">
         <section className="overview-evidence-row" aria-labelledby={label + "-specification"}>
@@ -79,6 +81,10 @@ export function OrganOverview({
             <p className="overview-evidence-description">{history?.assertionCount != null
               ? t("organ.overview.eventCount", "{count, plural, one {# source assertion about an event} other {# source assertions about events}}", "{count, plural, one {# Ereignisangabe aus einer Quelle} other {# Ereignisangaben aus Quellen}}", {count:history.assertionCount})
               : t("organ.overview.historyIntro", "Activities, participants and dates reported by the sources.", "Tätigkeiten, Beteiligte und Datierungen laut Quellen.")}</p>
+            {!!history?.attributionReviewCount && <p className="overview-quantity-qualification">{t("organ.overview.review",
+              "{count, plural, one {# event has an uncertain attribution.} other {# events have uncertain attributions.}}",
+              "{count, plural, one {Bei einem Ereignis ist die Zuordnung unklar.} other {Bei # Ereignissen ist die Zuordnung unklar.}}",
+              {count: history.attributionReviewCount})}</p>}
           </div>
           {tabLink("history", t("organ.overview.openHistory", "Read the history", "Geschichte ansehen"))}
         </section>

@@ -7,6 +7,10 @@ export const GERMAN_REVIEW_MODE = 'german-review';
 // identifiers, English copy, or data from a source. An empty path list selects
 // every string value in a table that contains only German copy.
 const catalogs = {
+  'App.tsx': {german: [], relationshipLabels: []},
+  'actorEvidence.tsx': {roleLabelsGerman: []},
+  'activityLabels.ts': {activityGerman: [], organActivityGerman: []},
+  'PodExplorerRelated.tsx': {collectionLabels: []},
   'uiLabels.ts': {publicSections: [], pageLabels: [], organTabs: []},
   'pageFaqContent.ts': {germanItems: [], germanSets: []},
   'specificationLabels.ts': {technicalFieldGerman: [], technicalGroupGerman: [], differenceGerman: ['*.1']},
@@ -86,6 +90,11 @@ export function elideGermanPreviewCopy(code, moduleName) {
   const bindings = new WeakMap();
   const declarations = catalogs[moduleName];
   const visit = node => {
+    // Workspace notices retain their ID, values and optional English diagnostic until rendered.
+    if (moduleName === 'ResearchWorkspacePanel.tsx' && ts.isCallExpression(node) &&
+        isNamed(node.expression, 'message') && node.arguments.length >= 3 && ts.isStringLiteralLike(node.arguments[2])) {
+      mark(node.arguments[2], '""');
+    }
     if (ts.isCallExpression(node) && isNamed(node.expression, 't') &&
         node.arguments.length >= 3 && ts.isStringLiteralLike(node.arguments[2]) && findTBinding(node, moduleName, bindings)) {
       const [id, english, german] = node.arguments;

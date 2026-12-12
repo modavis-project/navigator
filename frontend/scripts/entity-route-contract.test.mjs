@@ -311,7 +311,7 @@ test("canonical relationships use bounded progressive groups", async () => {
   );
   assert.match(
     app,
-    /setMentionsOpen\(true\)[\s\S]*?Inspect \$\{formatNumber\(actor\.sourceRecordCount\)\} documented mentions[\s\S]*?actor\.collectionDelivery\?\.scope \? "Builder source records" : "Mentions"/,
+    /setMentionsOpen\(true\)[\s\S]*?actor\.mentions\.inspect[\s\S]*?count: actor\.sourceRecordCount[\s\S]*?actor\.collectionDelivery\?\.scope \? t\("actor\.mentions\.builders", "Builder source records"[\s\S]*?actor\.mentions\.label", "Mentions"/,
     "actor support counts must retain inspection and qualify the bounded builder collection",
   );
   assert.match(
@@ -319,6 +319,51 @@ test("canonical relationships use bounded progressive groups", async () => {
     /function ActorMentionsModal[\s\S]*?distinct supporting record[\s\S]*?It is not a separate data provider[\s\S]*?Search mentions/,
     "the mentions action must explain, group, and search supporting source records",
   );
+});
+
+test("actor profiles keep unqualified names, mention dates and conflicting evidence distinct", async () => {
+  const require = createRequire(import.meta.url);
+  const { createElement } = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const code = await readFile(new URL("../src/actorEvidence.tsx", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(code, { compilerOptions: {
+    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+  } }).outputText;
+  for (const locale of ["en", "de"]) {
+    const context = { exports: {}, require: id => id.endsWith(".css") ? {}
+      : id === "./uiLocale" ? { useUiLocale: () => testUiLocale(locale) } : require(id) };
+    vm.runInNewContext(compiled, context);
+    const render = (component, props) => renderToStaticMarkup(createElement(context.exports[component], props));
+    const actor = { entityType: "person", label: "Example", profile: {
+      names: [{ mdvsId: "n1", value: "A. Example" }, { mdvsId: "n2", value: "Z. Example" }],
+      dates: [{ kind: "first_mention", display: "circa 1611", start: "1611-01-01" },
+        { kind: "last_mention", display: 1618 }, { kind: "birth", display: "1580?" },
+        { kind: "birth", display: "1581?" }, { kind: "death", display: "1619", criticality: "provenance" }] } };
+    const dates = render("ActorDates", { actor, compact: true });
+    assert.match(dates, locale === "de" ? /Erste Erwähnung/ : /First mention/);
+    assert.match(dates, /circa 1611/);
+    assert.match(dates, /1618/);
+    assert.match(dates, /1580\? · 1581\?/);
+    assert.doesNotMatch(dates, /1619|1611-01-01/);
+    assert.doesNotMatch(render("ActorDates", { actor: { ...actor, entityType: "organization" } }), /Born|Geboren/);
+    const names = render("ActorNames", { actor });
+    assert.match(names, /A\. Example.*Z\. Example/);
+    assert.doesNotMatch(names, /Preferred|Bevorzugte|Variant|Namensvariante/);
+    actor.profile.preferredNames = [{ ...actor.profile.names[1] }];
+    assert.match(render("ActorNames", { actor }), /Z\. Example.*(Preferred|Bevorzugte)/);
+    assert.equal(render("ActorAttributionNote", { actor }), "");
+    actor.hasConflictingIdentity = true;
+    actor.referenceBoundary = { kind: "death", year: 1933, url: "https://example.org/history" };
+    assert.match(render("ActorAttributionNote", { actor }), /https:\/\/example\.org\/history.*1933/);
+    const evidence = render("RelationshipEvidence", { item: { attributions: [
+      { sourceUrl: "/source/a", source: "OHS", role: "builder", date: "1000" },
+      { sourceUrl: "/source/b", source: "Orgbase", role: "restoration", date: "2008", eventUrl: "/events/e1", status: "outside_person_lifetime" },
+      { sourceUrl: "/source/c", source: "Orgbase", status: "conflicting_canonical_targets" },
+    ] } });
+    assert.doesNotMatch(evidence, /1000/);
+    assert.match(evidence, /href="\/events\/e1".*2008.*href="\/source\/b"/);
+    assert.match(evidence, locale === "de" ? /Restaurierung.*Lebenszeit.*Quellenkennung/ : /restoration.*lifetime.*Source identifier/);
+  }
 });
 
 test("organ history and activities provide distinct chronological and analytical views", async () => {

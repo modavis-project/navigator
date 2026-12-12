@@ -20,6 +20,7 @@ function load(name, pathname, search = "", stubs = {}) {
     exports: {}, AbortController, URL, URLSearchParams, location, window: { location }, document: { title: "Navigator" },
     require: id => {
       if (Object.hasOwn(stubs, id)) return stubs[id];
+      if (id === "./VenueReport") return load("VenueReport", pathname, search).exports;
       if (id === "./uiLocale") return load("uiLocale", pathname, search).exports;
       if (id === "./LoadingContent") return { LoadingContent, UpdatingContent };
       if (id === "./activityVocabularySearch") return {

@@ -1719,7 +1719,7 @@ def create_public_app(
         if not context:
             return jsonify({"error": "actor_not_found"}), 404
         project = actor_context_geolibre_project(
-            [{"key": "builder", "code": "builder_of", "label": "Documented builder", "color": "#277f78",
+            [{"key": "builder", "code": "builder_of", "label": "Builder association", "color": "#277f78",
               "collection": context["collection"], "targetOrganCount": context["relatedOrganCount"],
               "activityCount": context["relatedOrganCount"]}],
             actor_mdvs_id=context["mdvsId"], actor_title=context["title"],

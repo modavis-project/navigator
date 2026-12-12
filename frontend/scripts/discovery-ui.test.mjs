@@ -14,7 +14,7 @@ import { LoadingContent, UpdatingContent } from "./loading-content-test-support.
 // featured-card/map/application modules are replaced.
 const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
 const parsed = ts.createSourceFile("App.tsx", app, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const modules = [parsed, ...["catalogPresentation.tsx", "formatting.ts"].map(name =>
+const modules = [parsed, ...["catalogPresentation.tsx", "formatting.ts", "VenueReport.tsx"].map(name =>
   ts.createSourceFile(name, readFileSync(new URL(`../src/${name}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true),
 )];
 const names = [
@@ -22,7 +22,7 @@ const names = [
   "publicSearchGroupLabel", "publicSearchBadgeVisible", "publicSearchSummary", "entityStateClass",
   "entitySearchGroups", "groupEntitySearchResults", "buildEntitySearchSuggestions",
   "searchResultTarget", "exactSearchAffordance", "mapSearchHref", "Metric",
-  "OrganList", "EmptyState", "OrganFilterPanel", "CatalogSearchControl", "optionRows",
+  "VenueFilterOptions", "venueFilterLabel", "VenueReport", "OrganList", "EmptyState", "OrganFilterPanel", "CatalogSearchControl", "optionRows",
   "organStatusLabel", "organInstitutionLabel", "organPlaceLabel", "organPublicUrl", "actorValue",
   "labelForLocationState", "labelForMediaState", "labelForReviewState", "friendlyLabel", "formatInteger",
   "organFiltersFromParams", "normalizeOrganCatalogFilters", "normalizeOrganCatalogSort", "literatureScanFilter",
@@ -420,4 +420,15 @@ test("a catalogue virtual-instrument selection reaches the filtered map project"
   assert.equal(project.searchParams.get("virtual_instrument"), "yes");
   context.appendPublicMapCatalogFilters(project, { ...filters, virtualInstrument: "" });
   assert.equal(project.searchParams.has("virtual_instrument"), false);
+});
+
+test("site evidence remains optional and carries through from the public catalogue to its map", () => {
+  assert.doesNotMatch(render("OrganFilterPanel", filterProps), /value="venue_report"/);
+  for (const locationState of ["venue_report", "without_venue_report"]) {
+    const html = render("OrganFilterPanel", {
+      ...filterProps, facets: { ...facets, hasVenueReports: true }, filters: { locationState },
+    });
+    assert.ok(html.includes('value="' + locationState + '" selected=""'));
+    assert.ok(html.includes("location_state=" + locationState + "&amp;precision=all&amp;from=organs"));
+  }
 });

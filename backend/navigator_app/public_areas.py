@@ -15,6 +15,7 @@ from time import monotonic
 import unicodedata
 from urllib.parse import quote
 
+from .venue_evidence import venue_report
 from .db import connect, query_deadline, transient_read_connections
 from .map_tiles import WEB_MERCATOR_HALF_WORLD, web_mercator_xy
 from .public_query_cache import BoundedQueryCache
@@ -73,21 +74,21 @@ def _matches_panel_terms(item, terms):
     return all(term in names for term in terms)
 
 
-def _area_panel_page(items, panel, offset, query=""):
+def _area_panel_page(items, panel, offset, query="", *, version=None):
     terms = _panel_search_key(query).split()
     if terms:
         items = [item for item in items if _matches_panel_terms(item, terms)]
     limit = CHILD_PAGE_SIZE if panel == "children" else ORGAN_PAGE_SIZE
     page = items[offset:offset + limit]
     return {
-        "items": page if panel == "children" else [_organ_link(organ) for organ in page],
+        "items": page if panel == "children" else [_organ_link(organ, version) for organ in page],
         "total": len(items), "offset": offset, "limit": limit,
     }
 
 
-def _organ_page(row, offset):
+def _organ_page(row, offset, version=None):
     return {
-        "items": [_organ_link(organ) for organ in row["organs"]],
+        "items": [_organ_link(organ, version) for organ in row["organs"]],
         "total": row["organ_total"], "offset": offset, "limit": ORGAN_PAGE_SIZE,
     }
 
@@ -125,8 +126,9 @@ def _area_url(identifier, title):
     return "/areas/" + quote(f"{slug}~{token}", safe="-~")
 
 
-def _organ_link(organ):
+def _organ_link(organ, version=None):
     return {
+        **venue_report(organ["id"], version),
         "id": organ["id"],
         "title": organ["title"],
         "url": "/organs/" + quote(organ["id"].removeprefix("MDVS:ENTY:"), safe="-._~"),
@@ -264,6 +266,7 @@ class AreaIndex:
 class PublicAreas:
     def __init__(self, settings):
         self.settings = settings
+        self.version = getattr(settings, "public_source_release_version", None) or getattr(settings, "uri_release_version", None)
         self._index = None
         self._index_lock = Lock()
         self._projections = BoundedQueryCache(max_entries=64, max_bytes=24 * 1024 * 1024, ttl=3600)
@@ -320,14 +323,13 @@ class PublicAreas:
             result["mapCoordinates"] = {"exact": map_data["exact_group_count"], "fallback": map_data["fallback_group_count"]}
         return result
 
-    @staticmethod
-    def _detail_response(area, row, *, child_offset, organ_offset):
+    def _detail_response(self, area, row, *, child_offset, organ_offset):
         return {
             **area.link(),
             "parents": row["parents"],
             "statistics": {"organs": row["organ_count"], "places": row["place_count"]},
             "children": _area_panel_page(row["children"], "children", child_offset),
-            "organs": _organ_page(row, organ_offset),
+            "organs": _organ_page(row, organ_offset, self.version),
         }
 
     def snapshot_area(self, area):
@@ -350,7 +352,7 @@ class PublicAreas:
             return _area_panel_page(row["children"], panel, offset, query)
         if not _panel_search_key(query):
             row = self._projection(area, organ_offset=offset, include_map=False)
-            return _organ_page(row, offset)
+            return _organ_page(row, offset, self.version)
         # Preserve Python's Unicode search normalization without making an
         # ordinary page load read every title in a large area.
         key = f"{area.identifier}/organ-search"
@@ -364,7 +366,7 @@ class PublicAreas:
             return json.dumps(rows, ensure_ascii=False, separators=(",", ":")).encode()
 
         members, _ = self._projections.get_or_create(key, read_members)
-        return _area_panel_page(json.loads(members), panel, offset, query)
+        return _area_panel_page(json.loads(members), panel, offset, query, version=self.version)
 
     def _projection_lock(self, identifier):
         return self._projection_locks[hash(identifier) % len(self._projection_locks)]
@@ -454,7 +456,7 @@ class PublicAreas:
             raise ValueError("The area cursor does not identify a preceding member of this selection.")
         has_more = len(rows) > limit
         items = [{
-            **_organ_link(row),
+            **_organ_link(row, self.version),
             "site": {
                 "id": row["site_group_id"], "title": row["site_title"],
                 "approximate": bool(row["coordinate_fallback"]), "precision": row["coordinate_precision"],
@@ -478,7 +480,7 @@ class PublicAreas:
         if not rows:
             return None
         return {
-            "items": [_organ_link(organ) for organ in rows],
+            "items": [_organ_link(organ, self.version) for organ in rows],
             "total": rows[0]["total"],
         }
 

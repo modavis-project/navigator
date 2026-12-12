@@ -267,7 +267,7 @@ function CoverageStory({ data }: { data: StoryData }) {
       <div className="story-link-grid">
         <a href="/use-cases/research-workbench?view=selection&amp;section=organs">{t("story.coverage.selection", "Build a source-based organ selection", "Orgeln nach Quellen auswählen")} <ArrowRight size={16} aria-hidden="true" /></a>
         <a href="/organs?conflict_scope=material">{t("story.coverage.disagreement", "Inspect conflicting technical descriptions", "Widersprüchliche technische Angaben prüfen")} <ArrowRight size={16} aria-hidden="true" /></a>
-        <a href="/organs?location_state=coordinates">{t("story.coverage.locations", "Browse organs with exact current positions", "Orgeln mit genauer aktueller Standortangabe ansehen")} <ArrowRight size={16} aria-hidden="true" /></a>
+        <a href="/organs?location_state=coordinates">{t("story.coverage.locations", "Browse organs with recorded positions", "Orgeln mit erfassten Koordinaten ansehen")} <ArrowRight size={16} aria-hidden="true" /></a>
         <a href="/organs?specification_state=stops">{t("story.coverage.stops", "Browse organs with stop entries across specifications", "Orgeln mit Registereinträgen in den erfassten Dispositionen ansehen")} <ArrowRight size={16} aria-hidden="true" /></a>
       </div>
     </StorySection>

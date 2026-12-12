@@ -157,10 +157,40 @@ def _entity_uri(mdvs_id: Any, page_url: Any, policy: UriPolicy, *, fallback: str
     return _blank_id("entity", fallback)
 
 
+def _association_only(item: Mapping[str, Any]) -> bool:
+    """A catalogue association is insufficient evidence of manufacture."""
+    return bool(item.get("attributionReview")) or any(
+        str(item.get(key) or "").strip().casefold().replace(" ", "_") == "builder_association"
+        for key in ("relationType", "relationRole", "relationship", "relation", "kind")
+    )
+
+
+def _matches_header(organ: Mapping[str, Any], item: Mapping[str, Any]) -> bool:
+    summary = _mapping(organ.get("builderSummary"))
+    identifier = summary.get("actorId") or organ.get("builderMdvsId")
+    if identifier and item.get("mdvsId"):
+        return identifier == item["mdvsId"]
+    label = _first(summary.get("label"), organ.get("builder"), organ.get("builderLabel"))
+    return bool(label and label == _first(item.get("label"), item.get("name")))
+
+
+def _builder_association(organ: Mapping[str, Any], item: Mapping[str, Any] | None = None) -> bool:
+    """Keep an association qualified when it appears in both header and related actors."""
+    aggregate = _mapping(organ.get("builderSummary")).get("selectionBasis") in {
+        "first_documented_association", "most_documented_association",
+    }
+    if item is not None:
+        return _association_only(item) or (aggregate and _matches_header(organ, item))
+    return aggregate or any(
+        isinstance(actor, Mapping) and _association_only(actor) and _matches_header(organ, actor)
+        for actor in _list(organ.get("relatedEntities") or organ.get("related"))
+    )
+
+
 def _builders(organ: Mapping[str, Any], policy: UriPolicy) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     header_label = _first(organ.get("builder"), organ.get("builderLabel"))
-    if header_label:
+    if header_label and not _builder_association(organ):
         candidates.append(
             {
                 "label": header_label,
@@ -173,6 +203,8 @@ def _builders(organ: Mapping[str, Any], policy: UriPolicy) -> list[dict[str, Any
         )
     for item in _list(organ.get("related")):
         if not isinstance(item, Mapping):
+            continue
+        if _builder_association(organ, item):
             continue
         relation = " ".join(
             str(item.get(key) or "")
@@ -352,10 +384,11 @@ def cidoc_jsonld(
             }
         )
     production_uri = _blank_id("production", organ_uri)
+    readiness = _mapping(organ.get("locationReadiness"))
     location_property = (
         "crm:P53_has_former_or_current_location"
-        if policy.release_version == "1.5.1"
-        and _mapping(organ.get("locationReadiness")).get("state") == "historical_coordinates"
+        if readiness.get("presence") in {"unverified", "historical"}
+        or readiness.get("state") == "historical_coordinates"
         else "crm:P55_has_current_location"
     )
     organ_node: dict[str, Any] = {

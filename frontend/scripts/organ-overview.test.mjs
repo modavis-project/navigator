@@ -18,7 +18,8 @@ function compile(code, globals = {}, modules = {}) {
   return context;
 }
 const comparisonHelpers = compile(readFileSync(new URL("../src/sourceComparisonPresentation.ts", import.meta.url), "utf8")).exports;
-const {OrganOverview} = compile(source, {}, {"./sourceComparisonPresentation": comparisonHelpers}).exports;
+const venue = compile(readFileSync(new URL("../src/VenueReport.tsx", import.meta.url), "utf8")).exports;
+const {OrganOverview} = compile(source, {}, {"./VenueReport": venue, "./sourceComparisonPresentation": comparisonHelpers}).exports;
 const organ = {
   mdvsId: "MDVS:ENTY:EXAMPLE", title: "Example organ", pageUrl: "/organs/EXAMPLE", canonicalUrl: "https://w3id.org/modavis/entity/EXAMPLE",
   quickFacts: [], sources: [{id:"s1",source:"src:First catalogue",url:"https://example.org/record"}],
@@ -38,6 +39,18 @@ const props = {
   comparisons:React.createElement("p",null,"Complete conflicting source values"),
 };
 const render = (component, value) => renderToStaticMarkup(React.createElement(component, value));
+test("overview keeps cited venue reports separate from the event review count", () => {
+  const reported = render(OrganOverview, {...props, organ: {...organ,
+    documentedStateSummary: {...organ.documentedStateSummary, attributionReviewCount: 2},
+    locationReadiness: {venueReport: {kind: "destruction", year: 1945, url: "https://example.org/venue", basis: "external_reference"}},
+  }});
+  assert.match(reported, /Destruction reported · 1945/);
+  assert.match(reported, /href="https:\/\/example.org\/venue"/);
+  assert.match(reported, /2 events have uncertain attributions/);
+  assert.doesNotMatch(render(OrganOverview, props), /Destruction reported|uncertain attribution/);
+  assert.equal(render(venue.VenueReport, {evidence: {kind: "loss", basis: "external_reference", url: "javascript:alert(1)"}}), "");
+});
+
 const visibleSummary = html => html.slice(0,html.indexOf('<div class="overview-details"'));
 
 test("an initial summary with no quick facts keeps useful source-qualified facts and primary routes visible", () => {
@@ -109,7 +122,7 @@ test("zero event assertions are shown only when supplied, without reinterpreting
 
 test("the German summary keeps source names and localizes counts for a single description", () => {
   const GermanOverview = compile(source, {}, {
-    "./sourceComparisonPresentation": comparisonHelpers,
+    "./VenueReport": venue, "./sourceComparisonPresentation": comparisonHelpers,
     "./uiLocale": {useUiLocale: () => testUiLocale("de")},
   }).exports.OrganOverview;
   const sparse = {...organ, specificationDescriptions: organ.specificationDescriptions.slice(0, 1), publicProfile: undefined,
@@ -124,7 +137,7 @@ test("the German summary keeps source names and localizes counts for a single de
 });
 
 test("primary links preserve normal tab actions and modified browser navigation", () => {
-  const PureOverview=compile(source,{},{"react":{...React,useId:()=>"test"}, "./sourceComparisonPresentation": comparisonHelpers}).exports.OrganOverview;
+  const PureOverview=compile(source,{},{"react":{...React,useId:()=>"test"}, "./VenueReport": venue, "./sourceComparisonPresentation": comparisonHelpers}).exports.OrganOverview;
   const selected=[];
   const tree=PureOverview({...props,onOpenTab:tab=>selected.push(tab)});
   const nodes=[];

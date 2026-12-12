@@ -509,6 +509,24 @@
 .description-account-qualification p {
   margin: 6px 0;
 }
+.description-quality {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+}
+.description-quality > span {
+  padding: 2px 8px;
+  border: 1px solid var(--description-line);
+  border-radius: 5px;
+  background: #f2f6ef;
+  color: #355747;
+  font: 550 12px/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.description-count-difference span {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
 .description-coverage-warning {
   color: #71551f;
   border-left: 3px solid #a98e56;

@@ -166,3 +166,27 @@ def test_large_area_exports_continue_within_the_same_selection(output, monkeypat
     assert client.get(path, query_string={**params, "after": ids[1]}).status_code == 400
     no_snapshot = {key: value for key, value in params.items() if key != "snapshot"}
     assert client.get(path, query_string={**no_snapshot, "partition": "1", "after": ids[1]}).status_code == 400
+
+
+def test_external_venue_reports_preserve_pinned_query_and_record_hashes(monkeypatch):
+    area = SimpleNamespace(identifier="locadmin:example")
+    organ_id = "MDVS:ENTY:FTJR-30J3-3"
+    result = {
+        "area": {"id": area.identifier, "title": "Example area", "url": "/areas/example"},
+        "items": [{"id": organ_id, "title": "Recorded venue", "url": "/organs/FTJR-30J3-3", "site": None}],
+        "complete": True,
+    }
+    client, snapshot = build_client(public_areas=SimpleNamespace(
+        resolve=lambda identifier: area,
+        selection_export_records=lambda selected, limit: result,
+    ))
+    args = {"area": area.identifier, "kind": "area", "snapshot": snapshot}
+    path = "/api/map/selection/export"
+    current = client.get(path, query_string=args).json
+    assert current["venueReports"][organ_id]["year"] == 1945
+    assert "venueReport" not in current["records"][0]
+    monkeypatch.setattr(area_selection_export, "venue_report", lambda *args: {})
+    original = client.get(path, query_string=args).json
+    assert "venueReports" not in original
+    for field in ("records", "semanticQuery", "selectionSha256", "citation"):
+        assert current[field] == original[field]

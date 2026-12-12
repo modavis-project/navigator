@@ -229,13 +229,41 @@ def _description_groups(rows: Sequence[Mapping[str, Any]]) -> tuple[list[dict[st
 class PublicCoreOrganReader:
     """Read every public organ assertion from an immutable release SQLite file."""
 
+    quality_bounds = None
+
     def __init__(self, core: Path):
         uri = core.resolve().as_uri() + "?mode=ro&immutable=1"
         self.connection = sqlite3.connect(uri, uri=True)
         self.connection.row_factory = sqlite3.Row
         self.connection.execute("pragma query_only=on")
+        version = self.connection.execute("select value from metadata where key='release_version'").fetchone()
+        if version and version[0] == "1.6.0":
+            from .attribution_quality import vital_bounds
+            self.quality_bounds = vital_bounds(self._rows("""
+                select t.actor_mdvs_id, t.anchor_code, t.raw_expression, t.start_year, t.end_year
+                from actor_temporal_assertion t join actor a on a.mdvs_id=t.actor_mdvs_id
+                where a.actor_type='person' and t.anchor_code in ('anchetype:birth','anchetype:death')
+            """, ()))
         self.canonical_actor_ids = {
             str(row[0]) for row in self.connection.execute("select mdvs_id from actor")
+        }
+
+    def _record_qualifications(self, organ_id, coordinate, builders):
+        if self.quality_bounds is None:
+            return {}
+        from .venue_evidence import venue_report
+        # The complete export lists sources in assertion order. The first
+        # credit has no precedence and need not be the original maker.
+        return {
+            "locationReadiness": {
+                "presence": "historical" if coordinate.get("marker_layer") == "historical" else "unverified",
+                **venue_report(organ_id, "1.6.0"),
+            },
+            "builderSummary": {
+                "selectionBasis": "first_documented_association",
+                "assertionCount": len(builders),
+                "documentedActorCount": len({r["actor_mdvs_id"] for r in builders if r.get("actor_mdvs_id")}),
+            },
         }
 
     def _activity_code(self, code):
@@ -380,6 +408,13 @@ class PublicCoreOrganReader:
             years = _year_values(row.get("date_values_json"))
             expression = _date_expression(row.get("date_values_json"))
             date_values = parsed(row.get("date_values_json"), [])
+            if self.quality_bounds is not None:
+                from .attribution_quality import attribution_review
+                for item in participants:
+                    if isinstance(item, dict):
+                        bounds = self.quality_bounds.get(item.get("targetId"))
+                        if review := attribution_review(item, date_values, bounds):
+                            item["attributionReview"] = review
             start_date = next((d.get("startDate") for d in date_values if isinstance(d, dict) and d.get("startDate")), None)
             end_date = next((d.get("endDate") for d in reversed(date_values) if isinstance(d, dict) and d.get("endDate")), None)
             event_type = row.get("controlled_event_type") or row.get("source_event_type") or "documented_event"
@@ -460,6 +495,7 @@ class PublicCoreOrganReader:
                 "label": row.get("label") or row.get("preferred_label") or row.get("source_label"),
                 "kind": actor_type,
                 "relationship": row.get("relation_role") or "Builder",
+                **({"relationType": "builder_association"} if self.quality_bounds is not None else {}),
                 "pageUrl": (
                     f"/{'organizations' if actor_type == 'organization' else 'people'}/"
                     + str(row["actor_mdvs_id"]).rsplit(":", 1)[-1]
@@ -502,6 +538,7 @@ class PublicCoreOrganReader:
             "identifiers": [{"scheme": "MODAVIS", "value": organ_id, "url": organ["canonical_uri"]}],
             "sources": list(source_index.values()),
             "relatedEntities": related_builders,
+            **self._record_qualifications(organ_id, coordinate, builders),
             "builderAssertions": [{
                 "id": row["assertion_id"],
                 "mdvsId": row.get("actor_mdvs_id"),

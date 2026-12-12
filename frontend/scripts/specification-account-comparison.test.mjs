@@ -133,6 +133,38 @@ test("stop wording comparison preserves duplicate occurrences, capitalization an
   assert.equal(unmatchedStopEntryIds([entry("unicode", "Flu\u0302te")], [entry("nfc", "Flûte")]).size, 0);
 });
 
+test("wording matches skip note-like rows, possible unpitched effects and incomplete lists", () => {
+  const { canCompareStopRows, stopRowCaution } = load("specificationAccountComparison");
+  const row = (id, label, pitch) => ({id,kind:"stop",label,pitch});
+  const entries = [
+    row("a","Registers met 1 staan op de onderste windlade","1"), row("b","registers met 2 op de bovenste","2"),
+    row("c","Carillon",null), row("d","Carillon","4"), row("e","Principal","8"), row("f","Windlade",null),
+  ];
+  assert.equal(stopRowCaution(entries[0]),"note");
+  assert.equal(stopRowCaution(entries[2]),"effect");
+  assert.deepEqual([...unmatchedStopEntryIds(entries,[])],["d","e","f"]);
+  assert.ok(canCompareStopRows(account("A")));
+  for (const extra of [{stopCount:0},{coverage:"retained_source_transfer"},{coverage:"partial"},{chronology:{unresolvedStoplistRowCount:2}}]) {
+    assert.equal(canCompareStopRows(account("A",[],extra)),false);
+  }
+});
+
+test("comparison exposes capture and date limits even when source details are closed", () => {
+  const a = account("A",[fact("count","stop_total","19",19)],{stopCount:18,timeKind:"relative",sortYear:1720,
+    chronology:{configurationDateState:"explicit_source_account",claims:[],sourceRelativeContext:{boundaryYear:1720,temporalRelation:"after"}}});
+  const b = account("B",[fact("manuals","manual_total","3",3)],{coverage:"partial"});
+  const accounts = [a,b];
+  const html = render(SpecificationAccountComparison,{
+    accounts,fields:buildAccountComparison(accounts),selectedId:"A",accountLabel:item=>item.periodLabel,
+    focusFamily:null, open:true, onClose(){}, onAccount(){}, onStoplists(){},
+  });
+  assert.match(html,/Relative date/);
+  assert.doesNotMatch(html,/1720 \(source account claim\)/);
+  assert.match(html,/Partial stoplist/);
+  assert.match(html,/Source total of 19 differs from the row count/);
+  assert.match(html,/Hand keyboards/);
+});
+
 test("all-account comparison renders three sources, every conflicting assertion and separate missing coverage", () => {
   const accounts = [
     account("A", [fact("A-105", "stop_total", "105", 105), fact("A-106", "stop_total", "106", 106), fact("A-5", "manual_total", "5", 5)]),

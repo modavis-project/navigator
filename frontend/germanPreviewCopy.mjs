@@ -7,6 +7,10 @@ export const GERMAN_REVIEW_MODE = 'german-review';
 // identifiers, English copy, or data from a source. An empty path list selects
 // every string value in a table that contains only German copy.
 const catalogs = {
+  'FeaturedRecords.tsx': {
+    topics: ['*.1'],
+    selection: ['*.title.1', '*.detail.1', '*.open.label.1', '*.related.label.1', '*.timeline.*.label.1'],
+  },
   'App.tsx': {german: [], relationshipLabels: []},
   'actorEvidence.tsx': {roleLabelsGerman: []},
   'activityLabels.ts': {activityGerman: [], organActivityGerman: []},

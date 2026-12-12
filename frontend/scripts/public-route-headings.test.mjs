@@ -425,3 +425,33 @@ test("each Connoisseur catalogue row links to its own distributor product and SK
     }
   }
 });
+
+test("featured records have localised headings, links and shareable topic selections", () => {
+  for (const [locale, title] of [["en", "Featured records"], ["de", "Ausgewählte Einträge"]]) {
+    const ui = testUiLocale(locale);
+    const page = search => render(load("FeaturedRecords", "/featured", search, {
+      "./uiLocale": { useUiLocale: () => ui },
+    }).exports.default);
+    const all = page("");
+    assertPageHeading(all, title);
+    assert.equal(publicPageLabel(ui.t, "/featured", "featured", "Featured records"), title);
+    assert.equal(page("?topic=unknown"), all);
+    const links = html => Array.from(html.matchAll(/href="([^"]+)"/g), match => match[1]);
+    const destinations = links(all);
+    assert.ok(destinations.length >= 16);
+    assert.equal(new Set(destinations).size, destinations.length);
+    assert.ok(destinations.every(url => /^\/(organs|events|people|organizations|areas|historical-places|temperaments|virtual-instruments|scores|vocab)\//.test(url)));
+    const topics = ["history", "evidence", "people", "places", "music"];
+    const filtered = topics.map(topic => page("?topic=" + topic));
+    assert.deepEqual(filtered.flatMap(links).sort(), destinations.sort());
+    assert.match(filtered[0], /MF06-JGKW-W\?tab=history/);
+    assert.match(filtered[0], /MM6K-16R2-2/);
+    assert.match(filtered[0], /WCJG-ESPJ-J/);
+    assert.doesNotMatch(filtered[0], /BWV 644/);
+    assert.match(filtered[1], /S31R-NHKY-Y\?tab=specification/);
+    assert.match(filtered[2], /Andreas Silbermann/);
+    assert.match(filtered[3], /Kitzingen/);
+    assert.match(filtered[4], /BWV 644/);
+    assert.match(filtered[4], locale === "de" ? /Virtuelles Instrument/ : /Virtual instrument/);
+  }
+});

@@ -51,6 +51,7 @@ import {
   Image,
   Info,
   Layers3,
+  BookMarked,
   Library,
   ListChecks,
   Map as MapIcon,
@@ -376,6 +377,7 @@ const PipePositionDetailPage = lazy(() => import("./PipePositionDetailPage").the
 const PodExplorer = lazy(() => import("./PodExplorer").then(module => ({ default: module.PodExplorer })));
 const DocumentationArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.DocumentationArea })));
 const ReleaseGuideArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.ReleaseGuideArea })));
+const FeaturedRecords = lazy(() => import("./FeaturedRecords"));
 const SourcesGuideArea = lazy(() => import("./publicSourcesGuide").then((module) => ({ default: module.PublicSourcesGuide })));
 const ApiGuideArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.PublicApiGuide })));
 const InternalDocumentationArea = lazy(() => import("./internalDocumentation").then((module) => ({ default: module.InternalDocumentationArea })));
@@ -412,6 +414,7 @@ const CONTRIBUTION_TARGET_STORAGE_KEY = "modavis-navigator:contribution-target";
 const CORPUS_BUILD_TARGET = 100000;
 const SURFACE_ICONS: Record<MainSection, typeof Search> = {
   explore: Search,
+  featured: BookMarked,
   "pod-explorer": Layers3,
   "use-cases": BarChart3,
   organs: Library,
@@ -4675,6 +4678,7 @@ export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBoo
     });
   };
   const catalogSection = (() => {
+    if (activeSection === "featured") return <Suspense fallback={<LoadingContent kind="article" label={t("featured.loading", "Loading featured records…", "Ausgewählte Einträge werden geladen …")} />}><FeaturedRecords /></Suspense>;
     if (activeSection === "pod-explorer") return <Suspense fallback={<LoadingContent kind="article" label="Loading the POD explorer…" />}><PodExplorer releaseContext={releaseContext} /></Suspense>;
     if (activeSection === "explore" && /^\/applications(?:\/|$)/.test(window.location.pathname)) {
       return <Suspense fallback={<LoadingContent kind="article" label={t("shell.loadingApplications", "Loading related applications…", "Verwandte Anwendungen werden geladen …")} />}><RelatedApplications /></Suspense>;
@@ -5102,7 +5106,7 @@ export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBoo
             </div>
           )}
           {!workspaceMode && <nav className="nav-list" aria-label={t("shell.primary", "Primary", "Hauptnavigation")}>
-            {PUBLIC_PRIMARY_SURFACES.filter((item) => surfaceAvailableForCapabilities(item.id, publicCapabilities) && (!publicDatasetProfile || !["use-cases", "docs"].includes(item.id))).map((item) => {
+            {PUBLIC_PRIMARY_SURFACES.filter((item) => surfaceAvailableForCapabilities(item.id, publicCapabilities) && (item.id !== "featured" || publicDatasetProfile) && (!publicDatasetProfile || !["use-cases", "docs"].includes(item.id))).map((item) => {
               const Icon = SURFACE_ICONS[item.id];
               return (
                 <a
@@ -5721,6 +5725,7 @@ function ExploreSection({
         </div>
         <nav className="alpha-welcome-actions" aria-label={t("explore.startingPoints", "Discovery starting points", "Einstiege in die Suche")}>
           <a href="/organs" onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) { event.preventDefault(); onOpenSection("organs"); } }}>{t("explore.catalog", "Browse the catalog", "Katalog durchsuchen")} <ChevronRight size={15}/></a>
+          {publicDatasetProfile && <a href="/featured">{t("shell.section.featured", "Featured records", "Ausgewählte Einträge")} <ChevronRight size={15}/></a>}
           <a href={publicDatasetProfile ? "/about/release" : "/docs"} onClick={event => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) { event.preventDefault(); onOpenSection(publicDatasetProfile ? "release-guide" : "docs"); } }}>{publicDatasetProfile ? t("explore.about", "About the data", "Über die Daten") : "How to use the alpha"}</a>
         </nav>
       </header>

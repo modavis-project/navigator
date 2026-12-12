@@ -6,6 +6,7 @@ export const DALMATIA_FIRE_PATH = "/use-cases/dalmatia-pipe-organs-fire-vulnerab
 
 export type MainSection =
   | "explore"
+  | "featured"
   | "pod-explorer"
   | "use-cases"
   | "organs"
@@ -55,6 +56,7 @@ const ROLE_RANK: Record<NavigatorRole, number> = {
 
 export const SECTION_PATHS: Record<MainSection, string> = {
   explore: "/",
+  featured: "/featured",
   "pod-explorer": "/pod-explorer",
   "use-cases": "/use-cases",
   organs: "/organs",
@@ -84,6 +86,7 @@ export const SECTION_PATHS: Record<MainSection, string> = {
 
 export const SURFACES: SurfaceDefinition[] = [
   { id: "explore", path: SECTION_PATHS.explore, label: "Explore", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
+  { id: "featured", path: SECTION_PATHS.featured, label: "Featured records", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "pod-explorer", path: SECTION_PATHS["pod-explorer"], label: "Explore the POD", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "use-cases", path: SECTION_PATHS["use-cases"], label: "Use Cases", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "organs", path: SECTION_PATHS.organs, label: "Organs", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
@@ -124,6 +127,7 @@ export const MODERATOR_DIRECTORY_SURFACES = SURFACES.filter((surface) => surface
 
 const SURFACE_CAPABILITY: Partial<Record<MainSection, string>> = {
   explore: "catalog",
+  featured: "catalog",
   "pod-explorer": "catalog",
   "use-cases": "catalog",
   organs: "catalog",

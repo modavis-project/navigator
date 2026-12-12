@@ -687,6 +687,7 @@ def create_public_app(
             "/about/release",
             "/about/api",
             "/about/sources",
+            "/featured",
         )
         urls = "\n".join(
             f"  <url><loc>{xml_escape(base_url + path)}</loc></url>"

@@ -94,7 +94,7 @@ All paths below use GET. The listed operands are public reader filters. The opti
 | --- | --- |
 | `/api/explore` | `q`, `limit`. Browse summaries and discovery counts. |
 | `/api/entities/search` | `q`, `kinds` (comma-separated `organs,people,places,events`), `limit` (default 12, range 1–50). Returns ranked `items`, `counts`, `groups`, `hasMore` and query identity. |
-| `/api/organs` | `q`, `source`, `builder`, `location_state`, `media_state`, `conflict_scope`, `specification_state`, `event_type`, `virtual_instrument`, `sort`, `include_facets`, `limit`, `offset`. The catalogue can sort by `stops`, `sources`, `media` or name. |
+| `/api/organs` | `q`, `source`, `builder`, `location_state`, `historical_status`, `media_state`, `conflict_scope`, `specification_state`, `event_type`, `virtual_instrument`, `sort`, `include_facets`, `limit`, `offset`. The catalogue can sort by `stops`, `sources`, `media` or name. |
 | `/api/organs/facets` | Organ catalogue facet values and counts. |
 | `/api/organs/{id}` | Organ record under `organ`. Retrieve the specialist bundles below as needed. |
 | `/api/organs/{id}/citation` | Citation under `citation`, including release metadata and BibTeX where supplied. |
@@ -120,6 +120,16 @@ All paths below use GET. The listed operands are public reader filters. The opti
 | `/api/scores/{id}`, `/api/scores/{id}/assets/{asset_id}` | Score and asset metadata, formats and available analysis. Follow supplied access links for files. |
 | `/api/virtual-instruments`, `/api/virtual-instruments/status` | Virtual instrument catalogue and availability. Catalogue filters include `q`, `producer`, `platform`, `access_category`, `license_category`, `catalog_status`, `country`, `granularity`, `independently_distributed`, `link_state`, `organ_link`, `limit`, `offset`. |
 | `/api/virtual-instruments/{id}` | Virtual instrument metadata and qualified organ relationships. |
+
+### Historical instrument status
+
+`GET /api/organs?historical_status=partial_loss` finds records with a reviewed loss of components. For the Schnitger organ in Hamburg, follow `/api/organs/MF06-JGKW-W/history` to compare the original event with the account of the surviving pipework.
+
+The POD 1.6.0 catalogue and organ map accept one `historical_status` value. Use `reported` for all instruments with supplementary evidence or `unreported` for the remainder. Neither establishes present condition. Other choices are `destruction`, `loss`, `partial_loss`, `dismantling`, `relocation`, `replacement`, `restoration` and `reconstruction`. Each counts distinct records. One instrument can qualify for several changes. A predecessor’s loss is excluded from the successor’s destruction results. The older `location_state=venue_report` and `without_venue_report` selections retain their original six-record reference set.
+
+Read `locationReadiness.venueReport.reports` on an organ or `venueReport.reports` on a history or event response. Each report includes its subject scope, publisher, source URL, bilingual note and verification date. A null year means the precise year is unknown. A date range describes a project. `eventId` points to a source assertion, while `contextEventIds` can include disputed classifications. The original source wording and event types remain available. Coordinates indicate recorded sites, including former ones.
+
+Keep the `history_sha256` parameter in filtered map links. It identifies the supplementary register separately from the POD snapshot.
 
 For transfers, `route` accepts `origin`, `destination`, `either` or `both` to select documented places by role. `mapped` and `unresolved` select by schematic map-connection availability. `transferEndpoints` groups places by their recorded role. Adding `q` to a transfer selection also searches those endpoint names. A place link identifies the reported place, while a map connection requires two coordinates bound to the historical evidence.
 

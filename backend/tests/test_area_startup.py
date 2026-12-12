@@ -60,3 +60,16 @@ def test_area_tiles_use_baked_and_indexed_paths_with_identical_scope(projection)
     props = mapbox_vector_tile.decode(tile)["organ_sites"]["features"][0]["properties"]
     assert source == "area-index" and props["aggregate"] is True
     assert reader.tile("locadmin:missing", "exact", 5, 16, 10, selectable_grid=True) is None
+
+
+def test_prepared_organ_page_refreshes_only_supplementary_evidence(projection):
+    current = "MDVS:ENTY:FTJR-30J3-3"
+    stale = "MDVS:ENTY:TEST-0001-A"
+    data = {"organs": {"items": [{"id": current}, {"id": stale, "venueReport": {"kind": "loss"}}]}}
+    with sqlite3.connect(projection) as conn:
+        conn.execute("update area set overview = ? where identifier = ?", (json.dumps(data), IDENTIFIER))
+    conn.close()
+    reader = AreaStartup(projection, release="1.6.0", public_core_sha256=CORE)
+    reported, other = reader.overview(SLUG)["organs"]["items"]
+    assert reported["venueReport"]["kind"] == "destruction"
+    assert other == {"id": stale}

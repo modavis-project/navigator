@@ -3,6 +3,9 @@
 import json
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from .instrument_history import INSTRUMENT_REPORTS
 
 from flask import jsonify, request
 
@@ -10,6 +13,44 @@ from flask import jsonify, request
 @lru_cache(maxsize=3)
 def source_catalogue(filename):
     return json.loads(Path(__file__).with_name(filename).read_text(encoding="utf-8"))
+
+
+_HISTORY_TOPICS = {
+    "destruction": ("destruction", "Zerstörung"),
+    "loss": ("loss", "Verlust"),
+    "partial_loss": ("loss of components", "Verlust von Bauteilen"),
+    "relocation": ("relocation", "Versetzung"),
+    "replacement": ("replacement", "Ersatz"),
+    "dismantling": ("dismantling", "Abbau"),
+    "restoration": ("restoration", "Restaurierung"),
+    "reconstruction": ("reconstruction", "Rekonstruktion"),
+}
+
+
+def _history_sources():
+    """Credit each publisher once. Individual citations belong on instrument pages."""
+    publishers = {}
+    for reports in INSTRUMENT_REPORTS.values():
+        for report in reports:
+            key = (report["publisher"], urlsplit(report["url"]).hostname)
+            publishers.setdefault(key, set()).add(report["kind"])
+    sources = []
+    for (name, host), topics in sorted(publishers.items()):
+        labels = [_HISTORY_TOPICS[key] for key in sorted(topics)]
+        sources.append({
+            "id": f"instrument-history-{host}",
+            "name": {"en": name, "de": name},
+            "url": "https://www.glasgowlife.org.uk/" if host == "www.yumpu.com" else f"https://{host}/",
+            "purpose": {
+                "en": "Supplementary evidence of " + ", ".join(en for en, _ in labels) + " for individual organs.",
+                "de": "Ergänzende Belege zur Geschichte einzelner Orgeln (" + ", ".join(de for _, de in labels) + ").",
+            },
+        })
+    return {
+        "id": "instrument-history",
+        "label": {"en": "Historical instrument status", "de": "Instrumentengeschichte"},
+        "sources": sources,
+    }
 
 
 def sources_document(catalog):
@@ -38,6 +79,8 @@ def sources_document(catalog):
             "label": {"en": "Organ catalogues", "de": "Orgelkataloge"},
             "sources": sorted(organ_sources, key=lambda source: source["name"]["en"].casefold()),
         })
+    if getattr(catalog.repo, "source_release_version", release) == "1.6.0":
+        categories.append(_history_sources())
     categories.extend(source_catalogue("navigator_reference_sources.json"))
     categories.extend(source_catalogue("navigator_map_sources.json"))
     return {"releaseVersion": release, "categories": categories}

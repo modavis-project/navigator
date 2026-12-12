@@ -1,29 +1,60 @@
-"""Dated external context for a POD record. Never derive survival from a coordinate."""
+"""Supplementary instrument history. Neither a venue nor an event establishes survival."""
 
-# The scope is a specific instrument, not all instruments at these coordinates.
-# Display as cited supplementary evidence, never as a new POD assertion.
-_REPORTS = {
-    "FTJR-30J3-3": ("destruction", 1945, "https://www.frauenkirche-dresden.de/architektur"),
-    "2HG3-YJ9G-G": ("destruction", 2020, "https://pop.culture.gouv.fr/notice/palissy/PM44001668"),
-    "35YK-7Z8N-N": ("loss", 2024, "https://inventaire-des-orgues.fr/detail/orgue-saint-omer-eglise-de-limmaculee-conception-fr-62765-ssome-immacu1-x/"),
-    "0E6S-R2YB-B": ("dismantling", None, "https://www.wroclaw.pl/kultura/organy-sauera-remont-wroclaw-koszt"),
-    "F2KC-DRCJ-J": ("relocation", None, "https://johnian.joh.cam.ac.uk/news/international-musicians-headlined-celebrations-for-new-chapel-organ/"),
-    "P8ED-SCWS-S": ("replacement", 2008, "https://npor.org.uk/survey/R01566"),
-}
+from copy import deepcopy
+from hashlib import sha256
+import json
+
+from .instrument_history import INSTRUMENT_REPORTS, VERIFIED_ON
+
+
+# Preserve the meaning of bookmarked location_state selections and their complements.
+_ORIGINAL_REPORTS = ("FTJR-30J3-3", "2HG3-YJ9G-G", "35YK-7Z8N-N", "0E6S-R2YB-B", "F2KC-DRCJ-J", "P8ED-SCWS-S")
+HISTORICAL_STATUSES = (
+    "reported", "unreported", "destruction", "loss", "partial_loss", "relocation",
+    "replacement", "dismantling", "restoration", "reconstruction",
+)
+HISTORY_DIGEST = sha256(json.dumps(
+    ["instrument-history/v1", VERIFIED_ON, INSTRUMENT_REPORTS], sort_keys=True, separators=(",", ":")
+).encode()).hexdigest()
 
 
 def reported_organ_ids(version):
-    return tuple("MDVS:ENTY:" + token for token in _REPORTS) if version == "1.6.0" else ()
+    return tuple("MDVS:ENTY:" + token for token in _ORIGINAL_REPORTS) if version == "1.6.0" else ()
 
 
-def venue_report(identifier, version):
+def historical_status_ids(version, status):
+    """IDs for a membership test. Callers negate that test for 'unreported'."""
+    if version != "1.6.0" or status not in HISTORICAL_STATUSES:
+        return ()
+    scope = "component" if status == "partial_loss" else "instrument"
+    return tuple(
+        "MDVS:ENTY:" + token for token, reports in INSTRUMENT_REPORTS.items()
+        if status in ("reported", "unreported")
+        or any(report["kind"] == status and report["scope"] == scope for report in reports)
+    )
+
+
+def venue_report(identifier, version, *, event_id=None):
     if version != "1.6.0" or not identifier:
         return {}
-    info = _REPORTS.get(identifier.removeprefix("MDVS:ENTY:"))
-    if not info:
+    reports = INSTRUMENT_REPORTS.get(identifier.removeprefix("MDVS:ENTY:"))
+    if reports and event_id is not None:
+        reports = [
+            report for report in reports
+            if report.get("eventId") == event_id or event_id in report.get("contextEventIds", ())
+        ]
+    if not reports:
         return {}
-    kind, year, url = info
-    return {"venueReport": {"kind": kind, "year": year, "url": url, "basis": "external_reference"}}
+    # The short summary remains available to older clients. It is not a present condition.
+    primary = reports[0]
+    return {"venueReport": {
+        "basis": "external_reference",
+        **{key: primary[key] for key in ("kind", "year", "scope", "url")},
+        "reports": [
+            dict(deepcopy(report), confidence="verified", verifiedOn=VERIFIED_ON)
+            for report in reports
+        ],
+    }}
 
 
 def precision_label(precision, fallback=False):

@@ -57,7 +57,7 @@ export function OrganOverview({
       <header>
         <h2 id={label + "-title"}>{t("organ.overview.instrument", "Evidence for this record", "Quellenlage im Überblick")}</h2>
         <p className="overview-source-scope">{t("organ.overview.scope", "Descriptions retain their source and date. They do not establish the organ’s present condition.", "Jede Beschreibung behält ihre Quellenangabe und Datierung. Der heutige Zustand der Orgel lässt sich daraus allein nicht ableiten.")}</p>
-        <VenueReport evidence={organ.locationReadiness?.venueReport} />
+        <VenueReport evidence={organ.venueReport ?? organ.locationReadiness?.venueReport} />
       </header>
       <div className="overview-evidence-list">
         <section className="overview-evidence-row" aria-labelledby={label + "-specification"}>

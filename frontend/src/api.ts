@@ -2758,6 +2758,7 @@ export interface EntityExportManifest {
 }
 
 export interface OrganDetail extends OrganCard {
+  venueReport?: import("./VenueReport").VenueEvidence;
   entityType: "organ";
   canonicalUrl: string;
   apiUrl: string;
@@ -5046,6 +5047,7 @@ export interface EventEndpoint {
 }
 
 export interface EventSummary {
+  venueReport?: import("./VenueReport").VenueEvidence;
   sourceOnly?: boolean;
   retainedRepresentations?: Array<Record<string, unknown>>;
   id: string;
@@ -5307,6 +5309,7 @@ export interface OrganFilters {
   eventType?: string;
   virtualInstrument?: string;
   historyState?: string;
+  historicalStatus?: string;
   mediaKind?: string;
   sort?: string;
 }
@@ -5316,6 +5319,7 @@ export interface OrganFacets {
   sources: Array<{ source: string; count: number }>;
   statuses: Array<{ status: string; count: number }>;
   hasVenueReports?: boolean;
+  historicalStatuses?: Array<{ state: string; count: number }>;
   locationStates: Array<{ state: string; label: string; count: number }>;
   mediaStates: Array<{ state: string; label: string; count: number }>;
   reviewStates: Array<{ state: string; label: string; count: number }>;
@@ -6784,6 +6788,7 @@ export async function fetchOrgans(params: OrganFilters & { limit?: number; offse
   if (params.eventType) search.set("event_type", params.eventType);
   if (params.virtualInstrument) search.set("virtual_instrument", params.virtualInstrument);
   if (params.historyState) search.set("history_state", params.historyState);
+  if (params.historicalStatus) search.set("historical_status", params.historicalStatus);
   if (params.mediaKind) search.set("media_kind", params.mediaKind);
   if (params.sort) search.set("sort", params.sort);
   if (params.includeFacets === false) search.set("include_facets", "0");
@@ -6861,6 +6866,7 @@ export async function fetchOrganFacets(params: OrganFilters = {}, signal?: Abort
   if (params.eventType) search.set("event_type", params.eventType);
   if (params.virtualInstrument) search.set("virtual_instrument", params.virtualInstrument);
   if (params.historyState) search.set("history_state", params.historyState);
+  if (params.historicalStatus) search.set("historical_status", params.historicalStatus);
   if (params.mediaKind) search.set("media_kind", params.mediaKind);
   const suffix = search.toString() ? `?${search.toString()}` : "";
   const response = await getJson<OrganFacetResponse>(`/api/organs/facets${suffix}`, { signal });
@@ -6943,7 +6949,7 @@ export async function fetchFunctionalPipePositionDetail(
 }
 
 type OrganHistorySection = Pick<OrganDetail, "timeline" | "activities"> & Partial<
-  Pick<OrganDetail, "sources" | "documentedStateSummary" | "eventSourceComparisons" | "eventSourceComparisonSummary" | "specificationDescriptions">
+  Pick<OrganDetail, "venueReport" | "sources" | "documentedStateSummary" | "eventSourceComparisons" | "eventSourceComparisonSummary" | "specificationDescriptions">
 >;
 
 export async function fetchOrganHistory(id: string): Promise<OrganHistorySection> {

@@ -73,9 +73,10 @@
 .public-record-page .panel-block { margin: 1rem 0; padding: clamp(1rem, 2.5vw, 1.8rem); }
 .public-record-page h2 { font-size: 1.2rem; margin-top: 0; }
 .public-record-list { display: grid; gap: .7rem; }
-.public-record-list > a { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; padding: .75rem 0; text-decoration: none; border-bottom: 1px solid var(--border-soft, #e1e6df); }
-.public-record-list > a:hover strong { text-decoration: underline; }
-.public-record-list span { color: var(--muted, #586a65); font-size: .875rem; }
+.public-record-list > :is(a, .place-organ) { padding: .75rem 0; border-bottom: 1px solid var(--border-soft, #e1e6df); }
+.public-record-list > a, .place-organ > a { display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; text-decoration: none; }
+.public-record-list a:hover strong { text-decoration: underline; }
+.public-record-list a > span { color: var(--muted, #586a65); font-size: .875rem; }
 .source-record-page .panel-block h3 { font-size: .9rem; margin: 1.1rem 0 .5rem; }
 .source-record-page .panel-block code { overflow-wrap: anywhere; }
 .public-source-statistics { display: grid; gap: .6rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); list-style: none; margin: 0 0 .4rem; max-width: 30rem; padding: 0; }

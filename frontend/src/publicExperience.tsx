@@ -58,10 +58,13 @@ function ParticipantNames({ item }: { item: Record<string, unknown> }) {
   return <>{participants(item).map((person, index) => <span className="activity-person" key={`${person.name}:${index}`}>{person.url ? <a href={person.url}>{person.name}</a> : person.name}{person.role && <small>{person.role.replace(/_/g, " ")}</small>}<small><ParticipantIdentityNote participant={{ ...person, pageUrl: person.url }} /></small></span>)}</>;
 }
 
-export function HistoryTimeline({ items }: { items: Record<string, unknown>[] }) {
+export function HistoryTimeline({ items, renderEventContext }: {
+  items: Record<string, unknown>[];
+  renderEventContext?: (item: Record<string, unknown>) => ReactNode;
+}) {
   const { t } = useUiLocale();
   return <div className="biography-timeline"><p className="muted">{t("organ.history.timeline.scope", "Dates and participants as documented by the sources. Separate assertions may describe the same activity.", "Datierungen und Beteiligte laut Quellen. Mehrere Angaben können dieselbe Tätigkeit betreffen.")}</p>
-    <ol>{items.map((item, index) => <li key={text(item.id) || index}><time>{text(item.date) || t("organ.history.timeline.undated", "Undated", "Undatiert")}</time><div><h3>{item.pageUrl ? <a href={text(item.pageUrl)}>{text(item.label || item.title)}</a> : text(item.label || item.title)}</h3><ParticipantNames item={item} />{item.source !== null && typeof item.source === "object" && <small>{text((item.source as Record<string, unknown>).source).replace(/^src:/, "")}</small>}{item.sourceOnly === true && <small>{t("organ.history.timeline.sourceOnly", "Source wording; no controlled type assigned", "Quellenwortlaut ohne Zuordnung zu einem kontrollierten Typ")}</small>}</div></li>)}</ol>
+    <ol>{items.map((item, index) => <li key={text(item.id) || index}><time>{text(item.date) || t("organ.history.timeline.undated", "Undated", "Undatiert")}</time><div><h3>{item.pageUrl ? <a href={text(item.pageUrl)}>{text(item.label || item.title)}</a> : text(item.label || item.title)}</h3>{renderEventContext?.(item)}<ParticipantNames item={item} />{item.source !== null && typeof item.source === "object" && <small>{text((item.source as Record<string, unknown>).source).replace(/^src:/, "")}</small>}{item.sourceOnly === true && <small>{t("organ.history.timeline.sourceOnly", "Source wording; no controlled type assigned", "Quellenwortlaut ohne Zuordnung zu einem kontrollierten Typ")}</small>}</div></li>)}</ol>
     {!items.length && <p>{t("organ.history.timeline.empty", "No activities are documented in this record.", "In diesem Datensatz sind keine Tätigkeiten dokumentiert.")}</p>}
   </div>;
 }

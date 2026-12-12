@@ -4,6 +4,12 @@ const activityGerman = {
   construction: "Neubau",
   "construction or rebuild": "Bau oder Umbau",
   restoration: "Restaurierung",
+  destruction: "Zerstörung",
+  loss: "Verlust",
+  "partial loss": "Teilverlust",
+  replacement: "Ersatz",
+  dismantling: "Abbau",
+  "organ dismantling": "Abbau der Orgel",
   "organ building": "Orgelbau",
   "organ work": "Arbeiten an der Orgel",
   installation: "Aufstellung",
@@ -33,7 +39,7 @@ export function activityLabel(t: UiText, label: string, code?: string | null) {
 }
 
 const organActivityGerman = {
-  construction: "Bau", extension: "Erweiterung", replacement: "Ersatz", tuning: "Stimmen",
+  construction: "Bau", extension: "Erweiterung", tuning: "Stimmen",
   inauguration: "Einweihung", "other documented activity": "Weitere dokumentierte Tätigkeit",
 };
 const organActivityLabels = new Map(Object.entries(organActivityGerman));

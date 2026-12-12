@@ -16309,6 +16309,80 @@ h1 {
 .organ-public-sort-note p { margin: 5px 0 12px; }
 .organ-location-qualifier { color: #66746e; display: block; font-size: .72rem; margin-top: 5px; }
 
+.historical-status-note,
+.instrument-history-brief > span {
+  display: block;
+  color: #465e56;
+  line-height: 1.5;
+  margin-block: .3rem;
+  overflow-wrap: anywhere;
+}
+
+.instrument-history-brief > span > a {
+  display: inline;
+  padding: 0;
+  color: var(--nav-accent, #236454);
+  text-underline-offset: .15em;
+}
+
+.instrument-event-context,
+.instrument-history {
+  color: var(--nav-ink, #203b35);
+  background: #f3f7f2;
+  border-inline-start: 3px solid #67927e;
+  border-radius: .2rem .55rem .55rem .2rem;
+  font-size: .88rem;
+  line-height: 1.5;
+  margin-block: .8rem;
+  padding: .8rem 1rem;
+  overflow-wrap: anywhere;
+}
+
+.instrument-event-context {
+  display: grid;
+  gap: .4rem;
+  padding: .5rem .75rem;
+  margin-block: .3rem;
+  font-size: .82rem;
+}
+
+.instrument-event-context p { margin: .15rem 0 0; }
+
+.instrument-history > strong {
+  color: #406659;
+  font-size: .8rem;
+}
+
+.instrument-history ol {
+  margin: .45rem 0;
+  list-style: none;
+  padding: 0;
+}
+
+.instrument-history li + li {
+  border-top: 1px solid #d5e0d5;
+  margin-top: .55rem;
+  padding-top: .55rem;
+}
+
+.instrument-history li > p { margin: .15rem 0; max-width: 90ch; }
+
+.instrument-history-links,
+.instrument-history > p {
+  color: #496059;
+  font-size: .78rem;
+  margin: 0;
+}
+
+.instrument-history-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .9rem;
+}
+
+.instrument-history-links a { text-underline-offset: .18em; }
+
+
 .navigator-startup {
   align-content: center;
   display: grid;
@@ -16350,10 +16424,10 @@ h1 {
   .organ-table-public .organ-table-identity { grid-column: 1 / -1; grid-row: 1; padding-bottom: 3px; }
   .organ-table-public .organ-table-identity strong { color: #1a4135; font-size: .98rem; line-height: 1.4; }
   .organ-table-public .organ-table-identity span { font-size: .66rem; }
-  .organ-table-public [data-label="Place"] { grid-column: 1 / -1; grid-row: 2; }
+  .organ-table-public .organ-table-place { grid-column: 1 / -1; grid-row: 2; }
   .organ-table-public [data-label="Builder"] { grid-column: 1 / -1; grid-row: 3; }
-  .organ-table-public [data-label="Documented stops"] { grid-column: 1; grid-row: 4; }
-  .organ-table-public [data-label="Sources"] { grid-column: 2; grid-row: 4; }
+  .organ-table-public .organ-table-stop-count { grid-column: 1; grid-row: 4; }
+  .organ-table-public .organ-table-sources { grid-column: 2; grid-row: 4; }
   .organ-table-public td[data-label]::before {
     color: #65766c;
     content: attr(data-label);

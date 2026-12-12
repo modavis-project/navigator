@@ -22,6 +22,8 @@ const names = [
   "publicSearchGroupLabel", "publicSearchBadgeVisible", "publicSearchSummary", "entityStateClass",
   "entitySearchGroups", "groupEntitySearchResults", "buildEntitySearchSuggestions",
   "searchResultTarget", "exactSearchAffordance", "mapSearchHref", "Metric",
+  "HistoricalStatusFilter", "HistoricalStatusNote", "historicalStatusLabel", "validReportUrl",
+  "sameOrganFilters", "setCatalogSearchParams", "setOptionalSearchParam",
   "VenueFilterOptions", "venueFilterLabel", "VenueReport", "OrganList", "EmptyState", "OrganFilterPanel", "CatalogSearchControl", "optionRows",
   "organStatusLabel", "organInstitutionLabel", "organPlaceLabel", "organPublicUrl", "actorValue",
   "labelForLocationState", "labelForMediaState", "labelForReviewState", "friendlyLabel", "formatInteger",
@@ -431,4 +433,44 @@ test("site evidence remains optional and carries through from the public catalog
     assert.ok(html.includes('value="' + locationState + '" selected=""'));
     assert.ok(html.includes("location_state=" + locationState + "&amp;precision=all&amp;from=organs"));
   }
+});
+
+test("historical status survives catalogue state, map handoff and clearing independently of site precision", () => {
+  const params = new URLSearchParams("historical_status=partial_loss&location_state=coordinates&history_state=legacy");
+  const filters = context.normalizeOrganCatalogFilters(context.organFiltersFromParams(params), true, false);
+  assert.equal(filters.historyState, undefined);
+  assert.equal(filters.historicalStatus, "partial_loss");
+  assert.equal(filters.locationState, "coordinates");
+  const catalogue = new URL("/organs", "https://navigator.test");
+  context.setCatalogSearchParams(catalogue, filters, "stops");
+  assert.equal(context.sameOrganFilters(filters, context.organFiltersFromParams(catalogue.searchParams)), true);
+  const cleared = { ...filters, historicalStatus: undefined };
+  assert.equal(context.sameOrganFilters(filters, cleared), false);
+  context.setCatalogSearchParams(catalogue, cleared, "stops");
+  assert.equal(catalogue.searchParams.has("historical_status"), false);
+  assert.equal(catalogue.searchParams.get("location_state"), "coordinates");
+
+  const supported = { ...facets, hasVenueReports: true, historicalStatuses: [{ state: "partial_loss", count: 3 }] };
+  const page = render("OrganFilterPanel", { ...filterProps, facets: supported, filters });
+  assert.match(page, /<option value="partial_loss" selected="">Partial loss reported \(3\)/);
+  assert.match(page, /Remove historical status filter/);
+  assert.match(page, /missing report/);
+  assert.doesNotMatch(page, /value="venue_report"/);
+  const handoff = links(page).find(link => link.text === "Show these results on the map");
+  assert.ok(handoff);
+  const target = new URL(handoff.href, catalogue);
+  assert.equal(target.searchParams.get("precision"), "exact");
+  const mapFilters = context.publicMapCatalogFiltersFromParams(target.searchParams);
+  const project = new URL("/api/map/project.geolibre.json", target);
+  context.appendPublicMapCatalogFilters(project, mapFilters);
+  assert.equal(project.searchParams.get("historical_status"), "partial_loss");
+  assert.equal(project.searchParams.get("location_state"), "coordinates");
+  context.appendPublicMapCatalogFilters(project, { ...mapFilters, historicalStatus: "" });
+  assert.equal(project.searchParams.has("historical_status"), false);
+  assert.equal(project.searchParams.get("location_state"), "coordinates");
+  assert.doesNotMatch(render("OrganFilterPanel", filterProps), /Historical status/);
+
+  const legacy = render("OrganFilterPanel", { ...filterProps, facets: supported, filters: { locationState: "venue_report" } });
+  assert.match(legacy, /<option value="venue_report" selected="">Original six reported records/);
+  assert.doesNotMatch(legacy, /value="without_venue_report"/);
 });

@@ -12,6 +12,7 @@ from .map_tiles import (
     public_map_tile_grid_size, web_mercator_xy,
 )
 from .public_areas import _identifier_from_route
+from .venue_evidence import venue_report
 
 
 CONTRACT = "modavis.navigator.area-startup/v1"
@@ -105,6 +106,7 @@ class AreaStartup:
     def __init__(self, path, *, release, public_core_sha256):
         if not public_core_sha256:
             raise ValueError("An area projection requires a verified public core identity")
+        self.release = release
         self.uri = Path(path).resolve().as_uri() + "?mode=ro&immutable=1"
         with closing(self.connect()) as conn:
             binding = conn.execute("select contract, release, public_core_sha256 from binding").fetchall()
@@ -124,6 +126,11 @@ class AreaStartup:
         if not row:
             return None
         result = json.loads(row["overview"])
+        # The projection can predate the supplementary register. Read the
+        # current evidence just as we do for subsequent, live catalogue pages.
+        for item in result.get("organs", {}).get("items", ()):
+            item.pop("venueReport", None)
+            item.update(venue_report(item.get("id"), self.release))
         if include_map:
             summary = area_map_summary(result["id"], json.loads(row["map_data"]))
             result["statistics"]["mappedSites"] = summary["mappedSites"]

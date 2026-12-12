@@ -22,3 +22,19 @@ To collect evidence, choose a **new directory** on a volume with enough space. A
 The decoded core must match the release descriptor. `summary.json` records scope and counts. `candidates.jsonl` holds at most 5,000 flagged participant occurrences by default, with record identifiers, source paths, row hashes and the reason for review. Check `candidatesOmitted` before treating the file as complete. The cap affects only exported lines. The final `pod-review-index.json` binds both files to the frozen parent. Disregard partial directories without an index.
 
 Review the cited evidence and the event context before proposing a correction in a separate POD candidate. The report never assigns a replacement actor, merges identities or authorizes publication.
+
+## Historical instrument status
+
+The supplementary register in `backend/navigator_app/instrument_history.py` is scoped to the source release and the canonical instrument identifier. Each entry describes one documented change with its own date or interval, subject, publisher, URL and bilingual interpretation. A source may corroborate a POD event, contradict its scope or supply an event that the POD omits. Keep the original assertion in the timeline in each case.
+
+Check the subject first. Distinguish the instrument from its case, pipes, building, predecessor and successor. Check the history against the source record and a reference that identifies this instrument. A newly built organ at the same church receives its own record. Retain the old venue as evidence when an instrument has moved. The historical geography date selects a boundary and does not by itself date a report or establish the instrument’s position at that time.
+
+To look for candidates in an existing frozen core, run the bounded audit offline.
+
+```sh
+.venv/bin/python -B scripts/audit_instrument_history.py /path/to/public-core.sqlite --limit 1000
+```
+
+The audit examines event classifications, interpretation text, source fragments and transfer evidence in three independently bounded streams. Several hits can describe the same event. Review negation, uncertainty, component wording, venue references, transfer endpoints and earlier instruments in context. A matched term alone cannot supply a historical status. The output distinguishes direct event references from contextual links. The same checksum, output directory and maximum candidate options as above apply. A checksum-bound review batch remains pending editorial review.
+
+Before extending the register, record the POD parent and source hashes, evidence locator, decision, conflicting claims and negative controls in a separate review batch. Retain stable report IDs. Use `eventId` for direct links and `contextEventIds` for other relevant source assertions. Use `relatedOrganId` only for an identified instrument. Keep the original six bookmarked location filters stable. Verify affected instruments, successors, co-located instruments, map and catalogue filters and all export profiles. The supplementary register has its own checksum. Changes to a selection made with an earlier checksum require a fresh selection.

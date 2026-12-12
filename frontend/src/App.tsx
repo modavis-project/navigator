@@ -13,7 +13,7 @@ import { fetchDiscoveryContext } from "./api";
 import { PageFaq } from "./PageFaq";
 import { ActorRelationshipPages, useActorCollection } from "./actorCollections";
 import { ActorAttributionNote, ActorDates, ActorNames, actorDateDisplay } from "./actorEvidence";
-import { VenueFilterOptions, venueFilterLabel, VenueReport, type VenueEvidence } from "./VenueReport";
+import { HistoricalStatusFilter, HistoricalStatusNote, historicalStatusLabel, VenueFilterOptions, venueFilterLabel, VenueReport, type VenueEvidence } from "./VenueReport";
 import { ContextualEventSummary, EventTransferEndpoints, eventSourcePresentation, ParticipantIdentityNote, ParticipantSourceEvidence, ParticipationRoleLink, SourceOccurrenceEvidence } from "./eventParticipation";
 import { UiLanguagePreviewNotice, UiLanguageSelector, useUiLocale } from "./uiLocale";
 import { publicOrganTabLabel, publicPageLabel, publicSectionLabel } from "./uiLabels";
@@ -1290,6 +1290,7 @@ function organFiltersFromParams(params: URLSearchParams): OrganFilterValues {
     source: params.get("source") || undefined,
     status: params.get("status") || undefined,
     locationState: params.get("location_state") || undefined,
+    historicalStatus: params.get("historical_status") || undefined,
     mediaState: params.get("media_state") || (hasMedia === "1" || hasMedia === "true" ? "available" : undefined),
     reviewState: params.get("review_state") || undefined,
     builder: params.get("builder") || undefined,
@@ -1363,6 +1364,7 @@ function sameOrganFilters(left: OrganFilterValues, right: OrganFilterValues): bo
     && (left.source || "") === (right.source || "")
     && (left.status || "") === (right.status || "")
     && (left.locationState || "") === (right.locationState || "")
+    && (left.historicalStatus || "") === (right.historicalStatus || "")
     && (left.mediaState || "") === (right.mediaState || "")
     && (left.reviewState || "") === (right.reviewState || "")
     && (left.builder || "") === (right.builder || "")
@@ -1421,6 +1423,7 @@ function setCatalogSearchParams(url: URL, filters: OrganFilterValues, sort: Orga
   setOptionalSearchParam(url, "source", filters.source);
   setOptionalSearchParam(url, "status", filters.status);
   setOptionalSearchParam(url, "location_state", filters.locationState);
+  setOptionalSearchParam(url, "historical_status", filters.historicalStatus);
   setOptionalSearchParam(url, "media_state", filters.mediaState);
   setOptionalSearchParam(url, "review_state", filters.reviewState);
   setOptionalSearchParam(url, "builder", filters.builder);
@@ -6219,7 +6222,7 @@ function OrganFilterPanel({
   loading: boolean;
   unavailable: boolean;
 }) {
-  const { t, formatNumber } = useUiLocale();
+  const { locale, t, formatNumber } = useUiLocale();
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const filterToggleRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
@@ -6241,7 +6244,8 @@ function OrganFilterPanel({
   const activeFilters = [
     queryText && { id: "query", label: "Search", value: queryText, onRemove: () => onQueryChange("") },
     filters.country && { id: "country", label: "Country", value: filters.country, onRemove: () => onChange({ ...filters, country: undefined }) },
-    filters.locationState && { id: "location", label: "Location", value: venueFilterLabel(filters.locationState, t) || labelForLocationState(filters.locationState, facets), onRemove: () => onChange({ ...filters, locationState: undefined }) },
+    filters.historicalStatus && { id: "historicalStatus", label: t("venue.status", "Historical status", "Instrumentengeschichte"), value: historicalStatusLabel(filters.historicalStatus, t) || friendlyLabel(filters.historicalStatus), onRemove: () => onChange({ ...filters, historicalStatus: undefined }) },
+    filters.locationState && { id: "location", label: t("map.state", "Location", "Standort"), value: venueFilterLabel(filters.locationState, t) || labelForLocationState(filters.locationState, facets), onRemove: () => onChange({ ...filters, locationState: undefined }) },
     mediaAvailable && filters.mediaState && { id: "media", label: "Media", value: labelForMediaState(filters.mediaState, facets), onRemove: () => onChange({ ...filters, mediaState: undefined }) },
     filters.builder && { id: "builder", label: "Builder", value: filters.builder, onRemove: () => onChange({ ...filters, builder: undefined }) },
     filters.institution && { id: "institution", label: "Building", value: filters.institution, onRemove: () => onChange({ ...filters, institution: undefined }) },
@@ -6284,6 +6288,7 @@ function OrganFilterPanel({
   if (!filters.yearFrom && periodFrom) mapParams.set("year_from", periodFrom);
   if (!filters.yearTo && periodTo) mapParams.set("year_to", periodTo);
   if (filters.locationState) mapParams.set("location_state", filters.locationState);
+  if (filters.historicalStatus) mapParams.set("historical_status", filters.historicalStatus);
   if (filters.mediaState) mapParams.set("media_state", filters.mediaState);
   if (filters.source) mapParams.set("source", filters.source);
   if (filters.minSources) mapParams.set("min_sources", String(filters.minSources));
@@ -6417,7 +6422,7 @@ function OrganFilterPanel({
               <select value={filters.locationState || ""} onChange={(event) => onChange({ ...filters, locationState: event.target.value || undefined })}>
                 <option value="">{t("organs.filters.anyLocation", "Any location state", "Alle Arten von Standortangaben")}</option>
                 {(facets?.locationStates ?? []).map((item) => <option key={item.state} value={item.state}>{item.label} ({formatNumber(item.count)})</option>)}
-                {facets?.hasVenueReports && <VenueFilterOptions />}
+                {facets?.hasVenueReports && <VenueFilterOptions value={filters.locationState} />}
               </select>
             </label>
           </div>
@@ -6463,9 +6468,13 @@ function OrganFilterPanel({
             </label>}
           </div>
         </details>
-        <details className="organ-filter-group" open={Boolean(filters.virtualInstrument || filters.eventType || filters.historyState || (mediaAvailable && (filters.mediaState || filters.mediaKind)))}>
-          <summary>{mediaAvailable ? "History and media" : "History and virtual instruments"}</summary>
+        <details className="organ-filter-group" open={Boolean(filters.virtualInstrument || filters.historicalStatus || filters.eventType || filters.historyState || (mediaAvailable && (filters.mediaState || filters.mediaKind)))}>
+          <summary>{mediaAvailable
+            ? t("organs.filters.historyMedia", "History and media", "Geschichte und Medien")
+            : t("organs.filters.historyVirtual", "History and virtual instruments", "Geschichte und virtuelle Instrumente")}</summary>
           <div className="organ-filter-group-grid">
+            {publicProjection && facets?.hasVenueReports && <HistoricalStatusFilter value={filters.historicalStatus}
+              counts={facets.historicalStatuses} onChange={value => onChange({ ...filters, historicalStatus: value || undefined })} />}
             <label>{t("organs.filters.virtual", "Virtual instruments", "Virtuelle Instrumente")}<select value={filters.virtualInstrument || ""} onChange={event => onChange({ ...filters, virtualInstrument: event.target.value || undefined })}><option value="">{t("organs.filters.all", "All organs", "Alle Orgeln")}</option><option value="yes">{t("organs.filters.withVirtual", "With linked virtual instruments", "Mit verknüpften virtuellen Instrumenten")}</option><option value="no">{t("organs.filters.withoutVirtual", "Without linked virtual instruments", "Ohne verknüpfte virtuelle Instrumente")}</option></select></label>
             {!publicProjection && <label>
               {t("organs.filters.history", "Documented history", "Dokumentierte Geschichte")}
@@ -6523,11 +6532,14 @@ function OrganFilterPanel({
       </div>
       <div className="active-filters organ-filter-summary">
         <div className="filter-chip-row" aria-label={t("organs.filters.active", "Active organ filters", "Aktive Orgelfilter")}>
-          <span className="result-count" role="status">{loading ? "Loading results…" : unavailable ? "Result count unavailable" : `${formatNumber(total)} matching organ records`}</span>
+          <span className="result-count" role="status">{loading
+            ? t("organs.filters.loading", "Loading results…", "Ergebnisse werden geladen …")
+            : unavailable ? t("organs.filters.unavailable", "Result count unavailable", "Anzahl der Treffer nicht verfügbar")
+              : t("explore.gateway.matches", "{count, plural, one {# matching organ record} other {# matching organ records}}", "{count, plural, one {# passender Orgeldatensatz} other {# passende Orgeldatensätze}}", { count: total })}</span>
           {activeFilters.map((item) => (
             <span className="filter-chip" key={`${item.id}:${item.value}`} aria-label={`${item.label}: ${item.value}`}>
               <span><strong>{item.label}</strong>{item.value}</span>
-              <button type="button" onClick={item.onRemove} aria-label={`Remove ${item.label.toLowerCase()} filter`}>
+              <button type="button" onClick={item.onRemove} aria-label={t("organs.filters.remove", "Remove {name} filter", "Filter „{name}“ entfernen", { name: locale === "de" ? item.label : item.label.toLowerCase() })}>
                 <X size={14} aria-hidden="true" />
               </button>
             </span>
@@ -6561,6 +6573,7 @@ function OrganFilterPanel({
           )}
         </div>
       </div>
+      {filters.historicalStatus && <HistoricalStatusNote />}
     </div>
   );
 }
@@ -7098,6 +7111,7 @@ function EventDirectoryPage({ publicProjection = false, releaseContext }: {
               {event.temporalStatus?.code === "future-dated" && <span className="event-temporal-status future" title={event.temporalStatus.explanation}><AlertCircle size={13} aria-hidden="true" /> {event.temporalStatus.label}</span>}
             </div>
             <h3>{event.title}</h3>
+            {event.venueReport && <VenueReport evidence={event.venueReport} eventId={event.mdvsId} />}
             <div className="event-card-actions">
               <a className="event-record-link" href={event.pageUrl || `/id/${encodeURIComponent(event.mdvsId)}`} aria-label={t("event.catalogue.openNamed", "Open event record: {title}", "Ereignisdatensatz öffnen: {title}", { title: event.title })}><ListChecks size={14} aria-hidden="true" /> {t("event.catalogue.open", "Open event record", "Ereignisdatensatz öffnen")}</a>
               {event.movement?.status === "mapped" && event.movement.mapUrl && (
@@ -7174,6 +7188,7 @@ function EventDetailPage({ actor, eventId }: { actor?: NavigatorActor; eventId: 
         <div><p className="eyebrow">{contextAssessment ? "Retained source context" : sourceOnly ? "Source-only event wording" : sourceReported ? "Source-reported event" : "Canonical event"}</p><h1>{event.title}</h1>{hasDistinctSourceWording && !sourceOnly && <p className="event-source-wording">Controlled type: <strong>{controlledTitle}</strong></p>}{sourceOnly && <p className="event-source-wording">No narrower controlled event type is inferred from this wording.</p>}{descriptionInHero && description && <p>{description}</p>}</div>
         <div className="event-identity"><EventTypeBadge event={event} label={typeLabel} /><code>{event.mdvsId}</code>{event.movement?.status === "mapped" && event.movement.mapUrl && <a className="event-map-link" href={event.movement.mapUrl}><MapIcon size={14} aria-hidden="true" /> Show connection on map</a>}{event.externalIdentifiers.map((identifier) => <code key={identifier.id}>{identifier.type_name || identifier.type_code}: {identifier.identifier}</code>)}</div>
       </header>
+      {event.venueReport && <VenueReport evidence={event.venueReport} eventId={event.mdvsId} />}
       {event.temporalStatus?.code === "future-dated" && <aside className="event-future-date-note" role="note"><AlertCircle size={18} aria-hidden="true" /><div><strong>{event.temporalStatus.label}</strong><p>{event.temporalStatus.explanation}</p></div></aside>}
       <div className="event-detail-grid">
         {contextAssessment ? <ContextualEventSummary /> : showEventDetails && <section>
@@ -16340,11 +16355,11 @@ function OrganList({
                       </a>
                     </td>
                     {publicProjection && (
-                      <td role="cell" className="organ-table-stop-count" data-label="Documented stops">
+                      <td role="cell" className="organ-table-stop-count" data-label={t("organs.list.stops", "Documented stops", "Dokumentierte Register")}>
                         {specificationLink}
                       </td>
                     )}
-                    <td role="cell" className="organ-table-place" data-label="Place">
+                    <td role="cell" className="organ-table-place" data-label={t("organs.list.place", "Place", "Ort")}>
                       {placeUrl ? (
                         <a className="organ-result-entity-link" href={placeUrl}><strong>{organPlaceLabel(organ)}</strong></a>
                       ) : <strong>{organPlaceLabel(organ)}</strong>}
@@ -16362,7 +16377,7 @@ function OrganList({
                     </td>
                     {!publicProjection && <td role="cell" data-label="Date">{organ.dateLabel || "—"}</td>}
                     {!publicProjection && <td role="cell" data-label="Specification">{specificationLink}</td>}
-                    <td role="cell" data-label="Sources">
+                    <td role="cell" className="organ-table-sources" data-label={t("organs.list.sources", "Sources", "Quellen")}>
                       <button
                         type="button"
                         className={`organ-source-count ${organ.sourceCount > 1 ? "multi-source" : ""}`}
@@ -16379,7 +16394,7 @@ function OrganList({
                       </button>
                     </td>
                     {mediaAvailable && (
-                      <td role="cell" data-label="Media">
+                      <td role="cell" data-label={t("organs.list.media", "Media", "Medien")}>
                         {organ.mediaCount > 0 && !provisional ? (
                           <a
                             className="organ-result-entity-link"
@@ -17136,6 +17151,8 @@ function OrganContextMapModal({ organ, open, onClose }: { organ: OrganDetail; op
               <small>{selectedContextLabel}</small>
               <strong>{selectedTitle}</strong>
               {selectedCoordinatePrecision && <span>Coordinate precision: {selectedCoordinatePrecision}</span>}
+              {selectedIsCurrent && <VenueReport compact evidence={organ.venueReport ?? organ.locationReadiness?.venueReport
+                ?? selectedProperties.venueReport as VenueEvidence | undefined} />}
               <div>
                 {selectedPrimaryUrl && <a href={selectedPrimaryUrl}>{selectedPrimaryLabel}</a>}
                 {selectedIsMovement && selectedEventUrl && selectedEventUrl !== selectedPrimaryUrl && <a href={selectedEventUrl}>Open event</a>}
@@ -17929,11 +17946,13 @@ function HistoryTab({ organ, publicProjection, staffMode }: { organ: OrganDetail
   const { t } = useUiLocale();
   const [timelineOpen, setTimelineOpen] = useState(false);
   const focusedEventId = new URLSearchParams(window.location.search).get("event") || "";
+  const evidence = publicProjection ? organ.venueReport ?? organ.locationReadiness?.venueReport : undefined;
   const institution = organInstitutionLabel(organ);
   const institutionCatalogUrl = `/organs?${publicProjection ? "q" : "institution"}=${encodeURIComponent(institution)}`;
   return (
     <div className="tab-panel">
       <section className="panel-block">
+        <VenueReport evidence={evidence} />
         <DescriptionHistory descriptions={organ.specificationDescriptions ?? []} />
         <div className="history-heading-actions"><h3>{t("organ.history.title", "Chronological history", "Chronologische Geschichte")}</h3><button type="button" className="secondary" onClick={() => setTimelineOpen(true)}><ListChecks size={16} /> {t("organ.history.timeline", "Open timeline", "Zeitleiste öffnen")}</button></div>
         <p className="muted">{t("organ.history.scope", "These documented milestones form the history attached to this organ record. They do not by themselves prove uninterrupted material identity through rebuilding, relocation, replacement, or changes in source cataloguing.", "Die dokumentierten Ereignisse bilden die Geschichte zu diesem Orgeldatensatz. Sie belegen keinen ununterbrochenen Fortbestand der Bausubstanz über Umbauten, Standortwechsel, Ersatz oder Änderungen der Katalogisierung hinweg.")}</p>
@@ -17946,8 +17965,9 @@ function HistoryTab({ organ, publicProjection, staffMode }: { organ: OrganDetail
           </div>
         </details>
         <EventSourceComparisonPanel groups={organ.eventSourceComparisons ?? []} summary={organ.eventSourceComparisonSummary} />
-        <Timeline items={organ.timeline} staffMode={staffMode} focusedEventId={focusedEventId} />
-        {timelineOpen && <PublicModal title={t("organ.history.modal", "Instrument timeline", "Zeitleiste des Instruments")} onClose={() => setTimelineOpen(false)} wide><HistoryTimeline items={organ.timeline} /></PublicModal>}
+        <Timeline items={organ.timeline} staffMode={staffMode} focusedEventId={focusedEventId} evidence={evidence} />
+        {timelineOpen && <PublicModal title={t("organ.history.modal", "Instrument timeline", "Zeitleiste des Instruments")} onClose={() => setTimelineOpen(false)} wide><HistoryTimeline items={organ.timeline}
+          renderEventContext={item => <VenueReport evidence={evidence} eventId={timelineEventIdentifier(item)} />} /></PublicModal>}
       </section>
       {staffMode && (
         <section className="panel-block">
@@ -18004,7 +18024,7 @@ function ActivitiesTab({ organ, staffMode }: { organ: OrganDetail; staffMode: bo
                 <h4>{group.items.some(item => item.sourceOnly !== true) ? organActivityTypeLabel(t, group.key, group.label) : group.label}</h4>
                 <Pill>{formatNumber(group.items.length)}</Pill>
               </header>
-              <Timeline items={group.items} staffMode={staffMode} />
+              <Timeline items={group.items} staffMode={staffMode} evidence={organ.venueReport ?? organ.locationReadiness?.venueReport} />
             </section>
           ))}
           {activityGroups.length === 0 && <p className="muted">{t("organ.activities.empty", "No typed activities are available yet.", "Für diese Orgel sind keine Tätigkeiten mit Typangabe verfügbar.")}</p>}
@@ -24300,7 +24320,9 @@ function timelineDomId(identifier: string): string {
   return `timeline-event-${identifier.replace(/[^a-z0-9_-]+/gi, "-")}`;
 }
 
-function Timeline({ items, staffMode, focusedEventId = "" }: { items: Record<string, unknown>[]; staffMode: boolean; focusedEventId?: string }) {
+function Timeline({ items, staffMode, focusedEventId = "", evidence }: {
+  items: Record<string, unknown>[]; staffMode: boolean; focusedEventId?: string; evidence?: VenueEvidence;
+}) {
   const { t } = useUiLocale();
   const pageSize = staffMode ? 50 : 12;
   const focusedIndex = focusedEventId
@@ -24332,6 +24354,10 @@ function Timeline({ items, staffMode, focusedEventId = "" }: { items: Record<str
         const typeLabel = item.sourceOnly
           ? recordedType || friendlyLabel(String(item.eventType))
           : organActivityTypeLabel(t, String(item.eventType), friendlyLabel(String(item.eventType).replace(/^activitype:/, "")));
+        const mapping = item.mappingKind === "close" ? t("organ.timeline.close", "Close match", "Weitgehende Übereinstimmung")
+          : item.mappingKind === "exact" ? t("organ.timeline.exact", "Exact match", "Genaue Übereinstimmung")
+            : item.mappingKind === "source_only" ? t("organ.timeline.sourceMapping", "Source wording only", "Nur Quellenwortlaut")
+              : friendlyLabel(String(item.mappingKind || ""));
         const focused = Boolean(focusedEventId && eventIdentifier === focusedEventId);
         const sourceAttributions = Array.isArray(item.sourceAttributions)
           ? item.sourceAttributions.filter(isRecord)
@@ -24348,13 +24374,14 @@ function Timeline({ items, staffMode, focusedEventId = "" }: { items: Record<str
             <strong>{displayLabel}</strong>
             {item.pageUrl ? <a className="event-record-link" href={String(item.pageUrl)} aria-label={t("organ.timeline.openNamed", "Open event record: {event}", "Ereignisdatensatz „{event}“ öffnen", {event:displayLabel})}><ListChecks size={14} aria-hidden="true" /> {t("organ.timeline.open", "Open event record", "Ereignisdatensatz öffnen")}</a> : null}
           </div>
+          {evidence && <VenueReport evidence={evidence} eventId={eventIdentifier} />}
           <div className="timeline-meta">
             {item.sourceOnly
               ? <span>{t("organ.timeline.sourceOnly", "Source-only event type · no narrower meaning inferred", "Ereignistyp laut Quelle · keine genauere Bedeutung abgeleitet")}</span>
               : item.sourceReported
                 ? <span>{t("organ.timeline.reported", "Source-reported structured event", "Strukturiertes Ereignis laut Quelle")}</span>
                 : null}
-            {item.mappingKind ? <span>{t("organ.timeline.mapping", "Mapping: {mapping}", "Zuordnung: {mapping}", {mapping:friendlyLabel(String(item.mappingKind))})}</span> : null}
+            {item.mappingKind ? <span>{t("organ.timeline.mapping", "Mapping: {mapping}", "Zuordnung: {mapping}", { mapping })}</span> : null}
             {item.place ? <span>{String(item.place)}</span> : null}
             {item.eventType ? <span>{t("organ.timeline.type", "Type:", "Typ:")} {vocabularyHref ? <a href={vocabularyHref}>{typeLabel}</a> : typeLabel}</span> : null}
             {Array.isArray(item.participants) && item.participants.filter(isRecord).map((participant, participantIndex) => {
@@ -24764,6 +24791,7 @@ type PublicMapCatalogFilters = {
   yearFrom: string;
   yearTo: string;
   locationState: string;
+  historicalStatus: string;
   mediaState: string;
   source: string;
   conflictScope: string;
@@ -24782,6 +24810,7 @@ function publicMapCatalogFiltersFromParams(params: URLSearchParams): PublicMapCa
     yearFrom: params.get("year_from") || "",
     yearTo: params.get("year_to") || "",
     locationState: params.get("location_state") || "",
+    historicalStatus: params.get("historical_status") || "",
     mediaState: params.get("media_state") || "",
     source: params.get("source") || "",
     conflictScope: params.get("conflict_scope") || "",
@@ -24801,6 +24830,7 @@ function appendPublicMapCatalogFilters(url: URL, filters: PublicMapCatalogFilter
     ["year_from", filters.yearFrom],
     ["year_to", filters.yearTo],
     ["location_state", filters.locationState],
+    ["historical_status", filters.historicalStatus],
     ["media_state", filters.mediaState],
     ["source", filters.source],
     ["conflict_scope", filters.conflictScope],
@@ -25623,6 +25653,7 @@ function GeoLibreMap({
     yearFrom: catalogFilterDraft.yearFrom.trim(),
     yearTo: catalogFilterDraft.yearTo.trim(),
     locationState: catalogFilterDraft.locationState.trim(),
+    historicalStatus: catalogFilterDraft.historicalStatus.trim(),
     mediaState: catalogFilterDraft.mediaState.trim(),
     source: catalogFilterDraft.source.trim(),
     conflictScope: catalogFilterDraft.conflictScope.trim(),
@@ -25653,6 +25684,7 @@ function GeoLibreMap({
       yearFrom: "",
       yearTo: "",
       locationState: "",
+      historicalStatus: "",
       mediaState: "",
       source: "",
       conflictScope: "",
@@ -25728,6 +25760,7 @@ function GeoLibreMap({
     catalogFilters.institution && ["Building", catalogFilters.institution],
     catalogFilters.yearFrom && ["From", catalogFilters.yearFrom],
     catalogFilters.yearTo && ["To", catalogFilters.yearTo],
+    catalogFilters.historicalStatus && [t("venue.status", "Historical status", "Instrumentengeschichte"), historicalStatusLabel(catalogFilters.historicalStatus, t) || friendlyLabel(catalogFilters.historicalStatus)],
     catalogFilters.locationState && [t("map.state", "Location", "Standort"), venueFilterLabel(catalogFilters.locationState, t) || labelForLocationState(catalogFilters.locationState, organFacets)],
     catalogFilters.mediaState && ["Media", labelForMediaState(catalogFilters.mediaState, organFacets)],
     catalogFilters.source && ["Source", catalogFilters.source],
@@ -25989,9 +26022,12 @@ function GeoLibreMap({
                     || item.state === catalogFilterDraft.locationState).map(item =>
                     <option key={item.state} value={item.state}>{item.state === "coordinates" ? t("map.known", "Recorded positions", "Erfasste Standorte")
                       : item.state === "fallback_coordinates" ? t("map.approx", "Approximate positions", "Ungefähre Standorte") : item.label}</option>)}
-                  <VenueFilterOptions />
+                  <VenueFilterOptions value={catalogFilterDraft.locationState} />
                 </select>
               </label>}
+              {publicProjection && organFacets?.hasVenueReports && <HistoricalStatusFilter
+                value={catalogFilterDraft.historicalStatus}
+                onChange={value => setCatalogFilterDraft({ ...catalogFilterDraft, historicalStatus: value })} />}
               {!publicProjection && <label className="map-year-filter">
                 Year from
                 <input
@@ -26050,6 +26086,7 @@ function GeoLibreMap({
                 ))}
               </div>
             )}
+            {catalogFilters.historicalStatus && <HistoricalStatusNote />}
             {new URLSearchParams(window.location.search).get("from") === "organs" && (
               <small>
                 These constraints came from the organ catalog. Only matching records with

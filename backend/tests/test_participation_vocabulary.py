@@ -44,6 +44,7 @@ def test_event_detail_preserves_activity_and_links_role_independently(monkeypatc
     monkeypatch.setattr(public_repository, "connect", connect)
     repo = object.__new__(PublicReleaseRepository)
     repo.settings = None
+    repo.policy = SimpleNamespace(release_version="1.6.0")
     repo._event_context = lambda rows: rows
     entries = repo.get_event(event["event_id"])["participants"]
     assert entries[0]["role"] == {"name": "documented intervention"}

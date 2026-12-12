@@ -67,7 +67,9 @@ from .pipework import (
 from .public_repository import PROFILE, PublicReleaseRepository
 from .public_relocations import EVENT_ROUTE_FILTERS
 from .public_source_projection_schema import public_source_projection_schema
+from .research_selection_snapshot import MapSnapshotUnavailable
 from .uri_policy import UriPolicy, parse_identifier
+from .venue_evidence import HISTORICAL_STATUSES, HISTORY_DIGEST, venue_report
 from .vocabulary_query import query_arguments, bounded_integer, require_snapshot, vocabulary_endpoint, byte_response
 
 
@@ -98,16 +100,32 @@ def _optional_bool(value: Any) -> bool | None:
 
 
 _MAP_CATALOG_PARAMETERS = (
-    "q", "builder", "source", "location_state", "conflict_scope",
+    "q", "builder", "source", "location_state", "historical_status", "conflict_scope",
     "specification_state", "event_type", "virtual_instrument", "temperament",
     "temperament_scope",
 )
+
+
+def parse_historical_status(args, *, version=None):
+    """The supplementary register has its own lifecycle, independent of the POD."""
+    status = args.get("historical_status")
+    if hasattr(args, "getlist") and any(len(args.getlist(key)) > 1 for key in ("historical_status", "history_sha256")):
+        raise ValueError("Choose one historical status and register version.")
+    if "historical_status" in args and (status not in HISTORICAL_STATUSES or version not in {None, "1.6.0"}):
+        raise ValueError("Unsupported historical status for this release.")
+    if "history_sha256" in args:
+        if not status:
+            raise ValueError("A historical register version requires a status filter.")
+        if args["history_sha256"] != HISTORY_DIGEST:
+            raise MapSnapshotUnavailable()
+    return status
 
 
 def _catalog_filters() -> dict[str, str | None]:
     return {
         ("query" if name == "q" else name): request.args.get(name) or None
         for name in _MAP_CATALOG_PARAMETERS
+        if name != "historical_status" or name in request.args
     }
 
 
@@ -338,6 +356,7 @@ def create_public_app(
     from .catalogue_first_page import catalogue_snapshot
     from .public_read_cache import public_read_snapshot, register_public_read_cache, register_shared_startup_cache
     binding = repo.snapshot_binding() if hasattr(repo, "snapshot_binding") else {}
+    source_release = binding.get("sourceReleaseVersion") or settings.public_source_release_version or settings.uri_release_version
     read_snapshot = public_read_snapshot(binding, settings)
     initial_catalogue_snapshot = catalogue_snapshot(binding)
     from .area_startup import AreaStartup, area_map_summary
@@ -353,7 +372,6 @@ def create_public_app(
         except (PostgresError, TimeoutError) as exc:
             app.logger.warning("Administrative area index warm-up deferred (%s)", type(exc).__name__)
     if dataset_catalog and dataset_catalog.supports(settings.uri_release_version):
-        source_release = settings.public_source_release_version or settings.uri_release_version
         if dataset_catalog.manifest.get("sourceReleaseVersion", settings.uri_release_version) != source_release:
             raise ValueError("dataset distributions and configured source release differ")
         distribution_readiness = dataset_catalog.availability(
@@ -513,8 +531,25 @@ def create_public_app(
 
     @app.before_request
     def validate_map_filters():
-        if not request.path.startswith("/api/map/"):
+        if not request.path.startswith(("/api/map/", "/api/areas/")):
             return None
+        has_status = "historical_status" in request.args or "history_sha256" in request.args
+        if request.path.startswith("/api/areas/"):
+            if has_status:
+                return jsonify({"error": "unsupported_area_filter", "filters": ["historical_status"]}), 400
+            return None
+        if has_status:
+            if request.endpoint not in {
+                "map_places", "map_tile", "map_summary", "map_area_summary", "map_area_sites",
+                "map_nearby", "map_group_at", "map_group", "marker_style", "map_project",
+            } or (request.endpoint == "map_project" and request.args.get("mode", "").strip().lower() == "events"):
+                return jsonify({"error": "unsupported_map_filter", "filters": ["historical_status"]}), 400
+            try:
+                parse_historical_status(request.args, version=source_release)
+            except MapSnapshotUnavailable:
+                return jsonify({"error": "historical_register_not_found"}), 404
+            except ValueError as exc:
+                return jsonify({"error": "invalid_map_filter", "detail": str(exc)}), 400
         unsupported = [key for key in (
             "country", "institution", "year_from", "year_to", "media_state",
             "min_sources", "evidence_state", "stop_count_bucket", "history_state", "media_kind",
@@ -696,7 +731,14 @@ def create_public_app(
 
     @app.get("/api/organs")
     def organ_list():
+        try:
+            status = parse_historical_status(request.args, version=source_release)
+        except MapSnapshotUnavailable:
+            return jsonify({"error": "historical_register_not_found"}), 404
+        except ValueError as exc:
+            return jsonify({"error": "invalid_organ_filter", "detail": str(exc)}), 400
         data = repo.list_organs(
+            **({"historical_status": status} if status else {}),
             query=request.args.get("q") or None,
             source=request.args.get("source") or None,
             builder=request.args.get("builder") or None,
@@ -855,6 +897,10 @@ def create_public_app(
     @app.get("/api/places/<path:identifier>")
     def public_place(identifier: str):
         value = repo.get_public_place(identifier)
+        if value and value.get("organs"):
+            value = {**value, "organs": [
+                {**item, **venue_report(item.get("id"), source_release)} for item in value["organs"]
+            ]}
         return (jsonify(value), 200) if value else (jsonify({"error": "place_not_found"}), 404)
 
     from .area_selection_export import register_area_selection_export
@@ -1058,6 +1104,8 @@ def create_public_app(
     @app.get("/api/public/sources/<path:identifier>")
     def public_source(identifier: str):
         value = repo.get_public_source(identifier)
+        if value and (organ := value.get("organ")):
+            value = {**value, "organ": {**organ, **venue_report(organ.get("id"), source_release)}}
         return (jsonify(value), 200) if value else (jsonify({"error": "source_not_found"}), 404)
 
     @app.get("/api/public/sources/<path:identifier>/structured.json")
@@ -1441,7 +1489,7 @@ def create_public_app(
             )
         except ValueError as exc:
             return jsonify({"error": "invalid_map_tile", "detail": str(exc)}), 400
-        return public_map_tile_response(tile, versioned=bool(version))
+        return public_map_tile_response(tile, versioned=bool(version) and "historical_status" not in request.args)
 
     @app.get("/api/map/summary.json")
     def map_summary():
@@ -1452,7 +1500,7 @@ def create_public_app(
         return jsonify(repo.public_map_summary(coordinate_scope=scope, **_catalog_filters()))
 
     def area_map_catalog_selection():
-        if (set(request.args) - {"precision", "snapshot", *_MAP_CATALOG_PARAMETERS}
+        if (set(request.args) - {"precision", "snapshot", "history_sha256", *_MAP_CATALOG_PARAMETERS}
                 or any(len(values) > 1 for _, values in request.args.lists())):
             raise ValueError("Use one value per supported map filter.")
         return parse_coordinate_scope(request.args.get("precision")), _catalog_filters()
@@ -1585,6 +1633,7 @@ def create_public_app(
                 "markers": PUBLIC_MAP_MARKER_VERSION if counted else None,
                 "density": PUBLIC_MAP_DENSITY_TILE_VERSION if counted else None,
                 **{("q" if key == "query" else key): value for key, value in catalog_filters.items()},
+                **({"history_sha256": HISTORY_DIGEST} if catalog_filters.get("historical_status") else {}),
             }.items()
             if value
         })
@@ -1620,7 +1669,9 @@ def create_public_app(
             combined_tile_url=combined_tile_url,
             viewport_basemap=viewport_basemap,
         ))
-        response.headers["Cache-Control"] = "private, max-age=86400, immutable"
+        response.headers["Cache-Control"] = (
+            "private, no-cache" if "historical_status" in request.args else "private, max-age=86400, immutable"
+        )
         response.set_etag(hashlib.sha256(response.get_data()).hexdigest())
         return response.make_conditional(request)
 
@@ -1703,6 +1754,10 @@ def create_public_app(
         if not context:
             return jsonify({"error": "organ_not_found"}), 404
         current = public_site_groups_geojson(context["currentGroups"], coordinate_scope="all")
+        # Only the subject's own markers carry this instrument's evidence.
+        if evidence := venue_report(context["mdvsId"], source_release):
+            for feature in current["features"]:
+                feature["properties"].update(evidence)
         builders = public_site_groups_geojson(context["builderGroups"], coordinate_scope="all")
         movements = [
             item for item in repo.public_relocation_movements()

@@ -803,6 +803,19 @@ def _add_media(graph: Graph, policy: UriContext, subject: URIRef, record: Mappin
 
 
 def _add_organ(graph: Graph, subject: URIRef, record: Mapping[str, Any], policy: UriContext) -> None:
+    # The citation describes this particular instrument. Do not turn the report
+    # into a POD event, a current location or a claim about a related instrument.
+    evidence = _map(_map(record.get("locationReadiness")).get("venueReport"))
+    for report in _items(evidence.get("reports")):
+        node = _node(policy, "interpretation-evidence", f"instrument-history:{report['id']}")
+        graph.add((subject, DCTERMS.isReferencedBy, node))
+        graph.add((node, RDF.type, PROV.Entity))
+        graph.add((node, DCTERMS.source, URIRef(report["url"])))
+        _literal(graph, node, DCTERMS.publisher, report["publisher"])
+        _literal(graph, node, DCTERMS.type, "Supplementary instrument history")
+        _literal(graph, node, PROV.value, json.dumps(report, ensure_ascii=False, sort_keys=True))
+        for language, note in report["note"].items():
+            graph.add((node, DCTERMS.description, Literal(note, lang=language)))
     coordinates = _map(record.get("coordinates"))
     place_id = record.get("placeMdvsId")
     place_label = record.get("location") or record.get("placeLabel")
@@ -1431,6 +1444,11 @@ def native_graph(kind: str, record: Mapping[str, Any], policy: UriContext) -> Gr
 
 def _retain_quality_evidence(graph, native, subject):
     """Crosswalks retain qualification receipts, including their asserted target."""
+    for node in native.objects(subject, DCTERMS.isReferencedBy):
+        if (node, DCTERMS.type, Literal("Supplementary instrument history")) in native:
+            graph.add((subject, DCTERMS.isReferencedBy, node))
+            for triple in native.triples((node, None, None)):
+                graph.add(triple)
     keys={'aggregateQualification','quantityQualification','quantityFieldEvidence','sourceFragment','sourceComponentQualification','configurationDateState'}
     identity_contracts={'modavis.contextual-actor-link/v1','modavis.source-native-actor-link/v1','modavis.source-quality-closure/v1'}
     for predicate in (PROV.value,RDF.value):

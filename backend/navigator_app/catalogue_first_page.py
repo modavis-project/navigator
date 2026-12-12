@@ -5,6 +5,8 @@ import json
 import re
 from typing import Any, Mapping
 
+from .venue_evidence import HISTORY_DIGEST
+
 
 CATALOGUE_PAGE_VERSION = 1
 _FIXITY = re.compile(r"[0-9a-f]{64}")
@@ -19,6 +21,8 @@ def catalogue_snapshot(binding: Mapping[str, Any]) -> str | None:
     if not all(isinstance(snapshot[key], str) and _FIXITY.fullmatch(snapshot[key])
                for key in ("publicCoreSha256", "publicManifestSha256")):
         return None
+    if snapshot.get("sourceReleaseVersion") == "1.6.0":
+        snapshot["historySha256"] = HISTORY_DIGEST
     body = json.dumps(
         {"version": CATALOGUE_PAGE_VERSION, "snapshot": snapshot},
         sort_keys=True, separators=(",", ":"),

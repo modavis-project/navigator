@@ -17,6 +17,7 @@ _PREVIOUS_READ_SNAPSHOT = "eff820a85950d7587b6fc12d888d7bfc1bcecef59ef51b4f3ade5
 _LATEST_READ_SNAPSHOT = "fe8104598a97d85f2060e3ad528fc2018b28bfaa196c610fd86de405c71ad481"
 _AREA_MARKERS_READ_SNAPSHOT = "002a47c518387a98f82c800913e0bd26e350f175bd0125ea4b7811bf15229f1e"
 _RECORD_QUALITY_READ_SNAPSHOT = "dd73bad3c8a110982ebdefaae51f8cde5369daf7274ce90520cb0a46e9b8dceb"
+_AREA_COUNTS_READ_SNAPSHOT = "1dc0979048c2a96eb8916a16ec20e6100922196ec5638ced1e273b30b99e6778"
 _PUBLIC_READER = Settings(uri_release_version="1.6.0", uri_publication_state="active")
 
 
@@ -36,6 +37,7 @@ def test_area_snapshot_survives_reader_build_and_origin_changes():
     assert after.resolve(_LATEST_READ_SNAPSHOT) == after.current
     assert after.resolve(_AREA_MARKERS_READ_SNAPSHOT) == after.current
     assert after.resolve(_RECORD_QUALITY_READ_SNAPSHOT) == after.current
+    assert after.resolve(_AREA_COUNTS_READ_SNAPSHOT) == after.current
     with pytest.raises(MapSnapshotUnavailable):
         after.resolve("0" * 64)
 
@@ -53,7 +55,8 @@ def test_area_snapshot_rejects_legacy_pins_for_a_different_binding(field, change
     )
 
     assert current.current != other.current
-    for pin in (_PREVIOUS_READ_SNAPSHOT, _LATEST_READ_SNAPSHOT, _AREA_MARKERS_READ_SNAPSHOT, _RECORD_QUALITY_READ_SNAPSHOT, current.current):
+    for pin in (_PREVIOUS_READ_SNAPSHOT, _LATEST_READ_SNAPSHOT, _AREA_MARKERS_READ_SNAPSHOT, _RECORD_QUALITY_READ_SNAPSHOT,
+                _AREA_COUNTS_READ_SNAPSHOT, current.current):
         with pytest.raises(MapSnapshotUnavailable):
             other.resolve(pin)
 

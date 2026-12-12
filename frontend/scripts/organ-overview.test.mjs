@@ -11,7 +11,7 @@ import {testUiLocale} from "./ui-locale-test-support.mjs";
 const require = createRequire(import.meta.url);
 const source = readFileSync(new URL("../src/organOverview.tsx", import.meta.url), "utf8");
 function compile(code, globals = {}, modules = {}) {
-  const context = {exports: {}, require: id => id.endsWith(".css") ? {} : modules[id] || (id === "./uiLocale" ? {useUiLocale: testUiLocale} : require(id)), ...globals};
+  const context = {exports: {}, URL, require: id => id.endsWith(".css") ? {} : modules[id] || (id === "./uiLocale" ? {useUiLocale: testUiLocale} : require(id)), ...globals};
   vm.runInNewContext(ts.transpileModule(code, {compilerOptions: {
     target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
   }}).outputText, context);
@@ -200,4 +200,59 @@ test("overview flags related action scope review before its evidence disclosure 
   assert.match(html, /overview-disclosure-differences/);
   assert.match(html, /Action descriptions need comparison<\/small>/);
   assert.doesNotMatch(html, /<details[^>]*\sopen(?:=|\s|>)/);
+});
+
+test("external reports retain separate subjects, date ranges and references in both languages", () => {
+  const report = {
+    id: "p1", scope: "predecessor", kind: "destruction", year: 1945, url: "https://example.org/older",
+    publisher: "Archive", note: { en: "The earlier instrument was lost.", de: "Das Vorgängerinstrument ging verloren." },
+    verifiedOn: "2026-12-01", relatedOrganId: "MDVS:ENTY:FTJR-30J3-3",
+  };
+  const component = {
+    ...report, id: "p2", scope: "component", kind: "restoration", year: 1951, endYear: 1954,
+    note: { en: "The case was restored.", de: "Das Gehäuse wurde restauriert." },
+    eventId: "event:restoration", contextEventIds: ["event:context"], relatedOrganId: undefined, url: "https://example.org/case",
+  };
+  const evidence = {
+    basis: "external_reference", ...report,
+    reports: [
+      component,
+      { ...report, id: "p3", scope: "instrument", year: null, kind: "relocation",
+        note: { en: "The organ was moved.", de: "Die Orgel wurde versetzt." } },
+      report,
+    ],
+  };
+  const summary = render(OrganOverview, { ...props, organ: { ...organ, locationReadiness: { venueReport: evidence } } });
+  assert.match(summary, /Predecessor · Destruction reported · 1945.*Component · Restoration reported · 1951–1954.*This instrument · Relocation reported · Year unknown/);
+  assert.match(summary, /The case was restored/);
+  assert.match(summary, /href="\/organs\/FTJR-30J3-3\?tab=history"/);
+  assert.match(summary, /href="\/events\/event%3Arestoration"/);
+  assert.match(summary, /href="\/events\/event%3Acontext"/);
+  const event = render(venue.VenueReport, { evidence, eventId: "event:restoration" });
+  assert.match(event, /External evidence · Component · Restoration reported · 1951–1954/);
+  assert.match(event, /The case was restored/);
+  assert.doesNotMatch(event, /Predecessor|Relocation reported/);
+  assert.match(render(venue.VenueReport, { evidence, eventId: "event:context" }), /Historical context · Component/);
+  assert.equal(render(venue.VenueReport, { evidence, eventId: "event:unrelated" }), "");
+  assert.match(summary, /href="https:\/\/example.org\/case"/);
+  assert.match(summary, /dateTime="2026-12-01"/i);
+  assert.doesNotMatch(summary, /This instrument · Destruction/);
+  const compact = render(venue.VenueReport, { evidence, compact: true });
+  assert.match(compact, /Predecessor · Destruction reported · 1945/);
+  assert.match(compact, /Component · Restoration reported · 1951–1954/);
+  assert.doesNotMatch(compact, /The case was restored/);
+
+  const de = compile(readFileSync(new URL("../src/VenueReport.tsx", import.meta.url), "utf8"), {},
+    { "./uiLocale": { useUiLocale: () => testUiLocale("de") } }).exports;
+  const detail = render(de.VenueReport, { evidence });
+  assert.match(detail, /Vorgängerinstrument · Zerstörung belegt · 1945/);
+  assert.match(detail, /Das Gehäuse wurde restauriert/);
+  assert.match(detail, /Versetzung belegt · Jahr unbekannt/);
+  assert.doesNotMatch(detail, /Predecessor|The case was restored/);
+  const select = render(de.HistoricalStatusFilter, { value: "partial_loss", onChange() {} });
+  assert.match(select, /Teilverlust belegt/);
+  assert.equal((select.match(/<option /g) || []).length, 11);
+  for (const invalid of [{ scope: "unknown" }, { url: "javascript:alert(1)" }, { url: "https://wrong@example.org" }]) {
+    assert.equal(render(venue.VenueReport, { evidence: { ...evidence, reports: [{ ...report, ...invalid }] } }), "");
+  }
 });

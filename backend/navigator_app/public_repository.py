@@ -32,7 +32,9 @@ from .public_relocations import EVENT_ROUTE_FILTERS, MAP_FILTERS, matches_endpoi
 from .config import Settings
 from .public_source_actors import PublicSourceActorsMixin
 from .attribution_quality import identity_issue
-from .venue_evidence import precision_label, reported_organ_ids, venue_report
+from .venue_evidence import (
+    HISTORICAL_STATUSES, HISTORY_DIGEST, historical_status_ids, precision_label, reported_organ_ids, venue_report,
+)
 from .public_event_page import participant_page
 from .public_actor_pages import PublicActorPagesMixin, actor_date
 from .public_actor_directory import PublicActorDirectoryMixin
@@ -696,10 +698,18 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         virtual_instrument: str | None = None,
         organ_ids: tuple[str, ...] | None = None,
         report_ids: tuple[str, ...] = (),
+        historical_status: str | None = None,
+        status_version: str | None = None,
     ) -> tuple[list[str], dict[str, Any]]:
         """Apply every catalogue constraint to the same canonical organ."""
         clauses: list[str] = []
         params: dict[str, Any] = {}
+        if historical_status is not None:
+            if status_version != "1.6.0" or historical_status not in HISTORICAL_STATUSES:
+                raise ValueError("Unsupported historical status for this release.")
+            exclude = "not " if historical_status == "unreported" else ""
+            clauses.append(f"{exclude}(o.mdvs_id=any(%(historical_status_ids)s))")
+            params["historical_status_ids"] = list(historical_status_ids(status_version, historical_status))
         if organ_ids is not None:
             clauses.append("o.mdvs_id=any(%(organ_ids)s)")
             params["organ_ids"] = list(organ_ids)
@@ -904,6 +914,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         source: str | None = None,
         builder: str | None = None,
         location_state: str | None = None,
+        historical_status: str | None = None,
         media_state: str | None = None,
         conflict_scope: str | None = None,
         specification_state: str | None = None,
@@ -922,12 +933,14 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         clauses, params = self._organ_filter_sql(
             query=query, source=source, builder=builder, location_state=location_state,
             report_ids=reported_organ_ids(self.source_release_version) if location_state else (),
+            historical_status=historical_status, status_version=self.source_release_version if historical_status else None,
             media_state=media_state, conflict_scope=conflict_scope,
             specification_state=specification_state, event_type=event_type, virtual_instrument=virtual_instrument,
         )
         params.update(limit=limit, offset=offset)
         where = "where " + " and ".join(clauses) if clauses else ""
         sort_key = str(sort or "stops").strip().lower()
+        status_filter = {"historical_status": historical_status, "history_sha256": HISTORY_DIGEST} if historical_status else {}
         with connect(self.settings) as conn:
             total, rows = self._list_organ_page(conn, where, params, sort_key)
         result = {
@@ -935,12 +948,12 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "total": total,
             "limit": limit,
             "offset": offset,
-            "filters": {"query": query or "", "source": source or "", "builder": builder or ""},
+            "filters": {"query": query or "", "source": source or "", "builder": builder or "", **status_filter},
             "source": "release_1_5_public",
             "countsScope": "matching_organ_records",
             "queryIdentity": semantic_query_identity("/api/organs", {
                 "q": normalize_search_text(query), "source": (source or "").strip(),
-                "builder": normalize_search_text(builder), "location_state": location_state or "",
+                "builder": normalize_search_text(builder), "location_state": location_state or "", **status_filter,
                 "media_state": media_state or "", "conflict_scope": conflict_scope or "",
                 "specification_state": specification_state or "", "event_type": event_type or "",
                 "virtual_instrument": virtual_instrument or "",
@@ -1017,7 +1030,14 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                     for row in rows
                 ]
 
+            statuses = []
+            if self.source_release_version == "1.6.0":
+                for state in HISTORICAL_STATUSES:
+                    count = len(historical_status_ids(self.source_release_version, state))
+                    statuses.append({"state": state, "count": organ_count - count if state == "unreported" else count})
+
             self._organ_facets_cache = {
+                **({"historicalStatuses": statuses, "historySha256": HISTORY_DIGEST} if statuses else {}),
                 "sources": facet(sources, "source"),
                 "builders": facet(builders, "builder"),
                 "countries": [],
@@ -1844,7 +1864,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         resolved = self._resolve_organ_mdvs_id(organ_id)
         if not resolved:
             return None
-        return self._organ_history(resolved[0])
+        return {**self._organ_history(resolved[0]), **venue_report(resolved[0], self.source_release_version)}
 
     def _organ_history(self, mdvs_id: str, *, overview: bool = False) -> dict[str, Any]:
         columns = "event_id, date_values_json, controlled_event_type, source_event_type, source_only, source_key" if overview else "*"
@@ -3161,8 +3181,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             "export": self.entity_export_manifest("name", mdvs_id),
         }
 
-    @staticmethod
-    def _event_summary(row: Mapping[str, Any]) -> dict[str, Any]:
+    def _event_summary(self, row: Mapping[str, Any]) -> dict[str, Any]:
         event_id = str(row["event_id"])
         event_type = row.get("controlled_event_type") or row.get("source_event_type") or "documented_event"
         date_claims = _date_claims(row.get("date_values_json"))
@@ -3172,6 +3191,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         date_label = ", ".join(claim["display"] for claim in date_claims) if date_claims else "Undated"
         return {
             "id": event_id, "mdvsId": event_id,
+            **venue_report(subject_id, self.source_release_version, event_id=event_id),
             "title": display_name,
             # Timeline aliases are retained because the standard Navigator
             # component consumes this stable public read-model vocabulary.
@@ -3447,6 +3467,8 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
 
     def _public_map_organ_filters(self, filters: dict[str, Any]) -> dict[str, Any]:
         filters = dict(filters)
+        if filters.get("historical_status") is not None:
+            filters["status_version"] = self.source_release_version
         if filters.get("location_state") in {"venue_report", "without_venue_report"}:
             filters["report_ids"] = reported_organ_ids(self.source_release_version)
         temperament = filters.pop("temperament", None)

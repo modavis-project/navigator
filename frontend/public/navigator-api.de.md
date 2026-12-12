@@ -99,7 +99,7 @@ Alle folgenden Pfade verwenden GET. Die aufgeführten Parameter stehen für öff
 | --- | --- |
 | `/api/explore` | `q`, `limit`. Übersichten zum Datenbestand und Kennzahlen zur Suche. |
 | `/api/entities/search` | `q`, `kinds` (durch Kommas getrennte Werte `organs,people,places,events`), `limit` (Standard 12, Bereich 1–50). Liefert nach Relevanz geordnete `items`, `counts`, `groups`, `hasMore` und die Abfragekennung. |
-| `/api/organs` | `q`, `source`, `builder`, `location_state`, `media_state`, `conflict_scope`, `specification_state`, `event_type`, `virtual_instrument`, `sort`, `include_facets`, `limit`, `offset`. Die Sortierung ist nach Registern (`stops`), Quellen (`sources`), Medien (`media`) oder Namen möglich. |
+| `/api/organs` | `q`, `source`, `builder`, `location_state`, `historical_status`, `media_state`, `conflict_scope`, `specification_state`, `event_type`, `virtual_instrument`, `sort`, `include_facets`, `limit`, `offset`. Die Sortierung ist nach Registern (`stops`), Quellen (`sources`), Medien (`media`) oder Namen möglich. |
 | `/api/organs/facets` | Filterwerte und Trefferzahlen des Orgelkatalogs. |
 | `/api/organs/{id}` | Der Orgeldatensatz steht unter `organ`. Detailangaben lassen sich über die folgenden Endpunkte abrufen. |
 | `/api/organs/{id}/citation` | Zitationsangaben unter `citation`, einschließlich der Metadaten zur Datensatzversion und, falls vorhanden, BibTeX. |
@@ -125,6 +125,17 @@ Alle folgenden Pfade verwenden GET. Die aufgeführten Parameter stehen für öff
 | `/api/scores/{id}`, `/api/scores/{id}/assets/{asset_id}` | Metadaten zu Noten und Dateien, Formate und verfügbare Analysen. Verwenden Sie die angegebenen Zugangslinks für die Dateien. |
 | `/api/virtual-instruments`, `/api/virtual-instruments/status` | Katalog und Verfügbarkeit virtueller Instrumente. Filter: `q`, `producer`, `platform`, `access_category`, `license_category`, `catalog_status`, `country`, `granularity`, `independently_distributed`, `link_state`, `organ_link`, `limit`, `offset`. |
 | `/api/virtual-instruments/{id}` | Metadaten eines virtuellen Instruments und Bezüge zu Orgeln mit Angaben zur Art der Verknüpfung. |
+
+<a id="historical-instrument-status"></a>
+### Instrumentengeschichte
+
+`GET /api/organs?historical_status=partial_loss` findet Orgeln, bei denen der Verlust einzelner Bauteile belegt ist. Unter `/api/organs/MF06-JGKW-W/history` lässt sich etwa die ursprüngliche Ereignisangabe zur Hamburger Schnitger-Orgel mit dem Bericht über das erhaltene Pfeifenwerk vergleichen.
+
+Im Orgelkatalog und auf der Orgelkarte von POD 1.6.0 lässt sich jeweils ein Wert für `historical_status` wählen. `reported` erfasst alle Orgeln mit ergänzenden Belegen, `unreported` die übrigen. Beides lässt den heutigen Zustand offen. Weitere Filter sind `destruction` (Zerstörung), `loss` (Verlust), `partial_loss` (Teilverlust), `dismantling` (Abbau), `relocation` (Versetzung), `replacement` (Ersatz), `restoration` (Restaurierung) und `reconstruction` (Rekonstruktion). Jeder Datensatz zählt pro Filter einmal. Eine Orgel kann mehrere Kriterien erfüllen. Die Zerstörung einer Vorgängerorgel wird dem Nachfolgeinstrument nicht zugerechnet. Die früheren Filter `location_state=venue_report` und `without_venue_report` beziehen sich weiterhin auf die ursprünglichen sechs Einträge.
+
+Die Belege stehen im Orgeldatensatz unter `locationReadiness.venueReport.reports`, in der Orgelgeschichte und beim jeweiligen Ereignis unter `venueReport.reports`. Sie nennen den Gegenstand der Aussage, den Herausgeber, die Quelle und das Prüfdatum und enthalten eine zweisprachige Erläuterung. Bei unbekanntem Jahr steht im Feld `year` der Wert `null`. Zeitspannen bezeichnen die Projektdauer. `eventId` verweist auf eine Quellenangabe. Unter `contextEventIds` finden sich auch strittige Zuordnungen. Die ursprünglichen Ereignistypen und Quellenformulierungen bleiben erhalten. Die Koordinaten können auch frühere Standorte bezeichnen.
+
+Behalten Sie in Links zu gefilterten Kartenabfragen den Parameter `history_sha256` bei. Er kennzeichnet den Stand der ergänzenden Belege unabhängig von der POD-Version.
 
 Bei Standortwechseln filtert `route` mit `origin`, `destination`, `either` oder `both` nach dokumentierten Ausgangs- und Zielorten. `mapped` und `unresolved` filtern nach der Verfügbarkeit einer schematischen Kartenverbindung. `transferEndpoints` gruppiert Orte nach ihrer erfassten Rolle. Mit `q` lassen sich in einer Auswahl von Standortwechseln auch die Namen dieser Orte durchsuchen. Ein Ortslink bezeichnet den genannten Ort. Für die Kartenverbindung müssen beide Koordinaten den historischen Belegen zugeordnet sein.
 

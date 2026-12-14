@@ -72,6 +72,8 @@ def prepare(package, resources, output):
     resource_manifest = json.loads((ROOT/'resources/manifest.json').read_text())
     for name, entry in resource_manifest['files'].items():
         verify(output/'resources'/name, entry)
+    if any(entry['name'].endswith('research-runtime.tar.gz') for entry in manifest['files']):
+        subprocess.run([sys.executable, '-B', ROOT/'scripts/prepare_network.py', output], check=True)
     # Distribution entries define their family; do not infer it from filenames.
     files = {p.name:p for p in (artifacts/'semantic').rglob('*') if p.is_file()}
     for family in ['organs', 'entities']:

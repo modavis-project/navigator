@@ -1,0 +1,14 @@
+{
+  "connectionIndexSha256": "7c36fe62354b51568c05539dfa6b78d31d274088a954125294bff7bea7fa33f6",
+  "identityEvidenceSha256": "65cfc1e5366ab962a72b10297cbae900c3c9ece02d3ad61dfdb8de3e0b77cebb",
+  "links": 59094,
+  "policySha256": "09e939fc64a88595ddba0003731d8d32e4c2433a56798a7807b3efd7fd94ea0e",
+  "publicCoreSha256": "fba89816c5a02c268b559d2b356c712b01e0fd890a11973b8f8e39989506c67e",
+  "querySha256": "b016d9ec2afe983702066a8ee5b8c063e0b7cde7cae393a25aa7a3b5631ec7c9",
+  "readSnapshot": "78aad5c5258d89bc625553a1d1d06d1d6d5236acc798ab4143f1cd6ca26e001a",
+  "records": 11778,
+  "release": "1.6.0",
+  "researchIndexSha256": "8e63be638bd1ab218a8b52efa621fbf7d8c8219fbc6e56ae50cf2ed619aa7d63",
+  "schema": 1,
+  "sha256": "2196d747c85bc8fbf9ff002ab2b5aca376888b6beaa875d73eaad0730c46fedb"
+}

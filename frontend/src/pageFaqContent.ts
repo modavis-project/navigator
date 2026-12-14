@@ -54,6 +54,15 @@ const germanItems = {
   'Belegt eine Verbindungslinie zwischen Orgelbauern eine Zusammenarbeit?',
   'Prüfen Sie den gewählten Beziehungstyp. Er kann dieselben Orgeln, eine gemeinsame Beteiligung an einem dokumentierten Ereignis oder frühere und spätere Arbeiten bezeichnen. Angaben zur selben Orgel belegen weder Zusammenarbeit, Anstellung oder Ausbildung noch eine Werkstattnachfolge. Prüfen Sie die zugrunde liegenden Ereignisse und Hinweise zur Zuordnung, bevor Sie eine historische Aussage treffen.',
  ],
+ 'network-overview': [
+  'Wie finde ich die Orgeln, die zwei Werkstätten verbinden?',
+  'Suchen Sie in der Netzwerkübersicht nach einer Werkstatt. Wählen Sie eine verbundene Person oder Werkstatt in der Grafik oder der Liste aus und vergleichen Sie die Einträge. Prüfen Sie bei den einzelnen Orgeln, wer wann welche Arbeiten ausgeführt hat.',
+  'Beispiel mit Walcker öffnen',
+ ],
+ 'network-filter': [
+  'Warum verschwinden manche Linien?',
+  'Die Übersicht fasst viele Verbindungen zusammen. Vergrößern Sie einen Bereich oder suchen Sie nach einem Namen. Wenn Sie die Mindestzahl auf zwei erhöhen, entfallen Verbindungen, für die nur eine Orgel belegt ist.',
+ ],
  'network-counts': [
   'Warum zeigt das Diagramm weniger Verbindungen als die Gesamtzahl?',
   'Das Diagramm zeigt jeweils eine Seite der Verbindungen zur ausgewählten Person oder Organisation. Die zugehörige Tabelle mit Seitennavigation und der vollständige Netzwerkexport erschließen die gesamte Auswahl. Die Linienstärke gibt die angezeigte Anzahl wieder. Sie sagt nichts über die historische Bedeutung oder mögliche Beziehungen zwischen anderen Knoten aus.',
@@ -209,6 +218,7 @@ const germanSets = {
  omaro: 'OMARO-Referenz',
  vocabulary: 'Vokabular und Quellenwortlaut',
  networks: 'Netzwerke von Orgelbauern und Werkstätten',
+ connections: 'Verbindungen',
  workbench: 'Recherchewerkzeuge',
  'regional-stops': 'Registerbezeichnungen nach Standort laut Quelle',
  coverage: 'Abdeckung des Orgelkorpus',
@@ -285,6 +295,10 @@ export function pageFaq(pathname: string, organTab = 'overview'): FaqSet | null 
  if (path === '/vocab/reference') return set('published-vocabulary', 'Published vocabulary references', item('reference-kinds', 'Are model classes and properties vocabulary concepts?', 'SKOS concepts, schemes, model classes and properties are counted separately. Relationships such as domain, range or scheme membership are retained source statements; browsing them does not classify a POD organ.'), item('reference-source', 'Why is a definition or scheme missing?', 'The reader preserves the published graph. Missing definitions, labels and scheme membership remain unrecorded; a URI local name is explicitly marked when used as a heading. Source documentation and exact RDF evidence are available for further context.'), item('reference-citation', 'Which version and download should I cite?', 'Keep the collection version, original source URI, attribution, license and source Turtle checksum shown in the coverage disclosure. Original distributions retain their source bytes; the JSON reading view is a projection, not a new vocabulary release.'));
  if (path === '/vocab/omaro') return set('omaro', 'OMARO reference', omaro, omaroUnresolved, item('omaro-evidence', 'Do source assertions establish equivalence between concepts?', 'Inspect the relation, source and reference snapshot. A name, classification membership or source assertion has its own meaning and should not be treated as a stronger identity or equivalence claim. Definitions are available only where supplied in the reference evidence.'));
  if (path === '/vocab' || /^\/vocab\/[^/]+(?:\/[^/]+(?:\/[^/]+)?)?$/.test(path)) return set('vocabulary', 'Vocabulary and source wording', vocab, vocabLinks, citation);
+ if (path === '/connections') return set('connections', 'Connections',
+  item('network-overview', 'How do I find the organs that link two workshops?', 'Search for a workshop in the network overview. Select a connected person or workshop in the diagram or list and compare the records. Check each organ’s history to see who did what and when.', '/connections?focus=MDVS%3AENTY%3AHP7R-VT8E-E&type=actor&layer=shared&overview=focus', 'Try the Walcker example'),
+  item('network-filter', 'Why do some lines disappear?', 'The overview groups many connections together. Zoom in or search for a name. Raising the minimum to two hides links supported by a single organ.'),
+  network, identity);
  if (path === '/use-cases/builder-workshop-networks') return set('networks', 'Builder and workshop networks', network, networkCount, identity, source);
  if (path === '/use-cases/research-workbench') return set('workbench', 'Research workbench', compare, identity, exportEvidence, snapshots);
  if (path === '/use-cases/regional-organ-stop-names') return set('regional-stops', 'Organ stop names by documented location', termIdentity, item('regional-country', 'Do country patterns represent historical traditions?', 'The country groups describe source-listed locations in this data snapshot. They do not establish a historical workshop location, a commission’s destination or a representative sample of a regional tradition. Check coverage by source and the evidence for any historical interpretation.'), missing, snapshots);

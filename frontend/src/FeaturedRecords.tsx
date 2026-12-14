@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, BookOpen, Building2, FileMusic, History, MapPin, Music2, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowRight, BookOpen, Building2, FileMusic, History, MapPin, Music2, Network, UserRound, type LucideIcon } from "lucide-react";
 import { useUiLocale } from "./uiLocale";
 import "./FeaturedRecords.css";
 
@@ -40,6 +40,16 @@ const selection: Example[] = [
       { date: "1950–1961", label: ["Restoration by Kemper", "Restaurierung durch Kemper"] },
       { date: "1989–1993", label: ["Jürgen Ahrend reconstructs the case", "Jürgen Ahrend rekonstruiert das Gehäuse"] },
     ],
+  },
+  {
+    topic: "people", icon: Network,
+    title: ["Network overview", "Netzwerkübersicht"],
+    detail: [
+      "Which workshops are linked to Walcker? Compare two names to see which organs they have in common.",
+      "Welche Werkstätten werden bei denselben Orgeln wie Walcker genannt? Vergleichen Sie zwei Namen.",
+    ],
+    open: { label: ["Explore Walcker’s network", "Walckers Netzwerk erkunden"], href: "/connections?focus=MDVS%3AENTY%3AHP7R-VT8E-E&type=actor&layer=shared&overview=focus" },
+    related: { label: ["Whole network", "Gesamtes Netzwerk"], href: "/connections?overview=all" },
   },
   {
     topic: "evidence", icon: BookOpen,
@@ -92,8 +102,8 @@ const selection: Example[] = [
     topic: "people", icon: Building2,
     title: ["E. F. Walcker & Cie.", "E. F. Walcker & Cie."],
     detail: [
-      "Follow a workshop across many instruments. Look for opus numbers in the names recorded by different sources.",
-      "Folgen Sie den Verbindungen zwischen Werkstatt und Orgeln. In den Namensvarianten aus den Quellen finden sich auch Opusnummern.",
+      "Look for opus numbers in the workshop names recorded by different sources.",
+      "Suchen Sie in den Namensvarianten der Werkstatt nach Opusnummern.",
     ],
     open: { label: ["View the workshop", "Werkstatt ansehen"], href: "/organizations/HP7R-VT8E-E" },
     related: { label: ["Explore the workshop’s connections", "Verbindungen der Werkstatt erkunden"], href: "/connections?focus=MDVS%3AENTY%3AHP7R-VT8E-E&type=actor&layer=shared" },

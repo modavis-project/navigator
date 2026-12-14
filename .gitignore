@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 node_modules/
+/frontend/public/network/
 dist/
 .venv/
 __pycache__/

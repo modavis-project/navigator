@@ -70,6 +70,7 @@ services:
       dockerfile: frontend/Dockerfile
     ports: ['127.0.0.1:${NAVIGATOR_PORT:-8080}:80']
     volumes:
+      - ${NAVIGATOR_RUNTIME:?Run scripts/prepare.py first}/resources/web/network:/usr/share/nginx/html/network:ro
       - ${NAVIGATOR_RUNTIME:?Run scripts/prepare.py first}/resources/web/geolibre:/usr/share/nginx/html/geolibre:ro
       - ${NAVIGATOR_RUNTIME:?Run scripts/prepare.py first}/resources/web/data:/usr/share/nginx/html/data:ro
     depends_on:

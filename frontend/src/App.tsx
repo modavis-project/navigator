@@ -5114,7 +5114,7 @@ export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBoo
             </div>
           )}
           {!workspaceMode && <nav className="nav-list" aria-label={t("shell.primary", "Primary", "Hauptnavigation")}>
-            {PUBLIC_PRIMARY_SURFACES.filter((item) => surfaceAvailableForCapabilities(item.id, publicCapabilities) && (item.id !== "featured" || publicDatasetProfile) && (!publicDatasetProfile || !["use-cases", "docs"].includes(item.id))).map((item) => {
+            {PUBLIC_PRIMARY_SURFACES.filter((item) => surfaceAvailableForCapabilities(item.id, publicCapabilities) && (!publicDatasetProfile || !["use-cases", "docs"].includes(item.id))).map((item) => {
               const Icon = SURFACE_ICONS[item.id];
               return (
                 <a
@@ -5174,7 +5174,7 @@ export function App({ releaseBootstrap = null }: { releaseBootstrap?: ReleaseBoo
           {!workspaceMode && <details className="nav-group" open>
             <summary>{t("shell.collections", "Collections", "Sammlungen")}</summary>
             <div className="nav-list compact">
-              {PUBLIC_COLLECTION_SURFACES.filter((item) => surfaceAvailableForCapabilities(item.id, publicCapabilities)).map((item) => {
+              {PUBLIC_COLLECTION_SURFACES.filter((item) => surfaceAvailableForCapabilities(item.id, publicCapabilities) && (item.id !== "featured" || publicDatasetProfile)).map((item) => {
                 const Icon = SURFACE_ICONS[item.id];
                 return (
                   <a

@@ -57,3 +57,93 @@ test("comparison links keep separate event identities and point back to the same
   assert.equal(item.comparison.right[0].href,"/events/1");
   await assert.rejects(fetchNetwork(focus.id,{...view,snapshot:"old"},8,false),/409/);
 });
+
+const overview = { exports: {} };
+vm.runInNewContext(ts.transpileModule(
+  readFileSync(new URL("../src/overviewGraph.ts", import.meta.url), "utf8"),
+  {compilerOptions: {target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.CommonJS}},
+).outputText, overview);
+const {buildIndex, visibleGraph, normalise} = overview.exports;
+const indexFixture = {
+  nodes: Array.from({length:6}, (_, i) => ["A"+i, i%2, "Builder "+i, +(i===2), 8, i, 5-i, i===5?-1:0]),
+  edges: [[0,2,2],[0,3,7],[0,4,1],[1,2,4],[2,3,3],[2,4,1]],
+};
+
+test("a focal network includes lateral links, skips second-degree strangers and keeps identity flags", () => {
+  const idx=buildIndex(indexFixture);
+  const local=idx.around("MDVS:ENTY:A0");
+  assert.equal(local.focus,0);
+  assert.deepEqual(Array.from(local.nodes,n=>n.id).sort(),[0,2,3,4]);
+  assert.equal(local.nodes.find(n=>n.id===2).review,true);
+  assert.equal(local.edges.length,5);
+  const before=local.nodes.find(n=>n.id===2);
+  const atTwo=visibleGraph(local,2);
+  assert.equal(atTwo.nodes.length,3);
+  assert.equal(atTwo.edges.length,3);
+  assert.equal(atTwo.degree.get(2),2);
+  assert.equal(atTwo.nodes.find(n=>n.id===2).x,before.x);
+  assert.equal(visibleGraph(local,10).nodes.length,1);
+  assert.equal(visibleGraph(local,1).edges.length,5);
+  assert.equal(idx.around("bad"),undefined);
+  assert.equal(idx.around("MDVS:ENTY:A5").nodes.length,1);
+  assert.equal(idx.all.nodes.length,6);
+  assert.equal(visibleGraph(idx.all,1).nodes.length,5);
+  assert.equal(visibleGraph(idx.all,2).edges.length,4);
+  assert.equal(normalise(" GROẞ & Mühleisen"),"gross muhleisen");
+});
+
+test("inconsistent network inputs fail before display", () => {
+  for (const invalid of [[0,2,2],[2,1,1],[3,3,1],[1,9,1],[1,3,0]]) {
+    assert.throws(()=>buildIndex({...indexFixture,edges:[...indexFixture.edges,invalid]}),/Invalid pair/);
+  }
+  assert.throws(()=>buildIndex({...indexFixture,edges:[]}),/Invalid builder/);
+});
+
+test("large networks keep every direct neighbour, including records beyond the page limit", () => {
+  const n=3000;
+  const graph=buildIndex({
+    nodes:Array.from({length:n+1},(_,i)=>["N"+i,i%2,"Builder "+i,0,1,i,0,i%5]),
+    edges:Array.from({length:n},(_,i)=>[0,i+1,1]),
+  }).around("MDVS:ENTY:N0");
+  assert.equal(graph.edges.length,n);
+  assert.equal(graph.nodes.length,n+1);
+  assert.equal(new Set(graph.nodes.map(row=>[row.x,row.y].join())).size,n+1);
+});
+
+test("the overview accepts another host only with matching data and query versions", async () => {
+  const script = ts.transpileModule(
+    readFileSync(new URL("../src/overviewWorker.ts", import.meta.url), "utf8"),
+    {compilerOptions: {target:ts.ScriptTarget.ES2022, module:ts.ModuleKind.CommonJS}},
+  ).outputText;
+  const {sha256, records, links, ...meta} =
+    JSON.parse(readFileSync(new URL("../src/overviewManifest.json", import.meta.url), "utf8"));
+  const bytes = new TextEncoder().encode(JSON.stringify({meta,...indexFixture}));
+  const pin = {...meta, records:indexFixture.nodes.length, links:indexFixture.edges.length,
+    sha256:Buffer.from(await crypto.subtle.digest("SHA-256",bytes)).toString("hex")};
+  for (const [reader, live, expected] of [
+    [meta.readSnapshot, null, null],
+    ["another origin", meta, null],
+    ["another origin", {...meta,querySha256:"changed"}, "failed"],
+    [undefined, {...meta,connectionIndexSha256:"changed"}, "failed"],
+  ]) {
+    const replies = [], requests = [];
+    const self = {postMessage:reply => replies.push(reply)};
+    vm.runInNewContext(script, {
+      exports:{}, self, TextDecoder, URLSearchParams, crypto,
+      require: name=>name === "./overviewGraph" ? overview.exports : {default:pin},
+      fetch: async path => {
+        requests.push(path);
+        if (path.startsWith("/network/")) return new Response(bytes);
+        return Response.json(live);
+      },
+    });
+    await self.onmessage({data:{key:"",reader}});
+    assert.equal(replies[0].error,expected);
+    if (!expected) await self.onmessage({data:{key:"MDVS:ENTY:A0",reader}});
+    assert.deepEqual(requests.filter(path=>path.startsWith("/network/")),
+      ["/network/builder-network-"+pin.sha256+".json"]);
+    const verification = requests.filter(path=>path.startsWith("/api/"));
+    assert.equal(verification.length,live ? 1 : 0);
+    if (live) assert.equal(new URL(verification[0],"https://example.org").searchParams.get("limit"),"1");
+  }
+});

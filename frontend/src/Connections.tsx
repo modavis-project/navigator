@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, ChevronLeft, ChevronRight, Copy, Download, FolderPlus, List, Maximize2, Network, Search } from "lucide-react";
 import { fetchEntitySearch, type EntitySearchResult } from "./api";
 import { ConnectionCanvas } from "./ConnectionCanvas";
@@ -12,7 +12,46 @@ import { buckets, connectionsHref, fetchNetwork, isNetwork, networkModes, readSe
 import type { GraphFocus, GraphEvidence } from "./connectionTypes";
 import "./connections.css";
 
+const NetworkOverview = lazy(() => import("./NetworkOverview"));
 const size = 8;
+const overviewOpen = () => ["all","focus"].includes(new URLSearchParams(location.search).get("overview") || "");
+
+function OverviewEntry({de,reader,actor}:{de:boolean;reader?:string;actor?:string}) {
+  const [open,setOpen]=useState(overviewOpen);
+  const trigger=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    function pop(){
+      const visible=overviewOpen();
+      setOpen(visible);
+      if(!visible && open) requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));
+    }
+    window.addEventListener("popstate",pop);
+    return ()=>window.removeEventListener("popstate",pop);
+  },[open]);
+  function show(){
+    const url=new URL(location.href);
+    url.searchParams.set("overview",actor?"focus":"all");
+    history.pushState({...history.state,networkDialog:true},"",url);
+    setOpen(true);
+  }
+  function close(){
+    if(history.state?.networkDialog){ history.back();return; }
+    const url=new URL(location.href);
+    for(const k of ["overview","center","mark","pair","minimum","camera","lines","edition","lookup","unlinked"])
+      url.searchParams.delete(k);
+    history.replaceState(history.state,"",url);
+    setOpen(false);
+    requestAnimationFrame(()=>trigger.current?.focus({preventScroll:true}));
+  }
+  return <>
+    <button className="cn-overview" ref={trigger} aria-haspopup="dialog" onClick={show}>
+      <Network size={18}/>{de?"Netzwerkübersicht":"Network overview"}
+    </button>
+    {open && <Suspense fallback={<span role="status">{de?"Netzwerk wird geladen …":"Loading network…"}</span>}>
+      <NetworkOverview de={de} reader={reader} actor={actor} close={close}/>
+    </Suspense>}
+  </>;
+}
 const samples = [
   ["Johann Andreas Silbermann", "8Z9J-A25M-M", "actor", "shared", "Builders with shared organs", "Orgelbauer an denselben Instrumenten"],
   ["E. F. Walcker & Cie.", "HP7R-VT8E-E", "actor", "organs", "Search a large workshop catalogue", "Eine umfangreiche Werkliste durchsuchen"],
@@ -213,8 +252,8 @@ export function ConnectionGraph({focus,de,large=false,reader}:GraphProps) {
     return ()=>window.removeEventListener("popstate",pop);
   },[large,focus.id]);
   useEffect(()=>{
-    if(input.trim()===s.q)return;
-    const timer=setTimeout(()=>filter({q:input.trim()}),280);
+    if(input.trim()===s.q || (large && overviewOpen()))return;
+    const timer=setTimeout(()=>{ if(!large || !overviewOpen()) filter({q:input.trim()}); },280);
     return ()=>clearTimeout(timer);
   },[input,s]);
   useEffect(()=>{
@@ -229,7 +268,7 @@ export function ConnectionGraph({focus,de,large=false,reader}:GraphProps) {
     return ()=>controller.abort();
   },[key]);
   useEffect(()=>{
-    if(large && data && location.pathname+location.search!==href) history.replaceState(history.state,"",href);
+    if(large && data && !overviewOpen() && location.pathname+location.search!==href) history.replaceState(history.state,"",href);
   },[large,href,data]);
   function select(id:string){
     change({selected:id});
@@ -333,6 +372,11 @@ export function ConnectionGraph({focus,de,large=false,reader}:GraphProps) {
       </div>}
       {note && <p className="cn-method">{note}</p>}
       <SelectionActions key={href} href={href} data={data} focus={focus} layer={label} de={de} rows={rows}/>
+      {focus.type==="actor" && s.layer==="organs" && <div className="cn-row cn-refs">
+        <a className="cn-open" href={"/organs?builder="+encodeURIComponent(focus.id)}>
+          <BookOpen size={16} aria-hidden="true"/>{de?"Alle zugeordneten Orgeln im Katalog ansehen":"Browse all linked organs in the catalogue"}
+        </a>
+      </div>}
       {network && <div className="cn-row cn-refs">
         <a href={story}>{de?"Orgelbau und Werkstätten":"Builder and workshop networks"}</a>
         <a href={"/use-cases/research-workbench?view=occurrences&actor="+encodeURIComponent(focus.id)}>{de?"Zuschreibungen prüfen":"Review attributions"}</a>
@@ -369,7 +413,10 @@ export default function ConnectionsPage({reader}:{reader?:string}) {
         <p className="eyebrow">{focus?.kind || (de?"Forschung":"Research")}</p>
         <h1>{focus?.label || title}</h1>
       </div>
+      <div className="cn-row">
+      <OverviewEntry de={de} reader={reader} actor={type==="actor"?focus?.id || id || undefined:undefined}/>
       {focus && <a href={focus.href}>{de?"Zum Eintrag":"Open record"} <ArrowRight size={15}/></a>}
+      </div>
     </header>
     {!id ? <>
       <p>{de?"Wählen Sie einen Ausgangspunkt. Vergleichen Sie die Arbeit zweier Orgelbauer oder folgen Sie den Quellen zu einem Instrument.":"Choose a starting point. Compare two builders’ work or trace the sources for an instrument."}</p>

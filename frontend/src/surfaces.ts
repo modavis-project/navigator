@@ -89,7 +89,6 @@ export const SECTION_PATHS: Record<MainSection, string> = {
 export const SURFACES: SurfaceDefinition[] = [
   { id: "explore", path: SECTION_PATHS.explore, label: "Explore", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "connections", path: SECTION_PATHS.connections, label: "Connections", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "direct_link", directLink: true, endpointSensitivity: "public_read" },
-  { id: "featured", path: SECTION_PATHS.featured, label: "Featured records", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "pod-explorer", path: SECTION_PATHS["pod-explorer"], label: "Explore the POD", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "use-cases", path: SECTION_PATHS["use-cases"], label: "Use Cases", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "organs", path: SECTION_PATHS.organs, label: "Organs", group: "public", requiredRole: "public", defaultDepth: "public_summary", visibility: "primary_nav", directLink: true, endpointSensitivity: "public_read" },
@@ -108,6 +107,7 @@ export const SURFACES: SurfaceDefinition[] = [
   { id: "temperaments", path: SECTION_PATHS.temperaments, label: "Tuning systems", group: "collections", requiredRole: "public", defaultDepth: "public_summary", visibility: "secondary_nav", directLink: true, endpointSensitivity: "public_read" },
   { id: "models", path: SECTION_PATHS.models, label: "3D Models", group: "collections", requiredRole: "public", defaultDepth: "public_summary", visibility: "hidden", directLink: true, endpointSensitivity: "public_read" },
   { id: "vmi", path: SECTION_PATHS.vmi, label: "Virtual Instruments", group: "collections", requiredRole: "public", defaultDepth: "public_summary", visibility: "secondary_nav", directLink: true, endpointSensitivity: "public_read" },
+  { id: "featured", path: SECTION_PATHS.featured, label: "Featured records", group: "collections", requiredRole: "public", defaultDepth: "public_summary", visibility: "secondary_nav", directLink: true, endpointSensitivity: "public_read" },
 
   { id: "me-contributions", path: SECTION_PATHS["me-contributions"], label: "My Contributions", group: "user", requiredRole: "registered", defaultDepth: "user_contribution", visibility: "secondary_nav", directLink: true, endpointSensitivity: "registered_user" },
   { id: "me-saved", path: SECTION_PATHS["me-saved"], label: "Saved", group: "user", requiredRole: "registered", defaultDepth: "user_contribution", visibility: "secondary_nav", directLink: true, endpointSensitivity: "registered_user" },

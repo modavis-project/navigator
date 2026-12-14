@@ -9,6 +9,7 @@ const contexts = [
   ["/vocab/reference"],
   ["/vocab/omaro"],
   ["/vocab"],
+  ["/connections"],
   ["/use-cases/builder-workshop-networks"],
   ["/use-cases/research-workbench"],
   ["/use-cases/regional-organ-stop-names"],
@@ -58,8 +59,8 @@ test("all FAQ questions, answers and context labels resolve in both locales with
       if (original.link) assert.notEqual(item.link.label, original.link.label, item.id);
     }
   }
-  assert.equal(setIds.size, 29);
-  assert.equal(itemIds.size, 48);
+  assert.equal(setIds.size, 30);
+  assert.equal(itemIds.size, 50);
 });
 
 test("German FAQ preserves original register wording and contextual specification terms", () => {

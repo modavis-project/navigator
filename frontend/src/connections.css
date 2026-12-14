@@ -126,3 +126,12 @@
   .cn-chooser {padding:.8rem}
   .cn-inspector {padding:.8rem}
 }
+
+.cn-overview {
+  display:inline-flex; align-items:center; justify-content:center; gap:.5rem;
+  background:#165747; color:#fff; cursor:pointer; padding:.6rem .9rem;
+  border:1px solid #165747; border-radius:.55rem; min-height:44px;
+  font:inherit; font-weight:650;
+}
+.cn-overview:hover {background:#123e34}
+.cn-overview:focus-visible {outline:3px solid #ac5811;outline-offset:3px}

@@ -7,6 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
 import { localizePageFaq, pageFaq } from "../src/pageFaqContent.ts";
+import { PUBLIC_COLLECTION_SURFACES, PUBLIC_PRIMARY_SURFACES } from "../src/surfaces.ts";
 import { publicPageLabel, relatedApplicationNames } from "../src/uiLabels.ts";
 import { testUiLocale } from "./ui-locale-test-support.mjs";
 import { LoadingContent, UpdatingContent } from "./loading-content-test-support.mjs";
@@ -426,6 +427,13 @@ test("each Connoisseur catalogue row links to its own distributor product and SK
   }
 });
 
+test("Featured records is the last collection and appears only once in navigation", () => {
+  const collections = PUBLIC_COLLECTION_SURFACES.map(item => item.id);
+  assert.equal(collections.at(-1), "featured");
+  assert.equal(collections.filter(id => id === "featured").length, 1);
+  assert.ok(!PUBLIC_PRIMARY_SURFACES.some(item => item.id === "featured"));
+});
+
 test("featured records have localised headings, links and shareable topic selections", () => {
   for (const [locale, title] of [["en", "Featured records"], ["de", "Ausgewählte Einträge"]]) {
     const ui = testUiLocale(locale);
@@ -436,11 +444,11 @@ test("featured records have localised headings, links and shareable topic select
     assertPageHeading(all, title);
     assert.equal(publicPageLabel(ui.t, "/featured", "featured", "Featured records"), title);
     assert.equal(page("?topic=unknown"), all);
-    const links = html => Array.from(html.matchAll(/href="([^"]+)"/g), match => match[1]);
+    const links = html => Array.from(html.matchAll(/href="([^"]+)"/g), match => match[1].replaceAll("&amp;", "&"));
     const destinations = links(all);
     assert.ok(destinations.length >= 16);
     assert.equal(new Set(destinations).size, destinations.length);
-    assert.ok(destinations.every(url => /^\/(organs|events|people|organizations|areas|historical-places|temperaments|virtual-instruments|scores|vocab)\//.test(url) || /^\/connections\?focus=MDVS%3AENTY%3A/.test(url)));
+    assert.ok(destinations.every(url => /^\/(organs|events|people|organizations|areas|historical-places|temperaments|virtual-instruments|scores|vocab)\//.test(url) || /^\/connections\?focus=MDVS%3AENTY%3A/.test(url) || url === "/connections?overview=all"));
     const topics = ["history", "evidence", "people", "places", "music"];
     const filtered = topics.map(topic => page("?topic=" + topic));
     assert.deepEqual(filtered.flatMap(links).sort(), destinations.sort());
@@ -450,6 +458,9 @@ test("featured records have localised headings, links and shareable topic select
     assert.doesNotMatch(filtered[0], /BWV 644/);
     assert.match(filtered[1], /S31R-NHKY-Y\?tab=specification/);
     assert.match(filtered[2], /Andreas Silbermann/);
+    assert.match(filtered[2], locale === "de" ? /Netzwerkübersicht/ : /Network overview/);
+    assert.ok(links(filtered[2]).includes("/connections?overview=all"));
+    assert.ok(links(filtered[2]).includes("/connections?focus=MDVS%3AENTY%3AHP7R-VT8E-E&type=actor&layer=shared&overview=focus"));
     assert.match(filtered[3], /Kitzingen/);
     assert.match(filtered[4], /BWV 644/);
     assert.match(filtered[4], locale === "de" ? /Virtuelles Instrument/ : /Virtual instrument/);

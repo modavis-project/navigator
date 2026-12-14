@@ -14,7 +14,7 @@ for (const path of ['/organs/5YAY-AGY9-9', '/people/8Z9J-A25M-M']) {
   await p.goto(base + path);
   const entry = p.locator('.connection-entry:visible').first();
   await entry.locator('summary').first().click();
-  const link = entry.locator('a.cn-open');
+  const link = entry.locator('.cn-top a.cn-open');
   await link.waitFor();
   const contrast = () => link.evaluate(element => {
     const luminance = color => {
@@ -31,6 +31,26 @@ for (const path of ['/organs/5YAY-AGY9-9', '/people/8Z9J-A25M-M']) {
   assert(await contrast() >= 4.5, 'Explorer link hover contrast on ' + path);
 }
 checks.push('Explorer links remain legible on instrument and person pages');
+await p.goto(base + '/featured');
+const overviewLink = p.locator('a[href*="overview=focus"]').first();
+await overviewLink.click();
+const overview = p.getByRole('dialog', { name: 'Network overview' });
+await overview.locator('.no-summary').filter({ hasText: '4,863 links' }).waitFor();
+await overview.getByRole('searchbox').fill('Steinmeyer');
+await overview.locator('.no-list button').filter({ hasText: /Steinmeyer.*27 shared/ }).first().click();
+const comparison = await overview.getByRole('link', { name: 'Compare shared organs' }).getAttribute('href');
+assert.equal(new URL(comparison, base).searchParams.get('other'), 'MDVS:ENTY:KP39-2XJS-S');
+await overview.getByRole('button', { name: 'All builders' }).click();
+await overview.locator('.no-summary').filter({ hasText: '59,094 links' }).waitFor();
+await overview.getByLabel('Minimum shared organs').selectOption('5');
+await overview.locator('.no-summary').filter({ hasText: '2,147 / 59,094 links' }).waitFor();
+await overview.getByRole('button', { name: 'Full screen' }).click();
+await overview.getByRole('button', { name: 'Exit full screen' }).click();
+assert(await overview.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+await overview.getByRole('button', { name: 'Close network' }).click();
+await overview.waitFor({state: 'detached'});
+checks.push('Featured network opens in a dialog, compares records and filters the full builder index');
+
 await p.goto(base+'/use-cases/builder-workshop-networks?actor=W8AZ-2EJP-P&network=yes');const net=p.getByRole('region',{name:'Interactive builder network'});await net.getByText('1–8 of 163 connections',{exact:true}).waitFor();await p.waitForFunction(()=>new URLSearchParams(location.search).has('assessment'));assert.equal(await net.locator('tbody tr').count(),8);checks.push('Focal network displays eight of 163 connections with explicit scope');
 if(width>650){await net.locator('.conn-node').first().focus();await p.keyboard.press('Enter')}else await net.locator('tbody .rx-text-button').first().click();await net.locator('.rx-peer').waitFor();await net.locator('.rx-peer').getByRole('link',{name:'Inspect supporting records'}).waitFor();checks.push('Keyboard or accessible list selection reveals supporting evidence');await p.screenshot({path:out+'/'+name+'-network.png'});
 const oldActor=new URL(p.url()).searchParams.get('actor');await net.locator('.rx-peer').getByRole('button',{name:'Explore this actor’s network'}).click();await p.waitForFunction(a=>new URLSearchParams(location.search).get('actor')!==a,oldActor);await net.locator('tbody').waitFor();await p.goBack();await net.getByText('1–8 of 163 connections',{exact:true}).waitFor();assert.equal(new URL(p.url()).searchParams.get('actor'),oldActor);checks.push('Changing focal actor and browser Back preserve the network');
@@ -38,5 +58,5 @@ await net.getByRole('button',{name:'Next',exact:true}).click();await net.getByTe
 await net.getByLabel('Network connection type').selectOption('later');await net.getByText('1–8 of 93 connections',{exact:true}).waitFor();const edges=await api('/api/research-exploration/network?actor=W8AZ-2EJP-P&mode=later');assert(edges.items.every(x=>x.directed&&x.from==='MDVS:ENTY:W8AZ-2EJP-P'));const evidence=new URL(edges.items[0].evidenceHref,base);assert.equal(evidence.searchParams.get('section'),'sequences');checks.push('Directed layer links correctly ordered event-sequence evidence');
 await net.getByLabel('Network connection type').selectOption('joint');await net.getByText('No qualifying connections for this layer.',{exact:false}).waitFor();checks.push('Empty joint-event layer does not fabricate a connection');
 await p.goto(base+'/use-cases/builder-workshop-networks?actor=CSNN-RJ5H-H&network=yes&networkMode=joint');await net.locator('tbody tr').first().waitFor();assert.equal((await net.locator('tbody td').first().innerText()),'2');checks.push('Real joint-event canary retains two source event assertions');
-await p.goto(base+'/use-cases/builder-workshop-networks?actor=F4A2-9CQ6-6&network=yes');await net.getByText('The focal actor has unresolved identity evidence.',{exact:false}).waitFor();const nh=await net.getByRole('link',{name:'Download all connections in this layer · JSON'}).getAttribute('href');const nx=await api(nh);assert(nx.completeSelection&&nx.items.length===224&&nx.focus.identityNotes.length);checks.push('Unresolved actor evidence stays explicit; complete network export includes all 224 peers');
+await p.goto(base+'/use-cases/builder-workshop-networks?actor=F4A2-9CQ6-6&network=yes');await net.getByText('The selected builder’s identity remains unresolved.',{exact:false}).waitFor();const nh=await net.getByRole('link',{name:'Download all connections in this layer · JSON'}).getAttribute('href');const nx=await api(nh);assert(nx.completeSelection&&nx.items.length===224&&nx.focus.identityNotes.length);checks.push('Unresolved actor evidence stays explicit; complete network export includes all 224 peers');
 assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);results.push({browser:name,width,checks});console.log(name,checks.length,'checks passed');}finally{await b.close()}}fs.writeFileSync(out+'/browser.json',JSON.stringify({status:'passed',results},null,2)+'\n')}catch(e){fs.writeFileSync(out+'/browser.json',JSON.stringify({status:'failed',results,error:String(e)},null,2)+'\n');throw e}})().catch(e=>{console.error(e);process.exit(1)});

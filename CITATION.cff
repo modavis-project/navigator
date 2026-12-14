@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "Cite this software and the exact POD dataset version used in your research."
 type: software
 title: "MODAVIS Navigator"
-version: 1.0.0
-date-released: 2026-09-09
+version: 1.1.0
+date-released: 2026-12-14
 repository-code: "https://github.com/modavis-project/navigator"
 url: "https://navigator.modavis.org"
 abstract: "Research application for the Pipe Organ Dataset, developed as part of the MODAVIS PhD project."

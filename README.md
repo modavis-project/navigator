@@ -6,12 +6,16 @@ organs, builders, documented events, specifications, places, virtual instruments
 and vocabulary, and follow each record back to its evidence.
 
 [Live application](https://navigator.modavis.org) · [Installation](docs/INSTALLATION.md) ·
-[Research methods](docs/RESEARCH.md) · [Releases](CHANGELOG.md)
+[Research methods](docs/RESEARCH.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/modavis-project/navigator/releases)
 
-**Navigator 1.0.0** accompanies **POD 1.6.0**. These are independent versions:
-updating the application does not rename or alter a dataset release. This repository
+**[Navigator 1.1.0](https://github.com/modavis-project/navigator/releases/tag/v1.1.0)** works with **POD 1.6.0**.
+The software and dataset are versioned separately. This repository
 contains the public application and its reproducible setup, with a read-only database
 connection. POD data is distributed separately through Zenodo.
+
+See [Featured records](https://navigator.modavis.org/featured) for examples or
+read how to [explore the builder network](docs/RESEARCH.md#network-overview)
+and check the organ records behind each link.
 
 ## Run locally
 
@@ -24,7 +28,7 @@ restored database and container builds, in addition to retained downloads.
 Linux and macOS are supported; Windows users can use WSL2.
 
 1. Clone this repository and record the commit with `git rev-parse HEAD`.
-   To reproduce the original software release, check out `v1.0.0`.
+   Check out `v1.1.0` to reproduce this release.
 2. Obtain the matching POD files and the Navigator resources attachment as described
    in [Installation](docs/INSTALLATION.md).
 3. Prepare a new runtime directory, then start the application:

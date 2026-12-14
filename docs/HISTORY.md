@@ -1,6 +1,6 @@
 # Historical releases
 
-POD 1.6.0 and Navigator 1.0.0 reproduce the current corpus. Earlier POD versions
+POD 1.6.0 and Navigator 1.1.0 reproduce the current corpus. Earlier POD versions
 have their own databases, manifests, distribution files and renderer bindings.
 The current database must never be relabeled as an earlier release.
 

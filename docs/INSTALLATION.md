@@ -1,7 +1,7 @@
 # Installation
 
 Record the application commit for a reproducible installation. Use the
-`v1.0.0` tag to reproduce the original software release. The application expects PostgreSQL 15 and the files listed in
+`v1.1.0` tag to reproduce this software release. The application expects PostgreSQL 15 and the files listed in
 `releases/pod-1.6.0.json`. Neither a small SQLite convenience profile nor the
 semantic exports alone can replace the public PostgreSQL projection.
 
@@ -19,12 +19,12 @@ Alternatively, supply the same verified package locally. The manifest includes t
 dump, public core, inherited identifier ledger, research runtime, four complete
 semantic archives and the database/distribution manifests.
 
-The software release supplies `navigator-1.0.0-resources.tar.gz` containing the
-pinned GeoLibre web runtime, public story snapshots, OMARO reader resources and
+Navigator 1.1.0 reuses the [resources archive from 1.0.0](https://github.com/modavis-project/navigator/releases/download/v1.0.0/navigator-1.0.0-resources.tar.gz).
+It contains the pinned GeoLibre web runtime, public story snapshots, OMARO reader resources and
 coverage index used by the application. Its hash is in `resources/archive.json`;
 every unpacked file is listed in `resources/manifest.json`.
 
-For a private GitHub repository, authenticate with GitHub CLI and run:
+The GitHub CLI can download the archive directly.
 
 ```bash
 gh release download v1.0.0 --repo modavis-project/navigator \
@@ -36,6 +36,25 @@ rejects unsafe archive entries, uses a new output directory and writes a private
 `.env` containing newly generated local passwords. It leaves downloaded files
 unchanged. Preserve `.env` with the database volume: changing the environment does
 not change a password inside an already initialized database.
+
+## Upgrade an existing POD 1.6.0 installation
+
+Keep the existing Compose project name, database volume, runtime and
+`.env`. Record the previous tag or commit before switching to `v1.1.0`.
+Use the same runtime directory as `NAVIGATOR_RUNTIME` in your `.env`.
+Prepare the [network overview](NETWORK_OVERVIEW.md) once before starting the new containers.
+
+```bash
+python3 scripts/prepare_network.py /path/to/runtime
+```
+
+This command reads the installed research index and writes two small
+files under `resources/web/network/`. It verifies the complete network
+before writing. Fresh installations run this step automatically.
+If the [identifier lookup index](#identifier-lookup-index) is missing,
+prepare it as described below. Keep the existing database and downloaded
+POD files. To roll back, check out the previous commit and rebuild with
+the same Compose project and `.env`.
 
 ## Start and verify
 

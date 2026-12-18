@@ -69,7 +69,7 @@
   flex: 1 1 14rem;
 }
 
-.historical-era-dates output {
+.historical-era-date-value {
   color: #34574c;
   font-variant-numeric: tabular-nums;
   font-weight: 650;

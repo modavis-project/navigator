@@ -406,7 +406,7 @@ export function HistoricalGeographyMap() {
           "In diesem Zeitraum stehen keine belegten Grenzstände zur Verfügung.")}</p>}
         {region && <p className="historical-era-scope"><ScopeDescription region={region} /></p>}
         {dates.length > 0 && <div className="historical-era-dates">
-          <label>{t("map.era.dateSlider", "Boundary timeline", "Zeitleiste der Grenzen")}{sliderSlice && <output>{dateTitle(sliderSlice)}</output>}
+          <label>{t("map.era.dateSlider", "Boundary timeline", "Zeitleiste der Grenzen")}{sliderSlice && <span className="historical-era-date-value" aria-hidden="true">{dateTitle(sliderSlice)}</span>}
             <input type="range" min={0} max={dates.length - 1} step={1} value={selectedIndex}
               disabled={dates.length < 2}
               aria-valuetext={sliderSlice ? dateTitle(sliderSlice) : undefined}

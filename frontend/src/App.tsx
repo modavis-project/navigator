@@ -1,3 +1,4 @@
+import type { MapSiteGroupMember } from "./mapSiteDrawer";
 import { EmptyState, Metric, Pill, SectionHead } from "./catalogPresentation";
 import { EVENT_PAGE_SIZE, LITERATURE_PAGE_SIZE, loadCataloguePage, ORGAN_PAGE_SIZE, PERSON_PAGE_SIZE, SCORE_PAGE_SIZE } from "./catalogueFirstPage";
 import { formatDateTime, formatFieldValue, formatInteger, friendlyLabel } from "./formatting";
@@ -24588,6 +24589,8 @@ function EventProvenanceChain({ item }: { item: Record<string, unknown> }) {
   );
 }
 
+const HistoricalGeographyMap = lazy(() => import("./historicalMapMode").then(module => ({ default: module.HistoricalGeographyMap })));
+
 function MapSection({
   canReadLocalMap,
   publicProjection = false,
@@ -24619,6 +24622,16 @@ function MapSection({
   const mapParams = new URLSearchParams(window.location.search);
   const movementSimulation = canReadLocalMap && mapParams.get("simulation") === "movement";
   const eventMode = mapParams.get("mode") === "events";
+  const historicalTitle = t("map.era.mode", "Historical geography", "Historische Geografie");
+  if (publicProjection && mapParams.get("mode") === "historical") {
+    return <section className="entity-section" id="map" tabIndex={-1}>
+      <SectionHead headingLevel={1} eyebrow={t("map.eyebrow", "Map", "Karte")} title={historicalTitle}
+        detail={<a href="/map">{t("map.heading", "Mapped organ locations", "Kartierte Orgelstandorte")}</a>} />
+      <Suspense fallback={<LoadingContent kind="article" label={t("map.era.manifestLoading", "Loading historical coverage…", "Historische Abdeckung wird geladen …")} />}>
+        <HistoricalGeographyMap />
+      </Suspense>
+    </section>;
+  }
   return (
     <section className="entity-section" id="map" tabIndex={-1}>
       <SectionHead
@@ -24627,6 +24640,7 @@ function MapSection({
         title={eventMode ? t("map.relocationHeading", "Documented organ relocations", "Dokumentierte Orgelverlegungen") : t("map.heading", "Mapped organ locations", "Kartierte Orgelstandorte")}
         detail={showQueue ? `${explore?.counts.georeferencingBacklog ?? 0} organ page${explore?.counts.georeferencingBacklog === 1 ? "" : "s"} need coordinates` : movementSimulation ? "ARTIFICIAL relocation simulation · local-restricted" : eventMode ? "Source-documented endpoints with qualified coordinates" : canReadLocalMap ? "Local-restricted Localizer diagnostics" : t("map.precisionNote", "Recorded sites and coordinate precision", "Erfasste Standorte mit Angabe der Koordinatengenauigkeit")}
       />
+      {publicProjection && <div className="movement-event-links"><a href="/map?mode=historical">{historicalTitle}</a></div>}
       {publicProjection && !eventMode && <Suspense fallback={null}><AreaLookup /></Suspense>}
       <div className={`map-layout ${showQueue ? "has-queue" : "map-only"}`}>
         <MapPreview
@@ -24654,97 +24668,6 @@ function MapSection({
         )}
       </div>
     </section>
-  );
-}
-
-type MapSiteGroupMember = {
-  venueReport?: VenueEvidence;
-  organMdvsId: string;
-  organCode?: string;
-  title: string;
-  builder?: string;
-  dateLabel?: string;
-  sourceRecordId?: string;
-  locationMdvsId?: string;
-  locationLabel?: string;
-  placeUrl?: string;
-  navigatorUrl: string;
-  specification: {
-    manuals?: string | number;
-    stops?: string | number;
-    manualSummary?: string;
-    keyAction?: string;
-    stopAction?: string;
-    windchests?: string;
-  };
-  lifecycle: {
-    state: string;
-    label: string;
-    year?: number;
-    sourceBacked: boolean;
-    relationBacked?: boolean;
-    relation?: string;
-    relatedOrganMdvsId?: string;
-    relatedOrganUrl?: string;
-  };
-};
-
-function MapSiteMemberLink({
-  member,
-  primary = false,
-}: {
-  member: MapSiteGroupMember;
-  primary?: boolean;
-}) {
-  const { t } = useUiLocale();
-  const identityLabel = [member.dateLabel, member.builder && t("map.member.builder",
-    "Associated builder · {name}", "Zugeordneter Orgelbauer · {name}", { name: member.builder })]
-    .filter(Boolean)
-    .join(" · ");
-  const specificationLabels = [
-    member.specification.manualSummary,
-    !member.specification.manualSummary && member.specification.manuals
-      ? `${member.specification.manuals} manual${String(member.specification.manuals) === "1" ? "" : "s"}`
-      : "",
-    !member.specification.manualSummary && member.specification.stops
-      ? `${member.specification.stops} stops`
-      : "",
-    member.specification.keyAction
-      ? `${member.specification.keyAction} key action`
-      : "",
-    member.specification.stopAction
-      ? `${member.specification.stopAction} stop action`
-      : "",
-  ].filter(Boolean) as string[];
-  return (
-    <article
-      className={`${primary ? "map-site-group-primary-link " : ""}map-site-member-card`}
-    >
-      <span className="map-site-member-heading">
-        <strong><a href={member.navigatorUrl}>{identityLabel || member.title}</a></strong>
-        <i className={`map-site-member-lifecycle is-${member.lifecycle.state}`}>
-          {member.lifecycle.label}
-        </i>
-      </span>
-      {identityLabel && <span className="map-site-member-venue"><a href={member.navigatorUrl}>{member.title}</a></span>}
-      <VenueReport compact evidence={member.venueReport} />
-      {member.locationLabel && (
-        <span className="map-site-member-venue">
-          {member.placeUrl ? <a href={member.placeUrl}>{member.locationLabel}</a> : member.locationLabel}
-        </span>
-      )}
-      {specificationLabels.length > 0 && (
-        <span className="map-site-member-specification" aria-label="Instrument specification">
-          {specificationLabels.map((label) => <em key={label}>{label}</em>)}
-        </span>
-      )}
-      <small className="map-site-member-identifier">{member.organMdvsId}</small>
-      {primary && (
-        <small className="map-site-member-open">
-          Open organ <ChevronRight size={14} aria-hidden="true" />
-        </small>
-      )}
-    </article>
   );
 }
 
@@ -24865,6 +24788,7 @@ function appendPublicMapCatalogFilters(url: URL, filters: PublicMapCatalogFilter
 
 const NAVIGATOR_GEOLIBRE_BASEMAP_STYLE = "/basemap/assets-v2/style.json";
 const NAVIGATOR_GEOLIBRE_BASEMAP_REVISION = `${NAVIGATOR_GEOLIBRE_BASEMAP_STYLE}?boundaries=1`;
+const MapSiteDrawer = lazy(() => import("./mapSiteDrawer"));
 const MapRegions = lazy(() => import("./mapRegions"));
 const MapViewerStatus = lazy(() => import("./map-viewer-status"));
 
@@ -25005,7 +24929,11 @@ function GeoLibreMap({
     items: MapSiteGroupMember[];
   } | null>(null);
   const [siteGroupLoading, setSiteGroupLoading] = useState(false);
+  const [siteGroupError, setSiteGroupError] = useState(false);
+  const [siteGroupAttempt, setSiteGroupAttempt] = useState(0);
+  const [siteTrigger, setSiteTrigger] = useState<HTMLButtonElement | null>(null);
   const closeSiteGroup = useCallback(() => {
+    setSiteTrigger(null);
     setSelectedSiteGroupId("");
     setSelectedSiteAreaId(undefined);
     setSelectedSiteGroupProperties(null);
@@ -25015,6 +24943,33 @@ function GeoLibreMap({
     const pageUrl = new URL(window.location.href);
     pageUrl.searchParams.delete("group");
     pageUrl.searchParams.delete("group_area");
+    window.history.replaceState(window.history.state, "", pageUrl);
+  }, []);
+  const openSiteGroup = useCallback((
+    siteGroupId: string,
+    properties: Record<string, unknown>,
+    layerId: string,
+    opener: HTMLButtonElement | null = null,
+  ) => {
+    const coordinateFallback = layerId === "modavis-locality-fallback-places-v1"
+      || properties.coordinateFallback === true;
+    const entityCount = Number(properties.entityCount ?? 1);
+    const areaId = expandedMapAreaId(properties.areaId);
+    setSiteTrigger(opener);
+    setSelectedSiteGroupId(siteGroupId);
+    setSelectedSiteAreaId(areaId);
+    setSelectedSiteGroupProperties({
+      ...properties,
+      entityCount: Number.isFinite(entityCount) ? entityCount : 1,
+      coordinateFallback,
+      coordinatePrecision: properties.coordinatePrecision
+        || (coordinateFallback ? "locality" : "venue"),
+    });
+    setSiteGroupOffset(0);
+    const pageUrl = new URL(window.location.href);
+    pageUrl.searchParams.set("group", siteGroupId);
+    if (areaId) pageUrl.searchParams.set("group_area", areaId);
+    else pageUrl.searchParams.delete("group_area");
     window.history.replaceState(window.history.state, "", pageUrl);
   }, []);
   const [movementCount, setMovementCount] = useState<number | null>(simulationMode || eventMode ? null : 0);
@@ -25171,6 +25126,8 @@ function GeoLibreMap({
     endpoint.searchParams.set("offset", String(siteGroupOffset));
     if (selectedSiteAreaId) endpoint.searchParams.set("area", selectedSiteAreaId);
     appendPublicMapCatalogFilters(endpoint, catalogFilters);
+    setSiteGroupError(false);
+    setSiteGroupMembers(null);
     setSiteGroupLoading(true);
     fetch(endpoint.toString(), {
       credentials: "same-origin",
@@ -25251,13 +25208,10 @@ function GeoLibreMap({
           }),
         });
       })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return;
-        setMapError(error instanceof Error ? error.message : "map group endpoint failed");
-      })
+      .catch(() => { if (!controller.signal.aborted) setSiteGroupError(true); })
       .finally(() => { if (!controller.signal.aborted) setSiteGroupLoading(false); });
     return () => controller.abort();
-  }, [catalogFilters, eventMode, restrictedLayer, selectedSiteAreaId, selectedSiteGroupId, simulationMode, siteGroupOffset]);
+  }, [catalogFilters, eventMode, restrictedLayer, selectedSiteAreaId, selectedSiteGroupId, simulationMode, siteGroupOffset, siteGroupAttempt]);
 
   useEffect(() => {
     if (!simulationMode) return;
@@ -25516,31 +25470,6 @@ function GeoLibreMap({
         "modavis-locality-fallback-places-v1",
       ].includes(String(feature.layerId)));
       const featureProperties = isRecord(hit?.properties) ? hit.properties : {};
-      const openSiteGroup = (
-        siteGroupId: string,
-        properties: Record<string, unknown>,
-        layerId: string,
-      ) => {
-        const coordinateFallback = layerId === "modavis-locality-fallback-places-v1"
-          || properties.coordinateFallback === true;
-        const entityCount = Number(properties.entityCount ?? 1);
-        const areaId = expandedMapAreaId(properties.areaId);
-        setSelectedSiteGroupId(siteGroupId);
-        setSelectedSiteAreaId(areaId);
-        setSelectedSiteGroupProperties({
-          ...properties,
-          entityCount: Number.isFinite(entityCount) ? entityCount : 1,
-          coordinateFallback,
-          coordinatePrecision: properties.coordinatePrecision
-            || (coordinateFallback ? "locality" : "venue"),
-        });
-        setSiteGroupOffset(0);
-        const pageUrl = new URL(window.location.href);
-        pageUrl.searchParams.set("group", siteGroupId);
-        if (areaId) pageUrl.searchParams.set("group_area", areaId);
-        else pageUrl.searchParams.delete("group_area");
-        window.history.replaceState(window.history.state, "", pageUrl);
-      };
       const siteGroupId = typeof featureProperties.siteGroupId === "string"
         ? featureProperties.siteGroupId
         : typeof hit?.featureId === "string" && hit.featureId.startsWith("mapsite:")
@@ -25621,7 +25550,7 @@ function GeoLibreMap({
     };
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [adaptiveWorldMap, catalogFilters, closeSiteGroup, coordinateScope, countryCode, eventMode, items, mapUpdating, onOpenOrgan, projectUrl, restrictedLayer, runtimeReady, selectedSiteAreaId, simulationMode, standaloneWorldMap]);
+  }, [adaptiveWorldMap, catalogFilters, closeSiteGroup, openSiteGroup, coordinateScope, countryCode, eventMode, items, mapUpdating, onOpenOrgan, projectUrl, restrictedLayer, runtimeReady, selectedSiteAreaId, simulationMode, standaloneWorldMap]);
 
   const changeTemporalFilter = useCallback((value: string) => {
     setRuntimeReady(false);
@@ -25753,19 +25682,6 @@ function GeoLibreMap({
     || selectedSiteGroupProperties?.coordinatePrecision
     || (selectedSiteFallback ? "locality" : "venue"),
   );
-  const selectedSiteSourceGrid = !selectedSiteFallback
-    && selectedSitePrecision.toLowerCase().includes("source grid");
-  const selectedSiteGridResolution = selectedSitePrecision
-    .replace(/\s*source grid cell$/i, "")
-    .trim() || "declared";
-  const selectedSiteTitle = selectedSiteFallback
-    ? t("map.marker.approximate", "Approximate locality", "Ungefähre Ortsangabe")
-    : String(siteGroupMembers?.title || selectedSiteGroupProperties?.title || "Selected map site");
-  const selectedSiteMember = selectedSiteTotal === 1
-    ? siteGroupMembers?.items[0]
-    : undefined;
-  const selectedSitePlaceUrl = selectedSiteFallback
-    ? undefined : siteGroupMembers?.items.find((member) => member.placeUrl)?.placeUrl;
   const virtualInstrumentLabel = t("organs.filters.virtual", "Virtual instruments", "Virtuelle Instrumente");
   const virtualInstrumentOptions = [
     { value: "", label: t("organs.filters.all", "All organs", "Alle Orgeln") },
@@ -26115,7 +26031,13 @@ function GeoLibreMap({
         </div>
       )}
       {adaptiveWorldMap && runtimeReady && (
-        <Suspense fallback={null}><MapRegions key={frameUrl} frameRef={frameRef} projectUrl={nativeProjectUrl ?? projectUrl} /></Suspense>
+        <Suspense fallback={null}><MapRegions key={frameUrl} frameRef={frameRef} projectUrl={nativeProjectUrl ?? projectUrl}
+          closeSite={closeSiteGroup} openSite={(site, center, areaId, opener) => {
+            if (mapUpdating || !frameRef.current?.contentWindow) return;
+            frameRef.current.contentWindow.postMessage({ type: "geolibre:command", requestId: "navigator:browse-site",
+              method: "flyTo", params: { center, zoom: site.approximate ? 11 : 14, duration: 0 } }, window.location.origin);
+            openSiteGroup(site.id, { areaId, coordinateFallback: site.approximate, coordinatePrecision: site.precision }, "", opener);
+          }} /></Suspense>
       )}
       <div
         className={`geolibre-map-shell ${runtimeReady ? "is-ready" : effectiveMapError ? "has-error" : "is-loading"}${wideSelection ? " has-wide-selection" : ""}`}
@@ -26135,80 +26057,13 @@ function GeoLibreMap({
           />
         )}
         {!simulationMode && !eventMode && !restrictedLayer && selectedSiteGroupId && (
-          <aside
-            id="map-site-group-details"
-            className={`map-site-group-inspector is-map-drawer ${selectedSiteFallback ? "is-fallback" : selectedSiteSourceGrid ? "is-source-grid" : "is-exact"}`}
-            aria-live="polite"
-            aria-labelledby="map-site-group-title"
-          >
-            <div className="map-site-group-inspector-head">
-              <div>
-                {!selectedSiteFallback && <span className={selectedSiteSourceGrid ? "source-grid" : "exact"}>
-                  {selectedSiteSourceGrid ? selectedSitePrecision : "Persisted venue position"}
-                </span>}
-                <h3 id="map-site-group-title">{selectedSitePlaceUrl ? <a href={selectedSitePlaceUrl}>{selectedSiteTitle}</a> : selectedSiteTitle}</h3>
-              </div>
-              <button
-                type="button"
-                className="icon-button"
-                onClick={closeSiteGroup}
-                aria-label="Close map site details"
-              >
-                <X size={18} aria-hidden="true" />
-              </button>
-            </div>
-            <p>
-              {selectedSiteFallback
-                ? t("map.marker.approximateDescription", "The map uses an approximate settlement location. Venue details are listed with each record.", "Die Karte zeigt einen ungefähren Siedlungsstandort. Angaben zum Gebäude stehen in den einzelnen Datensätzen.")
-                : selectedSiteSourceGrid
-                  ? `This marker is the centroid of the source-declared ${selectedSiteGridResolution} grid cell, not a surveyed venue point.`
-                : selectedSiteTotal && selectedSiteTotal > 1
-                  ? "Distinct instruments share this venue. Builder, date, specification, and explicit source-backed succession relations distinguish them where available."
-                  : "This instrument is linked to a persisted exact venue coordinate."}
-            </p>
-            <div className="map-site-group-count">
-              {siteGroupLoading
-                ? "Loading linked entities…"
-                : selectedSiteTotal !== null
-                  ? `${selectedSiteTotal} mapped organ${selectedSiteTotal === 1 ? "" : "s"}`
-                  : "Mapped entities"}
-            </div>
-            {!siteGroupLoading && selectedSiteMember && (
-              <MapSiteMemberLink member={selectedSiteMember} primary />
-            )}
-            {!siteGroupLoading && siteGroupMembers && siteGroupMembers.total > 1 && (
-              <>
-                <nav className="map-site-group-members" aria-label="Entities at selected map site">
-                  {siteGroupMembers.items.map((member) => (
-                    <MapSiteMemberLink key={member.organMdvsId} member={member} />
-                  ))}
-                </nav>
-                {(siteGroupMembers.hasPrevious || siteGroupMembers.hasMore) && (
-                  <div className="map-site-group-pagination" aria-label="Grouped entity pages">
-                    <button
-                      type="button"
-                      disabled={!siteGroupMembers.hasPrevious}
-                      onClick={() => setSiteGroupOffset(Math.max(0, siteGroupMembers.offset - siteGroupMembers.limit))}
-                    >
-                      Previous
-                    </button>
-                    <span>
-                      {siteGroupMembers.offset + 1}–
-                      {Math.min(siteGroupMembers.total, siteGroupMembers.offset + siteGroupMembers.items.length)}
-                      {" "}of {siteGroupMembers.total}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!siteGroupMembers.hasMore}
-                      onClick={() => setSiteGroupOffset(siteGroupMembers.offset + siteGroupMembers.limit)}
-                    >
-                      Next
-                    </button>
-                  </div>
-                )}
-              </>
-            )}
-          </aside>
+          <Suspense fallback={null}><MapSiteDrawer
+            id={selectedSiteGroupId} approximate={selectedSiteFallback} precision={selectedSitePrecision}
+            total={selectedSiteTotal} page={siteGroupMembers}
+            loading={siteGroupLoading} error={siteGroupError} opener={siteTrigger}
+            onClose={closeSiteGroup} onRetry={() => setSiteGroupAttempt(attempt => attempt + 1)}
+            setSiteGroupOffset={setSiteGroupOffset}
+          /></Suspense>
         )}
         {(simulationMode || eventMode) && selectedMovement && (
           <aside

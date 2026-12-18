@@ -1,4 +1,4 @@
-"""Durable identifiers for documented administrative area selections."""
+"""Durable identifiers for geographic selections from published records."""
 
 from __future__ import annotations
 
@@ -26,7 +26,9 @@ _REVIEWED_AREA_BINDING = {
     "publicManifestSha256": "375c4afc1f98d6f2d5a9a235225f3794dd75f22173e0271ed7c10b2f7699654d",
     "identifierLedgerSha256": "8be027fddeb9597141ac87b28be028afdced18b1f5423cf9f629673dd8167192",
 }
+_NETWORK_READER = "78aad5c5258d89bc625553a1d1d06d1d6d5236acc798ab4143f1cd6ca26e001a"
 _REVIEWED_AREA_READ_KEYS = frozenset({
+    _NETWORK_READER,
     "1dc0979048c2a96eb8916a16ec20e6100922196ec5638ced1e273b30b99e6778",
     "e5693c282df45aac5e645d27760685ef9002dca0c99c652e64442a5560729fe2",
     "002a47c518387a98f82c800913e0bd26e350f175bd0125ea4b7811bf15229f1e",
@@ -34,6 +36,22 @@ _REVIEWED_AREA_READ_KEYS = frozenset({
     "eff820a85950d7587b6fc12d888d7bfc1bcecef59ef51b4f3ade51e510a76aeb",
     "fe8104598a97d85f2060e3ad528fc2018b28bfaa196c610fd86de405c71ad481",
 })
+
+
+def reviewed_pod_160(binding: Mapping) -> bool:
+    """Match the exact published projection before using release-specific shortcuts."""
+    return all(binding.get(key) == _REVIEWED_AREA_BINDING[key]
+               for key in (*_CORPUS_DIGESTS, "sourceReleaseVersion", "uriPolicyVersion"))
+
+
+def accepts_historical_reader(requested: str, binding: Mapping, settings) -> bool:
+    """Only the reviewed reader may replay a historical geography receipt."""
+    policy = UriPolicy.from_settings(settings)
+    return (requested == _NETWORK_READER and reviewed_pod_160(binding)
+            and settings.data_profile == _REVIEWED_AREA_BINDING["profile"]
+            and policy.release_version == _REVIEWED_AREA_BINDING["navigatorReleaseVersion"]
+            and policy.policy_version == _REVIEWED_AREA_BINDING["uriPolicyVersion"]
+            and policy.publication_state == "active" and not settings.historical_release_mode)
 
 
 class MapSnapshotUnavailable(LookupError):

@@ -1,0 +1,78 @@
+.historical-organ-search {
+  display: grid;
+  flex: 1 1 100%;
+  min-width: 0;
+  gap: .45rem;
+  border-top: 1px solid #d5ddd3;
+  padding-block-start: .55rem;
+}
+
+.historical-organ-evidence summary {
+  cursor: pointer;
+  color: #245c4e;
+  font-weight: 650;
+  padding: .3rem 0;
+}
+
+.historical-record-count {
+  display: inline-block;
+  margin-inline-start: .55rem;
+  padding: .08rem .48rem;
+  border-radius: 1rem;
+  background: #e2eee5;
+  color: #174e42;
+  font-size: .85em;
+  font-variant-numeric: tabular-nums;
+}
+
+.historical-organ-evidence-panel {
+  display: grid;
+  min-width: 0;
+  gap: .55rem;
+  margin-block: .2rem .55rem;
+}
+
+.historical-organ-evidence-panel > label {
+  display: grid;
+  gap: .2rem;
+  justify-items: start;
+  font-weight: 650;
+}
+
+.historical-organ-evidence-panel input {
+  width: min(100%, 22rem);
+  min-height: 36px;
+  padding: .3rem .6rem;
+  border: 1px solid #b6c9c2;
+  border-radius: .38rem;
+  background: #fffdf8;
+  color: #173e36;
+}
+
+.historical-organ-results { display: grid; min-width: 0; gap: .5rem; }
+.historical-organ-results textarea { width: 100%; }
+.historical-organ-note { color: #51655c; }
+
+.historical-organ-records, .historical-organ-observations {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.historical-organ-records > li { padding: .5rem 0; border-top: 1px solid #d5ddd3; overflow-wrap: anywhere; }
+.historical-organ-records summary { font-size: .85rem; font-weight: 550; }
+.historical-organ-observations li { padding-block: .35rem; }
+.historical-organ-observations small { margin-inline-start: .4rem; color: #51655c; }
+
+.historical-organ-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .35rem .7rem;
+}
+
+.historical-organ-links button {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+}

@@ -1,11 +1,90 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, symlink, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile, symlink, rm } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
 import { createServer, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { geoLibreMiddleware, resolveGeoLibreFile } from "../geolibreRuntime.mjs";
 import { areaMapConfiguration, areaMapIdentifier, areaStyle } from "../src/areaMapProject.ts";
+
+test("selecting a historical state retains its edition and feature without reloading the layer", async () => {
+  const origin = "https://navigator.test";
+  const first = {
+    id: "1950", version: "atlas-v1", date: "1950-12-31", credit: { name: "Atlas" },
+    url: "/api/map/historical-geography/europe-states/1950.geojson?version=atlas-v1",
+  };
+  const state = { region: "europe-states", first, show: "first" };
+  const feature = {
+    type: "Feature", properties: { id: "unit-ddr", name: "GDR", level: "state", kind: "state" },
+    geometry: { type: "Polygon", coordinates: [] },
+  };
+  const requests = [];
+  const modules = {};
+  for (const name of ["mapViewState", "historicalMapState", "historicalMapLayer"]) {
+    const source = await readFile(new URL("../src/" + name + ".ts", import.meta.url), "utf8");
+    const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } });
+    const exports = {};
+    runInNewContext(code.outputText, {
+      exports, require: path => modules[path], URL, AbortController, AbortSignal, location: { origin },
+      document: { createElement: () => ({}) },
+      fetch: async url => {
+        requests.push(url.href);
+        return Response.json({ type: "FeatureCollection", version: first.version, date: first.date, features: [feature] });
+      },
+    });
+    modules["./" + name] = exports;
+  }
+  const listeners = new Map(), layers = new Map(), sources = new Map(), messages = [];
+  const map = {
+    on: (type, fn) => listeners.set(type, fn), once: () => {},
+    isStyleLoaded: () => true, isSourceLoaded: id => sources.has(id),
+    getStyle: () => ({ layers: [...layers.values()] }),
+    addSource: (id, value) => sources.set(id, value), getSource: id => sources.get(id),
+    addLayer: layer => layers.set(layer.id, layer), getLayer: id => layers.get(id),
+    setFilter: (id, filter) => { layers.get(id).filter = filter; },
+    queryRenderedFeatures: () => [{ ...feature, layer: layers.get("navigator-historical-era-first-fill") }],
+  };
+  const controller = modules["./historicalMapLayer"].attachHistoricalGeography(map,
+    (type, message) => messages.push({ type, ...message }));
+  await controller.update(state);
+  assert.equal(messages.at(-1).state, "ready");
+  listeners.get("click")({ point: { x: 8, y: 12 } });
+  const selection = messages.at(-1);
+  assert.equal(selection.type, "navigator:historical-unit");
+  assert.equal(selection.fromClick, true);
+  assert.equal(selection.unit.id, "unit-ddr");
+  assert.equal(selection.unit.sliceId, first.id);
+  assert.equal(selection.unit.sliceVersion, first.version);
+  controller.selectUnit("unit-ddr", first.id, "first");
+  assert.equal(messages.at(-1).unit.name, "GDR");
+  await controller.update(state);
+  assert.deepEqual(requests, [origin + first.url]);
+});
+
+test("area record pages retain the map selection and keep search and cursor independent", async () => {
+  const source = await readFile(new URL("../src/mapAreaRecords.tsx", import.meta.url), "utf8");
+  const code = ts.transpileModule(source, { compilerOptions: {
+    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
+  } });
+  const exports = {};
+  runInNewContext(code.outputText, { exports, require: () => ({}), URL, URLSearchParams });
+  const { areaRecordsPath, sitePosition } = exports;
+  const project = "https://navigator.test/api/map/project.geolibre.json?markers=2&basemap=2&precision=exact&q=Berlin&historical_status=replaced&history_sha256=pin";
+  const cursor = "MDVS:ENTY:ABCD-1234-E";
+  const path = areaRecordsPath(project, "locadmin:de", "St. Peter", cursor, "snapshot-id");
+  const page = new URL(path, "https://navigator.test");
+  assert.equal(page.pathname, "/api/map/records.json");
+  assert.deepEqual(Object.fromEntries(page.searchParams), {
+    area: "locadmin:de", limit: "12", precision: "exact", q: "Berlin", historical_status: "replaced", history_sha256: "pin",
+    record_q: "St. Peter", after: cursor, snapshot: "snapshot-id",
+  });
+  assert.doesNotMatch(areaRecordsPath(project, "locadmin:de", ""), /record_q|after/);
+  assert.deepEqual([...sitePosition({ latitude: 52.51, longitude: 13.41 })], [13.41, 52.51]);
+  assert.equal(sitePosition({ latitude: null, longitude: 13.41 }), undefined);
+  assert.equal(sitePosition({ latitude: 52.51, longitude: 182 }), undefined);
+});
 
 test("the area viewer uses one source with the requested precision and area tile route", () => {
   const id = "locadmin:abc123";
@@ -127,7 +206,7 @@ test("missing runtime keeps the controlled guard and existing public/runtime fal
   assert.equal((await existing("/geolibre/index.html")).body, "next middleware");
 });
 
-test("the regional count fits the selected area at overview zoom and gives way to sites at detail zoom", async t => {
+test("region counts open large catalogues, expand small areas and give way to detail markers", async t => {
   const origin = "http://navigator.test";
   const messages = [];
   const parent = { postMessage: message => messages.push(message) };
@@ -220,10 +299,10 @@ test("the regional count fits the selected area at overview zoom and gives way t
   });
   region("choose");
   assert.deepEqual(fits.splice(0), [[[26, 45], [31, 49]]]);
-  region("count", { count: "4" });
+  region("count", { count: "16.9K", siteCount: 16900, canShowSites: false });
   assert.equal(layers.get(badgeLayer).maxzoom, 12);
   assert.equal(layers.get("navigator-region-count-label").maxzoom, 12);
-  assert.ok(sources.get("navigator-region-focus").data.features.some(feature => feature.properties.label === "4"));
+  assert.ok(sources.get("navigator-region-focus").data.features.some(feature => feature.properties.label === "16.9K"));
 
   const click = (pointerType = "mouse") => listeners.get("click")({
     target: canvas, detail: 1, pointerType, clientX: 100, clientY: 100, stopImmediatePropagation() {},
@@ -232,13 +311,26 @@ test("the regional count fits the selected area at overview zoom and gives way t
   assert.deepEqual(fits, []);
   badgeHit = true;
   click();
-  assert.deepEqual(fits, [[[26, 45], [31, 49]]]);
+  const browse = () => messages.filter(message => message.event === "browse-records");
+  assert.equal(browse().length, 1);
+  assert.equal(browse()[0].area.url, area.properties.url);
+  assert.equal(browse()[0].projectUrl, projectUrl);
+  assert.equal(browse()[0].snapshot, snapshot);
+  region("request-state");
+  region("show-sites", { projectUrl: projectUrl + "&stale=1" });
+  assert.equal(browse().length, 1);
+  click("touch");
+  assert.equal(browse().length, 2);
+  region("show-sites");
+  assert.equal(browse().length, 3);
+  assert.deepEqual(requestedSites, []);
+  assert.deepEqual(fits, []);
 
   zoom = 12;
   const previousBadgeQueries = badgeQueries;
   click();
   assert.equal(badgeQueries, previousBadgeQueries);
-  assert.equal(fits.length, 1);
+  assert.equal(fits.length, 0);
 
   const cathedral = {
     layer: { id: markerLayer },
@@ -248,7 +340,7 @@ test("the regional count fits the selected area at overview zoom and gives way t
   sites = [cathedral];
   click();
   assert.equal(messages.findLast(message => message.type === "geolibre:event").payload.features[0].properties.siteGroupId, "cathedral");
-  assert.equal(fits.length, 1);
+  assert.equal(fits.length, 0);
 
   const inspectNext = () => {
     windowListeners.get("message")({ origin, source: parent,

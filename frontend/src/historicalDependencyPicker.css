@@ -1,0 +1,28 @@
+.historical-dependency-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem .8rem;
+  border: 0;
+  padding: 0;
+  margin: .55rem 0 0;
+  min-width: 0;
+}
+
+.historical-dependency-filters legend {
+  color: #35564b;
+  font-size: .82rem;
+  font-weight: 650;
+  padding: 0;
+  margin-bottom: .3rem;
+}
+
+.historical-dependency-filters p { flex: 1 1 100%; }
+
+.historical-dependency-filters label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  gap: .2rem;
+  font-size: .88rem;
+}

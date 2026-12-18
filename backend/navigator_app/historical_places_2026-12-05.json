@@ -1,0 +1,914 @@
+{
+  "edition": "navigator-historical-places-2026-12-05",
+  "sources": {
+    "geonames": {
+      "title": "GeoNames",
+      "url": "https://www.geonames.org/",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+    },
+    "hov": {
+      "title": "Historisches Ortsverzeichnis von Sachsen (ISGV)",
+      "url": "https://hov.isgv.de/info/ueber-das-projekt",
+      "edition": "2025 relaunch"
+    },
+    "church-register": {
+      "title": "Organ Registry of the Evangelical Church A.B. in Romania",
+      "url": "https://orgeldatei.evang.ro/"
+    },
+    "getty-tgn": {
+      "title": "Getty Thesaurus of Geographic Names",
+      "url": "https://www.getty.edu/research/tools/vocabularies/tgn/"
+    },
+    "nacu-1848": {
+      "url": "https://doi.org/10.7910/DVN/VJUHIC",
+      "license": "CC BY-NC-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "sourcesUrl": "https://doi.org/10.1080/17445647.2023.2227214",
+      "edition": "Harvard Dataverse V5.1",
+      "simplified": true,
+      "title": "Andrei Nacu · Administrative boundaries in southern Transylvania, c. 1848"
+    },
+    "rohgis-1930": {
+      "url": "https://rohgis.ro/judete_plasi_1930/",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "sourcesUrl": "https://rohgis.ro/judete_plasi_1930/",
+      "edition": "RoHGIS 1.0.0",
+      "simplified": true,
+      "title": "Andrei Nacu and Cezar Buterez · RoHGIS, 1930"
+    },
+    "bkg-vg-hist": {
+      "title": "© BKG (2026) · VG-Hist",
+      "url": "https://gdz.bkg.bund.de/index.php/default/digitale-geodaten/verwaltungsgebiete/verwaltungsgebiete-historisch-vg-hist.html",
+      "edition": "VG-Hist 2026-01",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "simplified": true
+    }
+  },
+  "places": [
+    {
+      "id": "sibiu",
+      "kind": "settlement",
+      "region": "southern-transylvania",
+      "title": "Sibiu",
+      "names": [
+        {
+          "language": "ro",
+          "text": "Sibiu",
+          "sourceUrl": "https://orgeldatei.evang.ro/en/organs/432-hermannstadt-stadtpfarrkirche-sibiu-nagyszeben",
+          "source": "church-register",
+          "sourceKey": "432",
+          "kind": "name-form"
+        },
+        {
+          "language": "de",
+          "text": "Hermannstadt",
+          "sourceUrl": "https://orgeldatei.evang.ro/en/organs/432-hermannstadt-stadtpfarrkirche-sibiu-nagyszeben",
+          "source": "church-register",
+          "sourceKey": "432",
+          "kind": "name-form"
+        },
+        {
+          "language": "hu",
+          "text": "Nagyszeben",
+          "sourceUrl": "https://orgeldatei.evang.ro/en/organs/432-hermannstadt-stadtpfarrkirche-sibiu-nagyszeben",
+          "source": "church-register",
+          "sourceKey": "432",
+          "kind": "name-form"
+        }
+      ],
+      "coordinates": [
+        24.15,
+        45.8
+      ],
+      "coordinateBasis": "settlement-reference-point",
+      "coordinateSource": {
+        "title": "GeoNames",
+        "url": "https://www.geonames.org/667268/",
+        "source": "geonames",
+        "sourceKey": "667268"
+      },
+      "jurisdictionIds": [
+        "sibiu-seat",
+        "sibiu-district"
+      ],
+      "links": [
+        {
+          "kind": "place",
+          "url": "/places/N4Q5-0KSK-K"
+        },
+        {
+          "kind": "registry",
+          "url": "https://orgeldatei.evang.ro/en/organs/432-hermannstadt-stadtpfarrkirche-sibiu-nagyszeben"
+        }
+      ],
+      "events": [
+        {
+          "kind": "organ-construction",
+          "date": "1915",
+          "title": "Wilhelm Sauer organ documented at the town parish church",
+          "titleDe": "Wilhelm-Sauer-Orgel in der Stadtpfarrkirche belegt",
+          "source": "church-register",
+          "sourceKey": "432",
+          "sourceUrl": "https://orgeldatei.evang.ro/en/organs/432-hermannstadt-stadtpfarrkirche-sibiu-nagyszeben"
+        }
+      ]
+    },
+    {
+      "id": "miercurea-sibiului",
+      "kind": "settlement",
+      "region": "southern-transylvania",
+      "title": "Miercurea Sibiului",
+      "names": [
+        {
+          "language": "ro",
+          "text": "Miercurea Sibiului",
+          "sourceUrl": "https://orgeldatei.evang.ro/en/organs/1388-reussmarkt-miercurea-sibiului-szerdahely",
+          "source": "church-register",
+          "sourceKey": "1388",
+          "kind": "name-form"
+        },
+        {
+          "language": "de",
+          "text": "Reußmarkt",
+          "sourceUrl": "https://orgeldatei.evang.ro/en/organs/1388-reussmarkt-miercurea-sibiului-szerdahely",
+          "source": "church-register",
+          "sourceKey": "1388",
+          "kind": "name-form"
+        },
+        {
+          "language": "hu",
+          "text": "Szerdahely",
+          "sourceUrl": "https://orgeldatei.evang.ro/en/organs/1388-reussmarkt-miercurea-sibiului-szerdahely",
+          "source": "church-register",
+          "sourceKey": "1388",
+          "kind": "name-form"
+        }
+      ],
+      "coordinates": [
+        23.8,
+        45.88333
+      ],
+      "coordinateBasis": "settlement-reference-point",
+      "coordinateSource": {
+        "title": "GeoNames",
+        "url": "https://www.geonames.org/673438/",
+        "source": "geonames",
+        "sourceKey": "673438"
+      },
+      "jurisdictionIds": [
+        "miercurea-seat",
+        "miercurea-sibiului-district"
+      ],
+      "links": [
+        {
+          "kind": "area",
+          "url": "/areas/miercurea-sibiului~O5myu2NJqvZmyNZnthQf5wuW96d4FIpT"
+        },
+        {
+          "kind": "organ",
+          "url": "/organs/MEV7-Q4PF-F"
+        },
+        {
+          "kind": "registry",
+          "url": "https://orgeldatei.evang.ro/en/organs/1388-reussmarkt-miercurea-sibiului-szerdahely"
+        }
+      ],
+      "events": [
+        {
+          "kind": "organ-construction",
+          "date": "1910",
+          "title": "Rieger organ documented at the fortified church",
+          "titleDe": "Rieger-Orgel in der Kirchenburg belegt",
+          "source": "church-register",
+          "sourceKey": "1388",
+          "sourceUrl": "https://orgeldatei.evang.ro/en/organs/1388-reussmarkt-miercurea-sibiului-szerdahely"
+        }
+      ]
+    },
+    {
+      "id": "medias",
+      "kind": "settlement",
+      "region": "southern-transylvania",
+      "title": "Mediaș",
+      "names": [
+        {
+          "language": "ro",
+          "text": "Mediaș",
+          "sourceUrl": "https://orgeldatei.evang.ro/organs/1665-mediasch-medias-medyes",
+          "source": "church-register",
+          "sourceKey": "1665",
+          "kind": "name-form"
+        },
+        {
+          "language": "de",
+          "text": "Mediasch",
+          "sourceUrl": "https://orgeldatei.evang.ro/organs/1665-mediasch-medias-medyes",
+          "source": "church-register",
+          "sourceKey": "1665",
+          "kind": "name-form"
+        },
+        {
+          "language": "hu",
+          "text": "Medgyes",
+          "sourceUrl": "https://www.getty.edu/vow/TGNFullDisplay?english=Y&find=&nation=&place=&subjectid=7004268",
+          "source": "getty-tgn",
+          "sourceKey": "7004268",
+          "kind": "name-form"
+        }
+      ],
+      "coordinates": [
+        24.35,
+        46.16667
+      ],
+      "coordinateBasis": "settlement-reference-point",
+      "coordinateSource": {
+        "title": "GeoNames",
+        "url": "https://www.geonames.org/673634/",
+        "source": "geonames",
+        "sourceKey": "673634"
+      },
+      "jurisdictionIds": [
+        "medias-seat",
+        "medias-district"
+      ],
+      "links": [
+        {
+          "kind": "area",
+          "url": "/areas/media%C8%99~l-tyjZKElGJzMj7xkS9ADhD1IvNGMnMu"
+        },
+        {
+          "kind": "registry",
+          "url": "https://orgeldatei.evang.ro/organs/1665-mediasch-medias-medyes"
+        }
+      ]
+    },
+    {
+      "id": "sighisoara",
+      "kind": "settlement",
+      "region": "southern-transylvania",
+      "title": "Sighișoara",
+      "names": [
+        {
+          "language": "ro",
+          "text": "Sighișoara",
+          "sourceUrl": "https://orgeldatei.evang.ro/organs/683-schaessburg-klosterkirche-sighisoara-biserica-manastirii-segesvar",
+          "source": "church-register",
+          "sourceKey": "683",
+          "kind": "name-form"
+        },
+        {
+          "language": "de",
+          "text": "Schäßburg",
+          "sourceUrl": "https://orgeldatei.evang.ro/organs/683-schaessburg-klosterkirche-sighisoara-biserica-manastirii-segesvar",
+          "source": "church-register",
+          "sourceKey": "683",
+          "kind": "name-form"
+        },
+        {
+          "language": "hu",
+          "text": "Segesvár",
+          "sourceUrl": "https://orgeldatei.evang.ro/organs/683-schaessburg-klosterkirche-sighisoara-biserica-manastirii-segesvar",
+          "source": "church-register",
+          "sourceKey": "683",
+          "kind": "name-form"
+        }
+      ],
+      "coordinates": [
+        24.79279,
+        46.22141
+      ],
+      "coordinateBasis": "settlement-reference-point",
+      "coordinateSource": {
+        "title": "GeoNames",
+        "url": "https://www.geonames.org/8436351/",
+        "source": "geonames",
+        "sourceKey": "8436351"
+      },
+      "jurisdictionIds": [
+        "sighisoara-seat",
+        "sighisoara-district"
+      ],
+      "links": [
+        {
+          "kind": "area",
+          "url": "/areas/sighi%C8%99oara~TuOQuUbnCw6gYuFjsbQoofQzYH2KwNZr"
+        },
+        {
+          "kind": "registry",
+          "url": "https://orgeldatei.evang.ro/organs/683-schaessburg-klosterkirche-sighisoara-biserica-manastirii-segesvar"
+        }
+      ]
+    },
+    {
+      "id": "brasov",
+      "kind": "settlement",
+      "region": "southern-transylvania",
+      "title": "Brașov",
+      "names": [
+        {
+          "language": "ro",
+          "text": "Brașov",
+          "sourceUrl": "https://orgeldatei.evang.ro/organs/1230-kronstadt-schwarze-kirche-brasov-biserica-neagra-brasso-fekete-templom",
+          "source": "church-register",
+          "sourceKey": "1230",
+          "kind": "name-form"
+        },
+        {
+          "language": "de",
+          "text": "Kronstadt",
+          "sourceUrl": "https://orgeldatei.evang.ro/organs/1230-kronstadt-schwarze-kirche-brasov-biserica-neagra-brasso-fekete-templom",
+          "source": "church-register",
+          "sourceKey": "1230",
+          "kind": "name-form"
+        },
+        {
+          "language": "hu",
+          "text": "Brassó",
+          "sourceUrl": "https://orgeldatei.evang.ro/organs/1230-kronstadt-schwarze-kirche-brasov-biserica-neagra-brasso-fekete-templom",
+          "source": "church-register",
+          "sourceKey": "1230",
+          "kind": "name-form"
+        }
+      ],
+      "coordinates": [
+        25.60613,
+        45.64861
+      ],
+      "coordinateBasis": "settlement-reference-point",
+      "coordinateSource": {
+        "title": "GeoNames",
+        "url": "https://www.geonames.org/683844/",
+        "source": "geonames",
+        "sourceKey": "683844"
+      },
+      "jurisdictionIds": [
+        "brasov-district-1848",
+        "brasov-district-1930"
+      ],
+      "links": [
+        {
+          "kind": "organs",
+          "url": "/organs?q=Bra%C8%99ov"
+        },
+        {
+          "kind": "registry",
+          "url": "https://orgeldatei.evang.ro/organs/1230-kronstadt-schwarze-kirche-brasov-biserica-neagra-brasso-fekete-templom"
+        }
+      ]
+    },
+    {
+      "id": "bautzen",
+      "kind": "settlement",
+      "region": "saxony",
+      "title": "Bautzen",
+      "names": [
+        {
+          "kind": "name-form",
+          "language": "de",
+          "text": "Bautzen",
+          "source": "hov",
+          "sourceKey": "23007",
+          "sourceUrl": "https://hov.isgv.de/23007"
+        },
+        {
+          "kind": "name-form",
+          "language": "hsb",
+          "text": "Budyšin",
+          "source": "hov",
+          "sourceKey": "23007",
+          "sourceUrl": "https://hov.isgv.de/23007"
+        },
+        {
+          "kind": "attestation",
+          "text": "Budusin",
+          "attestedYear": 1002,
+          "citation": "Thietmar, Chronik lib. V, cap. 9",
+          "source": "hov",
+          "sourceKey": "23007",
+          "sourceUrl": "https://hov.isgv.de/23007"
+        },
+        {
+          "kind": "attestation",
+          "text": "Budissin",
+          "attestedYear": 1245,
+          "citation": "DA Bautzen U Reg. I, Nr. 12",
+          "source": "hov",
+          "sourceKey": "23007",
+          "sourceUrl": "https://hov.isgv.de/23007"
+        }
+      ],
+      "links": [
+        {
+          "kind": "area",
+          "url": "/areas/bautzen~lmVZEZ-bfAPRe6QrFfMSlxp_ZyU25T8J"
+        },
+        {
+          "kind": "gazetteer",
+          "url": "https://hov.isgv.de/23007"
+        }
+      ],
+      "events": [
+        {
+          "kind": "official-rename",
+          "date": "1868-06-03",
+          "title": "Official renaming from Budissin to Bautzen",
+          "titleDe": "Amtliche Umbenennung von Budissin in Bautzen",
+          "source": "hov",
+          "sourceKey": "23007",
+          "sourceUrl": "https://hov.isgv.de/23007",
+          "citation": "GVBL Sachsen, S. 311"
+        }
+      ]
+    },
+    {
+      "id": "dresden-altstadt",
+      "kind": "locality",
+      "region": "saxony",
+      "title": "Dresden-Altstadt",
+      "names": [
+        {
+          "kind": "name-form",
+          "language": "de",
+          "text": "Dresden-Altstadt",
+          "source": "hov",
+          "sourceKey": "8044",
+          "sourceUrl": "https://hov.isgv.de/8044"
+        },
+        {
+          "kind": "attestation",
+          "text": "Dresdene",
+          "attestedYear": 1206,
+          "citation": "CDS II 1 Nr. 74",
+          "source": "hov",
+          "sourceKey": "8044",
+          "sourceUrl": "https://hov.isgv.de/8044"
+        }
+      ],
+      "links": [
+        {
+          "kind": "gazetteer",
+          "url": "https://hov.isgv.de/8044"
+        }
+      ]
+    },
+    {
+      "id": "leipzig",
+      "kind": "settlement",
+      "region": "saxony",
+      "title": "Leipzig",
+      "names": [
+        {
+          "kind": "name-form",
+          "language": "de",
+          "text": "Leipzig",
+          "source": "hov",
+          "sourceKey": "4105",
+          "sourceUrl": "https://hov.isgv.de/4105"
+        },
+        {
+          "kind": "attestation",
+          "text": "Libzi",
+          "attestedYear": 1015,
+          "citation": "Thietmar, Chronik lib. VII, cap. 25",
+          "source": "hov",
+          "sourceKey": "4105",
+          "sourceUrl": "https://hov.isgv.de/4105"
+        }
+      ],
+      "links": [
+        {
+          "kind": "area",
+          "url": "/areas/leipzig~YroKkr8Lc0tsxOmRGhQ-AW7bLc-0eIeV"
+        },
+        {
+          "kind": "gazetteer",
+          "url": "https://hov.isgv.de/4105"
+        }
+      ]
+    },
+    {
+      "id": "schirgiswalde",
+      "kind": "settlement",
+      "region": "saxony",
+      "title": "Schirgiswalde",
+      "names": [
+        {
+          "kind": "name-form",
+          "language": "de",
+          "text": "Schirgiswalde",
+          "source": "hov",
+          "sourceKey": "23253",
+          "sourceUrl": "https://hov.isgv.de/23253"
+        },
+        {
+          "kind": "name-form",
+          "language": "hsb",
+          "text": "Šěrachow",
+          "source": "hov",
+          "sourceKey": "23253",
+          "sourceUrl": "https://hov.isgv.de/23253"
+        },
+        {
+          "kind": "attestation",
+          "text": "Scherigiswalde",
+          "attestedYear": 1376,
+          "citation": "DA Bautzen U Reg. X, Nr. 7",
+          "source": "hov",
+          "sourceKey": "23253",
+          "sourceUrl": "https://hov.isgv.de/23253"
+        }
+      ],
+      "links": [
+        {
+          "kind": "area",
+          "url": "/areas/schirgiswalde~K7YQ4QjKP5RFXeTBP6r1d1028599p-fC"
+        },
+        {
+          "kind": "gazetteer",
+          "url": "https://hov.isgv.de/23253"
+        }
+      ]
+    }
+  ],
+  "areas": [
+    {
+      "id": "miercurea-seat",
+      "kind": "seat",
+      "region": "southern-transylvania",
+      "title": "Miercurea Seat",
+      "titleDe": "Reußmärkter Stuhl",
+      "boundaries": [
+        {
+          "year": 1848,
+          "date": "1848",
+          "dateLabel": "c. 1848",
+          "precision": "approximate-year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            23.7568,
+            45.8666
+          ],
+          "source": "nacu-1848",
+          "sourceCode": "MIERCUREA SEAT",
+          "sourceFeatureId": "1848-10",
+          "sourceName": "Miercurea Seat"
+        }
+      ]
+    },
+    {
+      "id": "miercurea-sibiului-district",
+      "kind": "district",
+      "region": "southern-transylvania",
+      "title": "Miercurea Sibiului district",
+      "titleDe": "Bezirk Miercurea Sibiului",
+      "boundaries": [
+        {
+          "year": 1930,
+          "date": "1930",
+          "dateLabel": "1930",
+          "precision": "year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            23.6739,
+            45.779
+          ],
+          "source": "rohgis-1930",
+          "sourceCode": "352",
+          "sourceFeatureId": "1930-district-352",
+          "sourceName": "Miercurea Sibiului"
+        }
+      ],
+      "parentId": "sibiu-county"
+    },
+    {
+      "id": "sibiu-seat",
+      "kind": "seat",
+      "region": "southern-transylvania",
+      "title": "Sibiu Seat",
+      "titleDe": "Hermannstädter Stuhl",
+      "boundaries": [
+        {
+          "year": 1848,
+          "date": "1848",
+          "dateLabel": "c. 1848",
+          "precision": "approximate-year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            24.1958,
+            45.7433
+          ],
+          "source": "nacu-1848",
+          "sourceCode": "SIBIU SEAT",
+          "sourceFeatureId": "1848-16",
+          "sourceName": "Sibiu Seat"
+        }
+      ]
+    },
+    {
+      "id": "sibiu-district",
+      "kind": "district",
+      "region": "southern-transylvania",
+      "title": "Sibiu district",
+      "titleDe": "Bezirk Sibiu",
+      "boundaries": [
+        {
+          "year": 1930,
+          "date": "1930",
+          "dateLabel": "1930",
+          "precision": "year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            24.1488,
+            45.7851
+          ],
+          "source": "rohgis-1930",
+          "sourceCode": "260",
+          "sourceFeatureId": "1930-district-260",
+          "sourceName": "Sibiu"
+        }
+      ],
+      "parentId": "sibiu-county"
+    },
+    {
+      "id": "sibiu-county",
+      "kind": "county",
+      "region": "southern-transylvania",
+      "title": "Sibiu County",
+      "titleDe": "Kreis Sibiu",
+      "boundaries": [
+        {
+          "year": 1930,
+          "date": "1930",
+          "dateLabel": "1930",
+          "precision": "year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            24.0189,
+            45.7378
+          ],
+          "source": "rohgis-1930",
+          "sourceCode": "52",
+          "sourceFeatureId": "1930-county-52",
+          "sourceName": "Sibiu"
+        }
+      ]
+    },
+    {
+      "id": "medias-seat",
+      "kind": "seat",
+      "region": "southern-transylvania",
+      "title": "Mediaș Seat",
+      "titleDe": "Mediascher Stuhl",
+      "boundaries": [
+        {
+          "year": 1848,
+          "date": "1848",
+          "dateLabel": "c. 1848",
+          "precision": "approximate-year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            24.454,
+            46.1178
+          ],
+          "source": "nacu-1848",
+          "sourceCode": "MEDIAȘ SEAT",
+          "sourceFeatureId": "1848-9",
+          "sourceName": "Mediaș Seat"
+        }
+      ]
+    },
+    {
+      "id": "medias-district",
+      "kind": "district",
+      "region": "southern-transylvania",
+      "title": "Mediaș district",
+      "titleDe": "Bezirk Mediaș",
+      "boundaries": [
+        {
+          "year": 1930,
+          "date": "1930",
+          "dateLabel": "1930",
+          "precision": "year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            24.3502,
+            46.1624
+          ],
+          "source": "rohgis-1930",
+          "sourceCode": "258",
+          "sourceFeatureId": "1930-district-258",
+          "sourceName": "Mediaș"
+        }
+      ],
+      "parentId": "tarnava-mare-county"
+    },
+    {
+      "id": "sighisoara-seat",
+      "kind": "seat",
+      "region": "southern-transylvania",
+      "title": "Sighișoara Seat",
+      "titleDe": "Schäßburger Stuhl",
+      "boundaries": [
+        {
+          "year": 1848,
+          "date": "1848",
+          "dateLabel": "c. 1848",
+          "precision": "approximate-year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            25.1309,
+            46.1627
+          ],
+          "source": "nacu-1848",
+          "sourceCode": "SIGHIȘOARA SEAT",
+          "sourceFeatureId": "1848-20",
+          "sourceName": "Sighișoara Seat"
+        }
+      ]
+    },
+    {
+      "id": "sighisoara-district",
+      "kind": "district",
+      "region": "southern-transylvania",
+      "title": "Sighișoara district",
+      "titleDe": "Bezirk Sighișoara",
+      "boundaries": [
+        {
+          "year": 1930,
+          "date": "1930",
+          "dateLabel": "1930",
+          "precision": "year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            24.783,
+            46.2134
+          ],
+          "source": "rohgis-1930",
+          "sourceCode": "204",
+          "sourceFeatureId": "1930-district-204",
+          "sourceName": "Sighișoara"
+        }
+      ],
+      "parentId": "tarnava-mare-county"
+    },
+    {
+      "id": "tarnava-mare-county",
+      "kind": "county",
+      "region": "southern-transylvania",
+      "title": "Târnava Mare County",
+      "titleDe": "Kreis Târnava Mare",
+      "boundaries": [
+        {
+          "year": 1930,
+          "date": "1930",
+          "dateLabel": "1930",
+          "precision": "year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            24.7433,
+            46.1042
+          ],
+          "source": "rohgis-1930",
+          "sourceCode": "37",
+          "sourceFeatureId": "1930-county-37",
+          "sourceName": "Târnava Mare"
+        }
+      ]
+    },
+    {
+      "id": "brasov-district-1848",
+      "kind": "district",
+      "region": "southern-transylvania",
+      "title": "Brașov District",
+      "titleDe": "Kronstädter Distrikt",
+      "boundaries": [
+        {
+          "year": 1848,
+          "date": "1848",
+          "dateLabel": "c. 1848",
+          "precision": "approximate-year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            25.5972,
+            45.6824
+          ],
+          "source": "nacu-1848",
+          "sourceCode": "BRAȘOV DISTRICT",
+          "sourceFeatureId": "1848-1",
+          "sourceName": "Brașov District"
+        }
+      ]
+    },
+    {
+      "id": "brasov-district-1930",
+      "kind": "district",
+      "region": "southern-transylvania",
+      "title": "Brașov district",
+      "titleDe": "Bezirk Brașov",
+      "boundaries": [
+        {
+          "year": 1930,
+          "date": "1930",
+          "dateLabel": "1930",
+          "precision": "year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            25.5883,
+            45.6458
+          ],
+          "source": "rohgis-1930",
+          "sourceCode": "118",
+          "sourceFeatureId": "1930-district-118",
+          "sourceName": "Brașov"
+        }
+      ],
+      "parentId": "brasov-county"
+    },
+    {
+      "id": "brasov-county",
+      "kind": "county",
+      "region": "southern-transylvania",
+      "title": "Brașov County",
+      "titleDe": "Kreis Brașov",
+      "boundaries": [
+        {
+          "year": 1930,
+          "date": "1930",
+          "dateLabel": "1930",
+          "precision": "year",
+          "version": "nacu-rohgis-transylvania-v1",
+          "coordinates": [
+            25.7521,
+            45.6886
+          ],
+          "source": "rohgis-1930",
+          "sourceCode": "6",
+          "sourceFeatureId": "1930-county-6",
+          "sourceName": "Brașov"
+        }
+      ]
+    },
+    {
+      "id": "bremen-independent-city",
+      "kind": "independent-city",
+      "region": "germany",
+      "title": "Bremen",
+      "links": [
+        {
+          "kind": "area",
+          "url": "/areas/bremen~Ngsi-4HiE7BlemZXeIhRTVeSy0cC2Etu"
+        }
+      ],
+      "boundaries": [
+        {
+          "year": 1945,
+          "date": "1945-12-31",
+          "dateLabel": "1945-12-31",
+          "precision": "day",
+          "version": "bkg-vg-hist-2026-01-v1",
+          "coordinates": [
+            8.8052,
+            53.1199
+          ],
+          "source": "bkg-vg-hist",
+          "sourceCode": "1946.DEU.05001.4.19451201",
+          "sourceFeatureId": "1946.DEU.05001.4.19451201",
+          "sourceName": "Bremen"
+        },
+        {
+          "year": 1990,
+          "date": "1990-12-31",
+          "dateLabel": "1990-12-31",
+          "precision": "day",
+          "version": "bkg-vg-hist-2026-01-v1",
+          "coordinates": [
+            8.8052,
+            53.1199
+          ],
+          "source": "bkg-vg-hist",
+          "sourceCode": "1953.DEU.04011.4.19530101",
+          "sourceFeatureId": "1953.DEU.04011.4.19530101",
+          "sourceName": "Bremen"
+        },
+        {
+          "year": 2026,
+          "date": "2026-01-01",
+          "dateLabel": "2026-01-01",
+          "precision": "day",
+          "version": "bkg-vg-hist-2026-01-v1",
+          "coordinates": [
+            8.8052,
+            53.1199
+          ],
+          "source": "bkg-vg-hist",
+          "sourceCode": "1953.DEU.04011.4.20020101",
+          "sourceFeatureId": "1953.DEU.04011.4.20020101",
+          "sourceName": "Bremen"
+        }
+      ]
+    }
+  ]
+}

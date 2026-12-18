@@ -10,6 +10,7 @@ import gzip
 import hashlib
 import json
 import math
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import replace
@@ -69,7 +70,7 @@ from .public_relocations import EVENT_ROUTE_FILTERS
 from .public_source_projection_schema import public_source_projection_schema
 from .research_selection_snapshot import MapSnapshotUnavailable
 from .uri_policy import UriPolicy, parse_identifier
-from .venue_evidence import HISTORICAL_STATUSES, HISTORY_DIGEST, venue_report
+from .venue_evidence import HISTORY_DIGEST, parse_historical_status, venue_report
 from .vocabulary_query import query_arguments, bounded_integer, require_snapshot, vocabulary_endpoint, byte_response
 
 
@@ -104,21 +105,6 @@ _MAP_CATALOG_PARAMETERS = (
     "specification_state", "event_type", "virtual_instrument", "temperament",
     "temperament_scope",
 )
-
-
-def parse_historical_status(args, *, version=None):
-    """The supplementary register has its own lifecycle, independent of the POD."""
-    status = args.get("historical_status")
-    if hasattr(args, "getlist") and any(len(args.getlist(key)) > 1 for key in ("historical_status", "history_sha256")):
-        raise ValueError("Choose one historical status and register version.")
-    if "historical_status" in args and (status not in HISTORICAL_STATUSES or version not in {None, "1.6.0"}):
-        raise ValueError("Unsupported historical status for this release.")
-    if "history_sha256" in args:
-        if not status:
-            raise ValueError("A historical register version requires a status filter.")
-        if args["history_sha256"] != HISTORY_DIGEST:
-            raise MapSnapshotUnavailable()
-    return status
 
 
 def _catalog_filters() -> dict[str, str | None]:
@@ -486,6 +472,13 @@ def create_public_app(
     register_pod_capabilities(app, repo)
     from .sources_guide import register_sources_guide
     register_sources_guide(app, app.extensions["pod_capabilities"])
+    from .historical_archive_package import DEFAULT_MANIFEST, read_historical_archive_package
+    configured_history = os.environ.get("NAVIGATOR_HISTORICAL_GEOGRAPHY_MANIFEST")
+    history_manifest = Path(configured_history) if configured_history else DEFAULT_MANIFEST
+    if configured_history or history_manifest.exists():
+        app.extensions["historical_archive_package"] = read_historical_archive_package(
+            history_manifest, settings.uri_release_version,
+        )
     from .capability_health import register_capability_health
     capability_health = register_capability_health(app, repo, settings, readiness, dataset_catalog)
 
@@ -529,8 +522,35 @@ def create_public_app(
     from .region_boundaries import register_region_boundaries
     register_region_boundaries(app, lambda: repo.public_areas.index())
 
+    from .historical_geography import register_historical_geography
+    historical_style_query = urlencode({
+        "precision": "exact",
+        "release": settings.uri_release_version,
+        "markers": PUBLIC_MAP_MARKER_VERSION,
+        "style": PUBLIC_MAP_STYLE_VERSION,
+        "source_layout": "combined",
+        "basemap_detail": "viewport-v1",
+        **({"snapshot": read_snapshot} if read_snapshot else {}),
+    })
+    register_historical_geography(
+        app, lambda: repo.public_areas.ready_index(),
+        reference_style_url=f"{PUBLIC_MAP_MARKER_STYLE}?{historical_style_query}",
+    )
+    from .historical_places import register_historical_places
+    historical_catalogues = register_historical_places(app, pod_version=settings.uri_release_version)
+    from .historical_area_research import register_historical_area_research
+    register_historical_area_research(app, catalogues=historical_catalogues, repository_for=release_repository,
+                                      current_pod=settings.uri_release_version)
+    from .historical_organ_filters import register_historical_organ_filters
+    register_historical_organ_filters(
+        app, repository_for=release_repository, current_pod=settings.uri_release_version, current_snapshot=read_snapshot,
+    )
+
     @app.before_request
     def validate_map_filters():
+        if request.endpoint == "public_historical_organ_records":
+            # This route validates the status and country against its selected edition.
+            return None
         if not request.path.startswith(("/api/map/", "/api/areas/")):
             return None
         has_status = "historical_status" in request.args or "history_sha256" in request.args
@@ -540,7 +560,7 @@ def create_public_app(
             return None
         if has_status:
             if request.endpoint not in {
-                "map_places", "map_tile", "map_summary", "map_area_summary", "map_area_sites",
+                "map_places", "map_tile", "map_summary", "map_area_summary", "map_area_sites", "map_records",
                 "map_nearby", "map_group_at", "map_group", "marker_style", "map_project",
             } or (request.endpoint == "map_project" and request.args.get("mode", "").strip().lower() == "events"):
                 return jsonify({"error": "unsupported_map_filter", "filters": ["historical_status"]}), 400
@@ -626,6 +646,7 @@ def create_public_app(
                 "/api/map/places.geojson",
                 "/api/map/project.geolibre.json",
                 "/api/map/regions.geojson",
+                "/api/map/historical-geography",
             }
             and response.status_code in {200, 304}
         ):
@@ -1516,11 +1537,32 @@ def create_public_app(
             return jsonify({"error": "invalid_map_filter", "detail": str(exc)}), 400
         return jsonify(repo.public_map_summary(coordinate_scope=scope, **_catalog_filters()))
 
-    def area_map_catalog_selection():
-        if (set(request.args) - {"precision", "snapshot", "history_sha256", *_MAP_CATALOG_PARAMETERS}
+    def area_map_catalog_selection(*extra):
+        if (set(request.args) - {"precision", "snapshot", "history_sha256", *_MAP_CATALOG_PARAMETERS, *extra}
                 or any(len(values) > 1 for _, values in request.args.lists())):
             raise ValueError("Use one value per supported map filter.")
         return parse_coordinate_scope(request.args.get("precision")), _catalog_filters()
+
+    @app.get("/api/map/records.json")
+    def map_records():
+        try:
+            scope, filters = area_map_catalog_selection("area", "after", "limit", "record_q")
+            if wrong_area_snapshot():
+                return jsonify({"error": "dataset_snapshot_not_found"}), 404
+            area = request.args.get("area", "")
+            if not 0 < len(area.strip()) <= 180:
+                raise ValueError("Provide one area identifier.")
+            cursor = request.args.get("after")
+            if cursor is not None and not re.fullmatch(r"MDVS:ENTY:[A-Za-z0-9._~-]{1,120}", cursor):
+                raise ValueError("Invalid mapped record cursor.")
+            result = repo.public_map_records(
+                coordinate_scope=scope, area_identifier=area, after=cursor,
+                limit=bounded_integer(request.args, "limit", 12, 1, 24),
+                record_query=request.args.get("record_q"), **filters,
+            )
+        except ValueError as exc:
+            return jsonify({"error": "invalid_map_filter", "detail": str(exc)}), 400
+        return (jsonify(result), 200) if result is not None else (jsonify({"error": "area_not_found"}), 404)
 
     @app.get("/api/map/areas/<identifier>/summary.json")
     def map_area_summary(identifier: str):

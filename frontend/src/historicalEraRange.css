@@ -1,0 +1,17 @@
+.historical-era-range {
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.historical-era-range legend {
+  margin-bottom: .2rem;
+  font-weight: 650;
+  font-size: .88rem;
+}
+
+.historical-era-range input {
+  width: 5.2rem;
+  min-height: 36px;
+}

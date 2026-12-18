@@ -1,0 +1,63 @@
+.historical-map-selection {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 76px;
+  box-sizing: border-box;
+  inline-size: max-content;
+  max-inline-size: calc(100% - 3.9rem);
+  margin: .55rem;
+  padding: 0 .65rem;
+  list-style: none;
+  border: 1px solid #9db5aa;
+  border-radius: .55rem;
+  background: #fffdf8;
+  box-shadow: 0 2px 6px #173e3629;
+  font-size: .88rem;
+}
+
+.historical-map-selection li {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+
+.historical-map-selection li + li {
+  border-block-start: 1px solid #d5ddd3;
+}
+
+.historical-map-selection strong {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.historical-map-selection small {
+  color: #35564b;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.historical-map-selection li > span {
+  flex: none;
+  color: #824633;
+  font-weight: 750;
+}
+
+.historical-map-selection li > .is-secondary {
+  color: #345684;
+}
+
+.historical-map-selection a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.historical-era-unit {
+  scroll-margin-block-start: 76px;
+}
+
+.historical-era-unit .source-checksum {
+  overflow-wrap: anywhere;
+}

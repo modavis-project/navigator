@@ -421,10 +421,11 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
     const source = map.getSource(focusSource);
     if (!source) return;
     const expanded = Boolean(expansion?.features);
-    const active = expanded ? selected : hovered ?? selected;
+    const active = selected ?? hovered;
+    const preview = !expanded && selected && hovered?.properties.id !== selected.properties.id ? hovered : undefined;
     const id = active?.properties.id;
     const count = selectable(active) ? counts.get(id) : undefined;
-    const key = id ? id + ":" + (expanded ? "expanded" : (count?.label ?? "")) : null;
+    const key = id ? id + ":" + (expanded ? "expanded" : (count?.label ?? "")) + ":" + (preview?.properties.id ?? "") : null;
     const geometry = active?.geometry;
     const geometryChanged = geometry !== paintedGeometry || expanded !== paintedSites;
     if (key === focusKey && !geometryChanged) return;
@@ -438,6 +439,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
       }
     }
     const overlay = active ? [active] : [];
+    if (preview) overlay.push(preview);
     if (active && count && !expanded) overlay.push({
       type: "Feature", geometry: { type: "Point", coordinates: active.properties.label }, properties: { label: count.label, areaId: id },
     });
@@ -497,7 +499,7 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
     return picked ?? null;
   }
   function badgeAt(point) {
-    const active = hovered ?? selected;
+    const active = selected ?? hovered;
     if (map.getZoom() >= siteDetailZoom || !selectable(active) || !map.getLayer(regionBadgeLayer)
         || !counts.has(active.properties.id) || expansion?.features) return null;
     const options = { layers: [regionBadgeLayer] };
@@ -547,7 +549,14 @@ export function observeNavigatorMap(map, { regionOverlay = true, projectUrl, nav
   async function showAreaSites(feature) {
     const id = feature.properties.id;
     const count = counts.get(id);
-    if (!projectUrl || !count?.canShowSites) return select(feature);
+    if (!projectUrl || !count) return select(feature);
+    // Keep an area selected when its count was clicked directly on hover.
+    // The records list reuses its filters without requesting every location.
+    if (!count.canShowSites) {
+      if (selected?.properties.id !== id) select(feature, false);
+      markers.clear();
+      return send("browse-records", { area: feature.properties, projectUrl, snapshot: getMapSnapshot?.() });
+    }
     if (expansion?.id === id && expansion.state !== "error") return;
     if (selected?.properties.id !== id) select(feature, false);
     else clearExpansion();

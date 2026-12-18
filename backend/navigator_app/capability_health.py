@@ -21,6 +21,8 @@ class CapabilityHealth:
         self.files = {}
         self.configured = {}
         self._track("identityLedger", [getattr(settings, "identifier_ledger_path", None)])
+        history = app.extensions.get("historical_archive_package")
+        self._track("historicalGeography", history.paths if history else ())
         research = app.extensions.get("organological_research")
         self._track("researchIndex", ([research.root / "manifest.json", *[research.root / name for name in research.manifest["files"]]] if research else []),
                     configured=bool(os.getenv("NAVIGATOR_RESEARCH_INDEX")))
@@ -106,6 +108,8 @@ class CapabilityHealth:
                              "status": "available" if states["workbench"]["available"] else "unavailable",
                              "dependency": "workbench"}
         required = ["catalogue"] + (["identityLedger"] if self.configured.get("identityLedger") else [])
+        if self.configured["historicalGeography"]:
+            required.append("historicalGeography")
         return {**self.startup, "ok": all(states[key]["available"] for key in required),
                 "contract": "modavis.capability-health/v1", "requiredCapabilities": required,
                 "capabilityStates": states, "snapshot": snapshot,
@@ -123,7 +127,9 @@ def register_capability_health(app, repository, settings, startup, distributions
         required = ([("/api/workbench/", ("researchIndex", "workbench")),
                      ("/api/research-exploration/", ("researchIndex", "workbench", "exploration")),
                      ("/api/research/", ("researchIndex",)),
-                     ("/api/graphql", ("researchIndex", "workbench"))])
+                     ("/api/graphql", ("researchIndex", "workbench")),
+                     ("/api/map/historical-", ("historicalGeography",)),
+                     ("/api/historical-", ("historicalGeography",))])
         for prefix, keys in required:
             if path.startswith(prefix):
                 for key in keys:

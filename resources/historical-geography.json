@@ -1,0 +1,326 @@
+{
+  "schema": "modavis.navigator.historical-archives/v1",
+  "podVersion": "1.6.0",
+  "edition": "fb03a3228d984646040bc7c584f466b06e740ddd1587e674cc58cb88e9048440",
+  "active": {
+    "germany": "bkg-vg-hist-2026-01-v1",
+    "southern-transylvania": "nacu-rohgis-transylvania-v1",
+    "europe": "regis-rethm-2026-v1",
+    "european-states": "cshapes-europe-2026-10-v1",
+    "spain": "mapspainhist-1-0-0-v1",
+    "spain-municipal": "mapspainhist-municipal-1-0-0-v1",
+    "low-countries": "halc-low-countries-15-v1",
+    "transylvania-analysis": "transylvania-analysis-v1",
+    "colonial-territories": "navigator-colonial-coverage-2026-12-v1",
+    "historical-analysis": "historical-polygons-2026-12-v1"
+  },
+  "archives": [
+    {
+      "collection": "germany",
+      "edition": "bkg-vg-hist-2026-01-v1",
+      "file": "vg-hist-geography.zip",
+      "bytes": 11709764,
+      "sha256": "19811e7436e29ffc40eee1ed9fbf90ce76556e5b0f5f1c74db31bddfdd57dd6f",
+      "credits": [
+        {
+          "name": "© BKG (2026)",
+          "url": "https://www.bkg.bund.de",
+          "license": "CC BY 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+          "sourcesUrl": "https://sgx.geodatenzentrum.de/web_public/gdz/datenquellen/datenquellen_vg-hist.pdf",
+          "simplified": true
+        }
+      ]
+    },
+    {
+      "collection": "southern-transylvania",
+      "edition": "nacu-rohgis-transylvania-v1",
+      "file": "transylvania-historical-geography.zip",
+      "bytes": 369215,
+      "sha256": "2e2aa2e6d8f72e3382be7121e2a294be3f908193a427eaab1338222b9c2abff7",
+      "credits": [
+        {
+          "slice": "1848",
+          "name": "Andrei Nacu · Administrative boundaries in southern Transylvania, c. 1848",
+          "url": "https://doi.org/10.7910/DVN/VJUHIC",
+          "edition": "Harvard Dataverse 5.1",
+          "license": "CC BY-NC-SA 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+          "simplified": true
+        },
+        {
+          "slice": "1930",
+          "name": "Andrei Nacu and Cezar Buterez · RoHGIS 1930",
+          "url": "https://rohgis.ro/judete_plasi_1930/",
+          "edition": "1.0.0",
+          "license": "CC BY 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+          "simplified": true
+        }
+      ]
+    },
+    {
+      "collection": "europe",
+      "edition": "regis-rethm-2026-v1",
+      "file": "regis-europe-geography.zip",
+      "bytes": 4789302,
+      "sha256": "3a22aad7abef5acb34b6fa932002ded20526e057389faa784e34ad654b7387eb",
+      "credits": [
+        {
+          "name": "Schweikart et al. · REGIS / REThM",
+          "url": "https://doi.org/10.1007/978-3-032-14932-9_3",
+          "sourcesUrl": "https://link.springer.com/content/pdf/10.1007/978-3-032-14932-9.pdf#page=94",
+          "edition": "Springer supplement, January 2026",
+          "license": "CC BY-NC 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by-nc/4.0/",
+          "simplified": true
+        }
+      ]
+    },
+    {
+      "collection": "european-states",
+      "edition": "cshapes-europe-2026-10-v1",
+      "file": "cshapes-europe-geography.zip",
+      "bytes": 4959732,
+      "sha256": "32722e5ec4330a10f8d867f0357790743789bceff6aa7fe689bfef7476243d0d",
+      "credits": [
+        {
+          "name": "Cederman, Girardin, Müller-Crepon and Pengl · CShapes-Europe",
+          "url": "https://icr.ethz.ch/data/cshapes/",
+          "sourcesUrl": "https://icr.ethz.ch/publications/nastac/",
+          "license": "CC BY-NC-SA 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+          "edition": "October 2026 source file",
+          "simplified": true
+        }
+      ]
+    },
+    {
+      "collection": "spain",
+      "edition": "mapspainhist-1-0-0-v1",
+      "file": "spain-census-geography.zip",
+      "bytes": 1970113,
+      "sha256": "8e0f25a55f21a4f40eeb3d3b14f15eb5dac519fb77397538c56310a322704b20",
+      "credits": [
+        {
+          "name": "Pau Vall Prat · Historical municipal boundaries of Spain",
+          "url": "https://doi.org/10.5281/zenodo.23663208",
+          "sourcesUrl": "https://pauvallprat.github.io/mapSpainHist/",
+          "edition": "mapSpainHist 1.0.0",
+          "license": "CC BY 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+          "simplified": true
+        }
+      ]
+    },
+    {
+      "collection": "spain-municipal",
+      "edition": "mapspainhist-municipal-1-0-0-v1",
+      "file": "spain-municipal-geography.zip",
+      "bytes": 13663640,
+      "sha256": "09c603a81377dfc37d3ad7c516aee3f6044a9d3d22a90e841db5c20938390ddd",
+      "credits": [
+        {
+          "name": "Pau Vall Prat · Historical municipal boundaries of Spain",
+          "url": "https://doi.org/10.5281/zenodo.23663208",
+          "sourcesUrl": "https://pauvallprat.github.io/mapSpainHist/",
+          "edition": "mapSpainHist 1.0.0",
+          "license": "CC BY 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+          "simplified": true
+        }
+      ]
+    },
+    {
+      "collection": "low-countries",
+      "edition": "halc-low-countries-15-v1",
+      "file": "low-countries-geography.zip",
+      "bytes": 329752,
+      "sha256": "d91d4776da367c9c1648d2538def6c9b9b9d907f9d837629b8133190a9d88b68",
+      "credits": [
+        {
+          "name": "Rombert Stapel · Historical Atlas of the Low Countries",
+          "url": "https://doi.org/10.34894/BTKFHV",
+          "sourcesUrl": "https://doi.org/10.1163/24523666-bja10033",
+          "edition": "IISH Data Collection V15.0",
+          "license": "CC BY-SA 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+          "simplified": true
+        }
+      ]
+    },
+    {
+      "collection": "transylvania-analysis",
+      "edition": "transylvania-analysis-v1",
+      "file": "transylvania-analysis.zip",
+      "bytes": 120023,
+      "sha256": "74baef6b1299c42c0618a71b00b63529f1ec13947d493062921b8b02238bce9f",
+      "credits": [
+        {
+          "slice": "1848",
+          "name": "Andrei Nacu · Administrative boundaries in southern Transylvania, c. 1848",
+          "url": "https://doi.org/10.7910/DVN/VJUHIC",
+          "edition": "Harvard Dataverse 5.1",
+          "license": "CC BY-NC-SA 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+          "simplified": false
+        },
+        {
+          "slice": "1930",
+          "name": "Andrei Nacu and Cezar Buterez · RoHGIS 1930",
+          "url": "https://rohgis.ro/judete_plasi_1930/",
+          "edition": "1.0.0",
+          "license": "CC BY 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+          "simplified": false
+        }
+      ]
+    },
+    {
+      "collection": "colonial-territories",
+      "edition": "cshapes-global-dependencies-2026-10-v1",
+      "file": "cshapes-global-dependencies-geography.zip",
+      "bytes": 7880867,
+      "sha256": "aa88b3e4a36b1885b910fbf46363b8ea8da30d321213277ee61e486ba17bb318",
+      "credits": [
+        {
+          "name": "Schvitz et al. · CShapes 2.0",
+          "url": "https://icr.ethz.ch/data/cshapes/",
+          "sourcesUrl": "https://doi.org/10.1177/00220027211013563",
+          "edition": "October 2026 GW download and CShapes 2.0 R package",
+          "license": "CC BY-NC-SA 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+          "simplified": true
+        }
+      ]
+    },
+    {
+      "collection": "historical-analysis",
+      "edition": "historical-polygons-2026-12-v1",
+      "file": "historical-source-polygons.zip",
+      "bytes": 27508242,
+      "sha256": "3f4f084f8dcece8b767c451d33ffb6948891ec054a3150170a793d33b77399d6",
+      "credits": [
+        {
+          "slice": "europe",
+          "name": "Schweikart et al. · REGIS / REThM",
+          "url": "https://doi.org/10.1007/978-3-032-14932-9_3",
+          "sourcesUrl": "https://link.springer.com/content/pdf/10.1007/978-3-032-14932-9.pdf#page=94",
+          "edition": "Springer supplement, January 2026",
+          "license": "CC BY-NC 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by-nc/4.0/",
+          "simplified": false
+        },
+        {
+          "slice": "europe-states",
+          "name": "Cederman, Girardin, Müller-Crepon and Pengl · CShapes-Europe",
+          "url": "https://icr.ethz.ch/data/cshapes/",
+          "sourcesUrl": "https://icr.ethz.ch/publications/nastac/",
+          "license": "CC BY-NC-SA 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+          "edition": "October 2026 source file",
+          "simplified": false
+        }
+      ]
+    },
+    {
+      "collection": "colonial-territories",
+      "edition": "navigator-colonial-coverage-2026-12-v1",
+      "file": "colonial-coverage-geography.zip",
+      "bytes": 7966658,
+      "sha256": "7d05cb8cbf5bf56fc3b5cda8c06e39df41ea8459de5b5d779ba3baa22d617a3e",
+      "credits": [
+        {
+          "name": "Schvitz et al. · CShapes 2.0",
+          "url": "https://icr.ethz.ch/data/cshapes/",
+          "sourcesUrl": "https://doi.org/10.1177/00220027211013563",
+          "edition": "October 2026 GW download and CShapes 2.0 R package",
+          "license": "CC BY-NC-SA 4.0",
+          "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+          "simplified": true
+        },
+        {
+          "url": "https://www.openhistoricalmap.org/relation/2694460/history/26",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "simplified": true,
+          "name": "OpenHistoricalMap contributors · Hong Kong Lands Department",
+          "sourcesUrl": "https://data.geodata.state.gov/guidance/DoS_Bulletin_18-Hong-Kong-1997.pdf",
+          "edition": "1997 handover extent"
+        },
+        {
+          "url": "https://www.openhistoricalmap.org/relation/2831868/history/3",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "simplified": true,
+          "name": "OpenHistoricalMap contributors and Natural Earth",
+          "sourcesUrl": "https://treaties.un.org/doc/Publication/UNTS/Volume%201038/v1038.pdf#page=170",
+          "edition": "1976 Islands Agreement extent"
+        },
+        {
+          "url": "https://www.openhistoricalmap.org/relation/2961788/history/2",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "simplified": true,
+          "name": "OpenHistoricalMap contributors and Natural Earth",
+          "sourcesUrl": "https://www.emuseum.uni-tuebingen.de/objects/46452/grosser-deutscher-kolonialatlas-no-30-kiautschou-u-samoa",
+          "edition": "1910 colonial atlas cross-check"
+        },
+        {
+          "url": "https://www.openhistoricalmap.org/relation/2889899/history/7",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "simplified": true,
+          "name": "OpenHistoricalMap contributors · Meyers atlas, 1905",
+          "sourcesUrl": "https://commons.wikimedia.org/wiki/File:Kiautschou-Bucht.png",
+          "edition": "1905 edition, year precision"
+        },
+        {
+          "name": "Navigator reconstruction · U.S. Geological Survey Landsat 5",
+          "url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l2/items/LT05_L2SP_122045_19881124_02_T1",
+          "license": "Public domain (USGS Landsat)",
+          "licenseUrl": "https://www.usgs.gov/faqs/are-landsat-data-cloud-still-considered-be-within-public-domain",
+          "sourcesUrl": "https://geomatics.dsscu.gov.mo/en/geographical_historicalMap.html",
+          "edition": "LT05_L2SP_122045_19881124_20200917_02_T1 · 1988-11-24",
+          "simplified": true
+        },
+        {
+          "name": "Navigator reconstruction · U.S. Geological Survey Landsat 5",
+          "url": "https://planetarycomputer.microsoft.com/api/stac/v1/collections/landsat-c2-l2/items/LT05_L2SP_122045_19991209_02_T1",
+          "license": "Public domain (USGS Landsat)",
+          "licenseUrl": "https://www.usgs.gov/faqs/are-landsat-data-cloud-still-considered-be-within-public-domain",
+          "sourcesUrl": "https://bo.dsaj.gov.mo/isapi/go.asp?d=rectif-1-2-1-2000pt",
+          "edition": "LT05_L2SP_122045_19991209_20200907_02_T1 · 1999-12-09",
+          "simplified": true
+        },
+        {
+          "url": "https://www.openhistoricalmap.org/relation/2965458/history/1",
+          "license": "CC BY 2.5 IN",
+          "licenseUrl": "https://creativecommons.org/licenses/by/2.5/in/",
+          "simplified": true,
+          "name": "OpenHistoricalMap contributors · India Geodata and Natural Earth",
+          "sourcesUrl": "https://www.loc.gov/item/a22000936/",
+          "edition": "1920 Foreign Office geographical handbook, year precision"
+        },
+        {
+          "url": "https://www.openhistoricalmap.org/relation/2962690/history/2",
+          "license": "CC BY 2.5 IN",
+          "licenseUrl": "https://creativecommons.org/licenses/by/2.5/in/",
+          "simplified": true,
+          "name": "OpenHistoricalMap contributors · India Geodata and Natural Earth",
+          "sourcesUrl": "https://censusindia.gov.in/nada/index.php/catalog/30743/download/33924/21610_1961_GPT.pdf",
+          "edition": "15 December 1960 census extent"
+        },
+        {
+          "url": "https://www.openhistoricalmap.org/relation/2885982/history/3",
+          "license": "CC0 1.0",
+          "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "simplified": true,
+          "name": "OpenHistoricalMap contributors and Natural Earth",
+          "sourcesUrl": "https://ahu.dglab.gov.pt/wp-content/uploads/sites/24/2016/09/CatalogoPT-AHU-CARTI-1.pdf#page=100",
+          "edition": "1974 independence agreement and period charts"
+        }
+      ]
+    }
+  ]
+}

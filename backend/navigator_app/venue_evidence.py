@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 
 from .instrument_history import INSTRUMENT_REPORTS, VERIFIED_ON
+from .research_selection_snapshot import MapSnapshotUnavailable
 
 
 # Preserve the meaning of bookmarked location_state selections and their complements.
@@ -20,6 +21,21 @@ HISTORY_DIGEST = sha256(json.dumps(
 
 def reported_organ_ids(version):
     return tuple("MDVS:ENTY:" + token for token in _ORIGINAL_REPORTS) if version == "1.6.0" else ()
+
+
+def parse_historical_status(args, *, version=None):
+    """The supplementary register has its own lifecycle, independent of the POD."""
+    status = args.get("historical_status")
+    if hasattr(args, "getlist") and any(len(args.getlist(key)) > 1 for key in ("historical_status", "history_sha256")):
+        raise ValueError("Choose one historical status and register version.")
+    if "historical_status" in args and (status not in HISTORICAL_STATUSES or version not in {None, "1.6.0"}):
+        raise ValueError("Unsupported historical status for this release.")
+    if "history_sha256" in args:
+        if not status:
+            raise ValueError("A historical register version requires a status filter.")
+        if args["history_sha256"] != HISTORY_DIGEST:
+            raise MapSnapshotUnavailable()
+    return status
 
 
 def historical_status_ids(version, status):

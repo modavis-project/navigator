@@ -1,5 +1,5 @@
 import {
-  FullscreenControl, GlobeControl, LngLat, Map as MapLibreMap, Marker, NavigationControl,
+  AttributionControl, FullscreenControl, GlobeControl, LngLat, Map as MapLibreMap, Marker, NavigationControl,
   ScaleControl, getVersion, setWorkerUrl, type StyleSpecification, type VectorTileSource,
 } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
@@ -80,8 +80,25 @@ function catalogSelection(url: URL): string {
   return selection.href;
 }
 
+function addControls(map: MapLibreMap) {
+  map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
+  if (document.fullscreenEnabled) map.addControl(new FullscreenControl(), "top-right");
+  map.addControl(new GlobeControl(), "top-right");
+  map.addControl(new ScaleControl({ unit: "metric" }), "bottom-left");
+}
+
 async function startMap(): Promise<void> {
   const parameters = new URLSearchParams(location.search);
+  if (parameters.get("mode") === "historical") {
+    setWorkerUrl(workerUrl);
+    const { startHistoricalMap } = await import("./historicalViewer");
+    return startHistoricalMap(parameters, stylePath, worldOrganSource, send, projectBounds, validCenter, Marker, options => {
+      const map = new MapLibreMap(options);
+      addControls(map);
+      map.addControl(new AttributionControl({ compact: true }), "top-left");
+      return map;
+    });
+  }
   const isArea = parameters.get("mode") === "area";
   let appliedUrl = new URL(parameters.get("url") ?? "", origin);
   const areaId = isArea ? areaMapIdentifier(appliedUrl.pathname) : undefined;
@@ -110,14 +127,11 @@ async function startMap(): Promise<void> {
     zoomLevelsToOverscale: undefined,
     ...worldSettings(bounds),
   });
-  map.addControl(new NavigationControl({ visualizePitch: true }), "top-right");
-  if (document.fullscreenEnabled) map.addControl(new FullscreenControl(), "top-right");
-  map.addControl(new GlobeControl(), "top-right");
-  map.addControl(new ScaleControl({ unit: "metric" }), "bottom-left");
+  addControls(map);
 
   // Bind the existing Navigator inspection to the native map. The full
   // GeoLibre shell continues to handle legacy and research project types.
-  const bridgeUrl = new URL("/geolibre-region-bridge.mjs?v=12", origin);
+  const bridgeUrl = new URL("/geolibre-region-bridge.mjs?v=13", origin);
   const bridge = import(/* @vite-ignore */ bridgeUrl.href).then(({ observeNavigatorMap }) =>
     observeNavigatorMap(map, { projectUrl: appliedUrl.href, regionOverlay: !isArea, navigateGroups: isArea,
       getMapSnapshot: () => new URL(appliedStyle).searchParams.get("snapshot"),

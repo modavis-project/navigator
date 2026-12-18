@@ -1,0 +1,39 @@
+.historical-places { display: grid; gap: .55rem; min-width: 0; }
+.historical-places-search { display: grid; gap: .35rem; max-width: 29rem; }
+.historical-places-search .search-field { margin: 0; }
+.historical-place-results, .historical-place-jurisdictions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.historical-place-results button, .historical-place-links button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: .4rem;
+}
+.historical-place-results button span { color: var(--nav-muted); }
+.historical-place-results button[aria-pressed="true"] { border-color: var(--nav-accent); }
+.historical-place-details {
+  display: grid;
+  gap: .55rem;
+  padding: .75rem;
+  border: 1px solid var(--nav-line);
+  border-radius: .55rem;
+  min-width: 0;
+  background: var(--nav-paper);
+}
+.historical-place-details header, .historical-place-links, .historical-place-details dl {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .55rem 1rem;
+}
+.historical-place-details header { justify-content: space-between; }
+.historical-place-details h3, .historical-place-details dd, .historical-place-details dl { margin: 0; }
+.historical-place-details dt, .historical-place-jurisdictions span { color: var(--nav-muted); }
+.historical-place-jurisdictions li { display: flex; flex-wrap: wrap; column-gap: .35rem; }
+.historical-place-jurisdictions [aria-current="date"] { font-weight: 650; }

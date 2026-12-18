@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Select a large area count to browse mapped records with the current filters, search by organ or site and locate individual results.
+- Explore optional historical boundary editions. Selecting an area starts loading its first page of recorded sites and shows the matching count in the evidence panel.
+- Reuse spatial matches across identical boundaries and load source evidence for the requested page. POD remains at 1.6.0.
+
 ## 1.1.0 — 2026-12-14
 
 This software release works with the existing [Pipe Organ Dataset (POD) 1.6.0](https://zenodo.org/records/22308263).

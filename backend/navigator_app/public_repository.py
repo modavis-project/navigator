@@ -38,7 +38,10 @@ from .venue_evidence import (
 from .public_event_page import participant_ids, participant_page
 from .public_actor_pages import PublicActorPagesMixin, actor_date, add_role_links
 from .public_actor_directory import PublicActorDirectoryMixin
-from .public_areas import AREA_MAP_MEMBERS_CTES, AREA_MAP_MEMBER_EXISTS, AREA_MAP_MEMBER_MATCH, AREA_SITE_EXPANSION_LIMIT, PublicAreas
+from .public_areas import (
+    AREA_MAP_MEMBERS_CTES, AREA_MAP_MEMBER_EXISTS, AREA_MAP_MEMBER_MATCH, AREA_SITE_EXPANSION_LIMIT,
+    MAP_COUNTRY_ASSERTIONS_SQL, PublicAreas, map_position_accuracy,
+)
 from .public_discovery import EventSearchTerms
 from .db import connect
 from .identity_ledger import IdentityLedgerError, cached_ledger_resolver
@@ -66,6 +69,8 @@ SCHEMA = "release_1_5_public"
 PROFILE = "pod-1.5-public"
 CONTRACT = "modavis.release-1.5-public-postgresql/v4"
 STOP_ORDER = "sc.stop_count desc nulls last, lower(o.label), o.mdvs_id"
+MAP_RECORD_SEARCH_PROBE = 4_096
+MAP_RECORD_AREA_PROBE_MIN_PLACES = 1_000
 STOP_ORDER_MAX_ROWS = 250_000
 STOP_ORDER_MAX_BYTES = 24 * 1024 * 1024
 RELEASE_CONTRACTS = {
@@ -256,6 +261,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         self._score_facets_cache: dict[str, Any] | None = None
         self._score_facets_cache_lock = Lock()
         self._public_query_cache = BoundedQueryCache()
+        self._map_country_cache = BoundedQueryCache(max_entries=32, max_bytes=8 * 1024 * 1024, ttl=3600)
         # One repository belongs to one immutable release projection.
         self._participant_cache = BoundedQueryCache(max_entries=64, max_bytes=2 * 1024 * 1024, ttl=600)
         self.public_areas = PublicAreas(settings)
@@ -3494,6 +3500,16 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             filters["organ_ids"] = self._temperament_organ_ids(temperament, scope)
         return filters
 
+    def _public_map_country_assertions(self, country):
+        def load():
+            match = json.dumps([{"role": "country_code", "value": country}])
+            with connect(self.settings) as conn:
+                rows = conn.execute(MAP_COUNTRY_ASSERTIONS_SQL, {"country_match": match}).fetchall()
+            return json.dumps([row["source_organ_mdvs_id"] for row in rows], separators=(",", ":")).encode()
+
+        payload, _ = self._map_country_cache.get_or_create(country, load)
+        return json.loads(payload)
+
     def _public_map_relation(
         self, *, coordinate_scope: str = "all",
         bbox: tuple[float, float, float, float] | None = None,
@@ -3770,6 +3786,122 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         return bool(self.public_map_site_groups(limit=1, **filters))
 
     @snapshot_cached
+    def public_map_records(
+        self, *, coordinate_scope, area_identifier, record_query=None, after=None, limit=12, **filters,
+    ):
+        area = self.public_areas.resolve(area_identifier)
+        if area is None:
+            return None
+
+        organ_clauses, params = self._organ_filter_sql(**self._public_map_organ_filters(filters))
+        params["limit"] = limit + 1
+        organs = f"{SCHEMA}.organ"
+        if after:
+            organ_clauses.append(f"""(lower(o.label), o.mdvs_id) > (
+                (select lower(anchor.label) from {organs} anchor where anchor.mdvs_id = %(after)s), %(after)s
+            )""")
+            params["after"] = after
+        site_clauses = []
+        record_query = normalize_search_text(record_query)
+        if record_query:
+            patterns = literal_search_patterns(record_query, "record_q")
+            site_clauses.append(literal_match_sql("concat_ws(' ', o.label, g.title, m.title)", patterns))
+            params.update(patterns)
+        if coordinate_scope in {"exact", "fallback"}:
+            site_clauses.append("g.coordinate_fallback = %(coordinate_fallback)s")
+            params["coordinate_fallback"] = int(coordinate_scope == "fallback")
+
+        projection = """g.site_group_id, g.title as site_title, g.coordinate_fallback,
+                        coalesce(m.coordinate_precision, g.coordinate_precision) as coordinate_precision,
+                        g.longitude, g.latitude, m.coordinate_source"""
+        members = f"{SCHEMA}.map_site_member"
+        sites = f"{SCHEMA}.map_site_group"
+        ctes = ""
+        area_match = ""
+        params["identifier"] = area.identifier
+        place_ids = self.public_areas.index().candidate_places.get(area.identifier, [])
+        probe_area = len(place_ids) >= MAP_RECORD_AREA_PROBE_MIN_PLACES
+        if probe_area and (record_query or organ_clauses):
+            # If only a few records match, check their routes instead
+            # of expanding the full administrative hierarchy.
+            area_match = f"join lateral ({AREA_MAP_MEMBER_MATCH} limit 1) area_member on true"
+        else:
+            ctes = f"with {AREA_MAP_MEMBERS_CTES}"
+            members = "area_site_members"
+            params["place_ids"] = place_ids
+        # Start from matching sites for local pages and selective searches.
+        where = " and ".join([*organ_clauses, *site_clauses]) or "true"
+        matching_sql = f"""
+            {ctes}
+            select * from (
+                select distinct on (o.mdvs_id) o.mdvs_id, o.label, {projection}
+                from {members} m
+                join {sites} g on g.site_group_id = m.site_group_id
+                join {organs} o on o.mdvs_id = m.organ_mdvs_id
+                {area_match}
+                where {where}
+                order by o.mdvs_id, g.coordinate_fallback,
+                         (m.coordinate_precision = 'source_grid_cell') desc nulls last,
+                         g.site_group_id, m.source_organ_mdvs_id
+            ) matching
+            order by lower(label), mdvs_id
+            limit %(limit)s
+        """
+        ordered_sql = None
+        if probe_area:
+            # Walk indexed labels before expanding a whole country. Check
+            # the place route for this exact coordinate before ranking sites.
+            where = " and ".join(organ_clauses) or "true"
+            site_where = " and ".join(["m.organ_mdvs_id = o.mdvs_id", *site_clauses, AREA_MAP_MEMBER_EXISTS])
+            params["probe_limit"] = MAP_RECORD_SEARCH_PROBE
+            ordered_sql = f"""
+                select o.mdvs_id, o.label, site.*
+                from (
+                    select o.mdvs_id, o.label, lower(o.label) as sort_label from {organs} o where {where}
+                    order by sort_label, o.mdvs_id limit %(probe_limit)s
+                ) o
+                join lateral (
+                    select {projection}
+                    from {SCHEMA}.map_site_member m
+                    join {sites} g on g.site_group_id = m.site_group_id
+                    where {site_where}
+                    order by g.coordinate_fallback, (m.coordinate_precision = 'source_grid_cell') desc nulls last,
+                             g.site_group_id, m.source_organ_mdvs_id
+                    limit 1
+                ) site on true
+                order by o.sort_label, o.mdvs_id
+                limit %(limit)s
+            """
+        with connect(self.settings) as conn:
+            # Keep country-sized probes on a plan for this cursor and page.
+            options = {"prepare": False} if probe_area else {}
+            rows = conn.execute(ordered_sql, params, **options).fetchall() if ordered_sql else []
+            if len(rows) <= limit:
+                rows = conn.execute(matching_sql, params, **options).fetchall()
+        page = rows[:limit]
+        has_more = len(rows) > limit
+        return {
+            "area": area.link(),
+            "contract": "modavis.navigator.public-map-records/v1",
+            "coordinateScope": coordinate_scope,
+            "items": [{
+                "id": row["mdvs_id"],
+                "title": row["label"] or row["site_title"] or row["mdvs_id"],
+                **venue_report(row["mdvs_id"], self.source_release_version),
+                "url": _organ_page_route(row["mdvs_id"]),
+                "site": {
+                    "id": row["site_group_id"], "title": row["site_title"],
+                    "approximate": bool(row["coordinate_fallback"]),
+                    "precision": row["coordinate_precision"],
+                    "longitude": row["longitude"], "latitude": row["latitude"],
+                    "coordinateSource": row["coordinate_source"],
+                    **map_position_accuracy(row["coordinate_precision"], row["coordinate_fallback"]),
+                },
+            } for row in page],
+            "next": page[-1]["mdvs_id"] if has_more else None,
+            "total": len(page) if not after and not has_more else None,
+        }
+
     def public_map_area_summary(
         self, identifier: str, *, coordinate_scope: str, **filters: Any,
     ) -> dict[str, Any] | None:

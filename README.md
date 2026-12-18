@@ -6,7 +6,7 @@ organs, builders, documented events, specifications, places, virtual instruments
 and vocabulary, and follow each record back to its evidence.
 
 [Live application](https://navigator.modavis.org) · [Installation](docs/INSTALLATION.md) ·
-[Research methods](docs/RESEARCH.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/modavis-project/navigator/releases)
+[Research methods](docs/RESEARCH.md) · [Maps and historical boundaries](docs/HISTORICAL_GEOGRAPHY.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/modavis-project/navigator/releases)
 
 **[Navigator 1.1.0](https://github.com/modavis-project/navigator/releases/tag/v1.1.0)** works with **POD 1.6.0**.
 The software and dataset are versioned separately. This repository

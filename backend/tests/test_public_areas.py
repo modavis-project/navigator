@@ -514,3 +514,86 @@ def test_map_site_members_use_the_same_documented_area_for_total_and_page(index,
                and bound["source"] == "fixture" for sql, bound in observed)
     with pytest.raises(ValueError, match="unknown public map area"):
         repo.public_map_group_members(site, area_identifier="locadmin:unknown")
+
+
+def test_browse_area_records_preserves_scope_and_validates_cursor():
+    requests = []
+
+    def records(**kwargs):
+        requests.append(kwargs)
+        return {"items": [], "total": 0} if kwargs["area_identifier"] == GERMANY else None
+
+    repo = SimpleNamespace(assert_ready=lambda: {}, source_release_version="1.6.0",
+                           snapshot_binding=lambda: {"publicCoreSha256": "a" * 64},
+                           release_context=lambda: {"releaseVersion": "1.6.0"},
+                           public_map_records=records)
+    client = create_public_app(Settings(uri_release_version="1.6.0"), repository=repo).test_client()
+    path = "/api/map/records.json"
+    pin = client.get("/api/release-context").json["readSnapshot"]
+    filters = {"area": GERMANY, "q": "Kirche", "precision": "exact",
+               "snapshot": pin, "record_q": "Bremen", "after": "MDVS:ENTY:ABCD-1234-E"}
+    assert client.get(path, query_string=filters).json["items"] == []
+    request, = requests
+    assert request["area_identifier"] == GERMANY and request["coordinate_scope"] == "exact"
+    assert request["record_query"] == "Bremen" and request["query"] == "Kirche"
+    assert request["after"] == filters["after"] and request["limit"] == 12
+    for extra in ({"after": "invalid"}, {"limit": 25}, {"area": ""}, {"bbox": "0,0,1,1"}):
+        assert client.get(path, query_string={**filters, **extra}).status_code == 400
+    assert client.get(path, query_string=[("area", GERMANY), ("area", HAMBURG)]).status_code == 400
+    assert client.get(path, query_string={**filters, "snapshot": "stale"}).status_code == 404
+    assert len(requests) == 1
+    assert client.get(path, query_string={"area": "locadmin:unknown"}).status_code == 404
+
+
+def test_large_areas_probe_ordered_labels_and_keep_exact_coordinate_membership(monkeypatch):
+    seen = []
+    records = [
+        {"mdvs_id": f"MDVS:ENTY:{number}", "label": f"Organ {number}", "site_group_id": f"site:{number}",
+         "site_title": f"Venue {number}", "longitude": 10, "latitude": 51,
+         "coordinate_source": "record", "coordinate_fallback": 0, "coordinate_precision": "venue"}
+        for number in range(3)
+    ]
+    probe = records
+
+    class Connection:
+        def execute(self, sql, params, **options):
+            seen.append((sql, params, options))
+            return SimpleNamespace(fetchall=lambda: probe if "probe_limit)s" in sql else records[:2])
+
+    @contextmanager
+    def connect(_):
+        yield Connection()
+
+    monkeypatch.setattr("navigator_app.public_repository.connect", connect)
+    repo = PublicReleaseRepository(Settings())
+    area = SimpleNamespace(identifier="locadmin:country", link=lambda: {"id": "locadmin:country"})
+    places = [f"place:{i}" for i in range(24000)]
+    repo.public_areas = SimpleNamespace(
+        resolve=lambda identifier: area,
+        index=lambda: SimpleNamespace(candidate_places={area.identifier: places}),
+    )
+    args = {"area_identifier": area.identifier, "coordinate_scope": "exact", "after": "MDVS:ENTY:PREVIOUS"}
+    page = repo.public_map_records(**args, limit=2)
+    assert page["area"] == area.link() and page["next"] == records[1]["mdvs_id"]
+    (sql, params, options), = seen
+    assert "area_site_members" not in sql and "limit %(probe_limit)s" in sql
+    assert "order by o.sort_label, o.mdvs_id" in sql and "anchor.mdvs_id = %(after)s" in sql
+    assert "c.source_organ_mdvs_id = m.source_organ_mdvs_id" in sql
+    assert "r.route_id = c.place_route_id" in sql and "place_administrative_containment" in sql
+    assert params["identifier"] == area.identifier and params["coordinate_fallback"] == 0
+    assert options == {"prepare": False}
+
+    # Exactly a page of matches cannot establish that the cursor is exhausted.
+    seen.clear()
+    probe = records[:2]
+    del args["after"]
+    page = repo.public_map_records(**args, limit=2)
+    assert page["next"] is None and len(seen) == 2
+    assert "from area_site_members m" in seen[1][0] and seen[1][1]["place_ids"] == places
+
+    seen.clear()
+    repo.public_map_records(**args, limit=2, record_query="Berlin")
+    assert len(seen) == 2 and "area_member on true" in seen[1][0]
+    for sql, params, _ in seen:
+        assert "ILIKE %(record_q)s" in sql and params["record_q"] == "%Berlin%"
+        assert "place_administrative_containment" in sql and "place_ids" not in params

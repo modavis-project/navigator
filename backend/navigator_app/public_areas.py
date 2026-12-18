@@ -297,6 +297,10 @@ class PublicAreas:
                 self._index = AreaIndex(rows)
             return self._index
 
+    def ready_index(self):
+        """Return the public name index if it was already loaded."""
+        return self._index
+
     def search(self, query, limit):
         if not query:
             return []
@@ -643,6 +647,39 @@ AREA_MAP_MEMBER_MATCH = f"""
       )
 """
 AREA_MAP_MEMBER_EXISTS = f"exists ({AREA_MAP_MEMBER_MATCH})"
+
+# Match country codes to exact current source routes ahead of map tile requests.
+# Split the place identities so each route search can use its existing index.
+MAP_COUNTRY_ASSERTIONS_SQL = f"""
+    with country_places as materialized (
+        select d.mdvs_id from {SCHEMA}.place_detail d
+        where d.provider_hierarchy_json::jsonb @> %(country_match)s::jsonb
+           or d.source_hierarchy_json::jsonb @> %(country_match)s::jsonb
+    ), country_routes as materialized (
+        select p.organ_mdvs_id, r.route_id
+        from country_places d
+        join {SCHEMA}.place_assertion p on p.place_mdvs_id = d.mdvs_id
+        join {SCHEMA}.place_route r on r.assertion_id = p.assertion_id
+        where p.temporal_scope = 'current'
+        union
+        select p.organ_mdvs_id, r.route_id
+        from country_places d
+        join {SCHEMA}.place_route r on r.source_location_mdvs_id = d.mdvs_id
+        join {SCHEMA}.place_assertion p on p.assertion_id = r.assertion_id
+        where p.temporal_scope = 'current'
+        union
+        select p.organ_mdvs_id, r.route_id
+        from country_places d
+        join {SCHEMA}.place_route r on r.canonical_target_mdvs_id = d.mdvs_id
+        join {SCHEMA}.place_assertion p on p.assertion_id = r.assertion_id
+        where p.temporal_scope = 'current'
+    )
+    select c.source_organ_mdvs_id
+    from country_routes r
+    join {SCHEMA}.coordinate_assertion c
+      on c.organ_mdvs_id = r.organ_mdvs_id and c.place_route_id = r.route_id
+    where c.marker_layer in ('current_exact', 'current_fallback')
+"""
 
 _MAPPED_ORGAN_COUNTS = """
     count(distinct organ_mdvs_id) as mapped_organ_count,

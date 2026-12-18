@@ -121,8 +121,8 @@ def canonical_movement_geojson(
             continue
         if not _canonical_movement_is_visible(movement, temporal_instant):
             continue
-        origin = _canonical_endpoint(movement, "origin")
-        destination = _canonical_endpoint(movement, "destination")
+        origin = canonical_movement_endpoint(movement, "origin")
+        destination = canonical_movement_endpoint(movement, "destination")
         if origin is None or destination is None:
             continue
         included += 1
@@ -270,24 +270,28 @@ def movement_layers(collection: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+def _movement_dates(movement: Mapping[str, Any]) -> tuple[date, date] | None:
+    earliest, latest = movement.get("earliest"), movement.get("latest")
+    if not (earliest or latest):
+        return None
+    try:
+        start = date.fromisoformat(str(earliest or latest))
+        end = date.fromisoformat(str(latest or earliest))
+    except ValueError:
+        return None
+    return (start, end) if start <= end else None
+
+
 def _canonical_movement_is_visible(
     movement: Mapping[str, Any], instant: date | None
 ) -> bool:
     if instant is None:
         return True
-    earliest = movement.get("earliest")
-    latest = movement.get("latest")
-    if not earliest and not latest:
-        return False
-    try:
-        start = date.fromisoformat(str(earliest or latest))
-        end = date.fromisoformat(str(latest or earliest))
-    except ValueError:
-        return False
-    return start <= instant <= end
+    dates = _movement_dates(movement)
+    return dates is not None and dates[0] <= instant <= dates[1]
 
 
-def _canonical_endpoint(
+def canonical_movement_endpoint(
     movement: Mapping[str, Any], role: str
 ) -> dict[str, Any] | None:
     endpoint = (
@@ -296,13 +300,15 @@ def _canonical_endpoint(
         else {}
     )
     coordinates = endpoint.get("coordinates")
-    if not isinstance(coordinates, list) or len(coordinates) != 2:
+    if (endpoint.get("coordinatePrecision") == "unresolved"
+            or not isinstance(coordinates, list) or len(coordinates) != 2
+            or any(isinstance(value, bool) for value in coordinates)):
         return None
     try:
         longitude, latitude = float(coordinates[0]), float(coordinates[1])
     except (TypeError, ValueError):
         return None
-    if not all(math.isfinite(item) for item in (longitude, latitude)):
+    if not (-180 <= longitude <= 180 and -90 <= latitude <= 90):
         return None
     return {
         **endpoint,

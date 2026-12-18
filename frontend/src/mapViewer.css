@@ -14,6 +14,25 @@ body {
   font: 1rem system-ui, sans-serif;
 }
 
+.maplibregl-ctrl-top-left .maplibregl-ctrl-attrib.maplibregl-compact-show {
+  max-inline-size: calc(100vw - 90px);
+}
+
+.historical-organ-position {
+  inline-size: 15px;
+  block-size: 15px;
+  border: 2px solid #fffaf0;
+  border-radius: 50%;
+  background: #285d77;
+  box-shadow: 0 0 0 2px #285d77;
+  pointer-events: none;
+}
+
+.historical-organ-position.is-activity {
+  background: #934e2d;
+  box-shadow: 0 0 0 2px #934e2d;
+}
+
 #map-error {
   position: absolute;
   inset: 0;

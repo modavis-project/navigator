@@ -1,4 +1,5 @@
-import { RefObject, useEffect, useState } from "react";
+import { lazy, RefObject, Suspense, useEffect, useState } from "react";
+import type { OpenAreaSite } from "./mapAreaRecords";
 import { installMapBridge, mapBridgeChannel, MapMarkerInspector } from "./mapMarkers";
 import { jsonRequestCache } from "./requestCache";
 import { useUiLocale } from "./uiLocale";
@@ -10,23 +11,26 @@ const documented = (area: Region | null | undefined): area is DocumentedRegion =
 type Totals = { groupCount: number; mappedOrganCount: number; siteExpansionAvailable?: boolean };
 type SiteExpansion = { projectUrl: string; id: string; state: "loading" | "visible" | "error" | "hidden" };
 const emptyCounts: Record<string, Totals> = {};
+const MapAreaRecords = lazy(() => import("./mapAreaRecords"));
 
-export default function MapRegions({ frameRef, projectUrl }: {
+export default function MapRegions({ frameRef, projectUrl, openSite, closeSite }: {
   frameRef: RefObject<HTMLIFrameElement | null>;
   projectUrl: string;
+  openSite: OpenAreaSite;
+  closeSite: () => void;
 }) {
   const { t, locale, formatNumber } = useUiLocale();
   const [areas, setAreas] = useState<Region[]>([]);
   const [hovered, setHovered] = useState<Region | null>(null);
   const [selected, setSelected] = useState<DocumentedRegion | null>(null);
+  const [records, setRecords] = useState<{ projectUrl: string; id: string; request: number; snapshot?: string }>();
   const [expansion, setExpansion] = useState<SiteExpansion>();
   const [countScope, setCountScope] = useState<{ projectUrl: string; counts: Record<string, Totals>; failed?: string }>();
   const counts = countScope?.projectUrl === projectUrl ? countScope.counts : emptyCounts;
   const failed = countScope?.projectUrl === projectUrl ? countScope.failed : undefined;
   const expansionState = expansion?.projectUrl === projectUrl && expansion?.id === selected?.id ? expansion.state : undefined;
-  const active = expansionState === "visible" || expansionState === "loading" ? selected : hovered ?? selected;
-  const activeId = selected && !counts[selected.id] && selected.id !== failed
-    ? selected.id : documented(active) ? active.id : undefined;
+  const active = selected ?? hovered;
+  const activeId = documented(active) ? active.id : undefined;
   const origin = window.location.origin;
   const send = (event: string, fields?: object) => {
     frameRef.current?.contentWindow?.postMessage({ type: mapBridgeChannel, event, projectUrl, ...fields }, origin);
@@ -47,8 +51,14 @@ export default function MapRegions({ frameRef, projectUrl }: {
         setExpansion({ projectUrl: message.projectUrl, id: message.id, state: message.state });
       } else if (message.event === "select" && documented(message.area)) {
         setHovered(null);
+        setRecords(value => value?.id === message.area.id ? value : undefined);
         setSelected(message.area);
+      } else if (message.event === "browse-records" && message.projectUrl === projectUrl && documented(message.area)) {
+        closeSite();
+        setSelected(message.area);
+        setRecords(value => ({ projectUrl, id: message.area.id, request: (value?.request ?? 0) + 1, snapshot: message.snapshot }));
       } else if (message.event === "selection-cleared") {
+        setRecords(undefined);
         setHovered(null);
         setSelected(null);
       }
@@ -60,7 +70,7 @@ export default function MapRegions({ frameRef, projectUrl }: {
       window.removeEventListener("message", receive);
       remove?.();
     };
-  }, [frameRef, origin]);
+  }, [frameRef, origin, projectUrl, closeSite]);
 
   useEffect(() => {
     if (!activeId || counts[activeId] || activeId === failed) return;
@@ -88,15 +98,15 @@ export default function MapRegions({ frameRef, projectUrl }: {
           projectUrl, counts: value?.projectUrl === projectUrl ? value.counts : {}, failed: activeId,
         }));
       }
-    }, hovered ? 140 : 0);
+    }, selected ? 0 : 140);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [activeId, counts, failed, hovered, locale, origin, projectUrl]);
+  }, [activeId, counts, failed, selected, locale, origin, projectUrl]);
 
   const stats = selected && counts[selected.id];
   const preview = hovered && counts[hovered.id];
   const siteCount = (count: number) => t("map.region.sites", "{count} mapped sites", "{count} kartierte Standorte", { count: formatNumber(count) });
   const available = areas.filter(documented).sort((left, right) => left.title.localeCompare(right.title, locale));
-  return (
+  return <>
     <div className="map-region-bar">
       {available.length > 0 && (
         <select
@@ -116,19 +126,22 @@ export default function MapRegions({ frameRef, projectUrl }: {
           {stats ? <>
             <span>{siteCount(stats.groupCount)}</span>
             <span>{t("map.region.organs", "{count} organ records", "{count} Orgeldatensätze", { count: formatNumber(stats.mappedOrganCount) })}</span>
-            {stats.siteExpansionAvailable && <>
+            {stats.siteExpansionAvailable ? <>
               <button type="button" className="map-marker-step" aria-disabled={expansionState === "loading"} onClick={() => {
                 if (expansionState !== "loading") send(expansionState === "visible" ? "hide-sites" : "show-sites", { id: selected.id });
               }}>{expansionState === "visible" ? t("map.region.hideSites", "Show area count", "Gebietsübersicht anzeigen")
                 : expansionState === "loading" ? t("map.region.loadingSites", "Loading mapped sites…", "Kartierte Standorte werden geladen …")
                 : t("map.region.showSites", "Show mapped sites", "Kartierte Standorte anzeigen")}</button>
               {expansionState === "error" && <small>{t("map.region.sitesUnavailable", "Mapped sites could not be loaded.", "Kartierte Standorte konnten nicht geladen werden.")}</small>}
-            </>}
+            </> : <button className="map-marker-step" type="button" onClick={() => send("show-sites", { id: selected.id })}>
+              {t("map.region.browseRecords", "Browse area records", "Orgeln im Gebiet anzeigen")}
+            </button>}
           </> : <span>{selected.id === failed
             ? t("map.region.unavailable", "Counts unavailable", "Anzahlen nicht verfügbar")
             : t("map.region.loading", "Loading counts…", "Anzahlen werden geladen …")}</span>}
           <button type="button" aria-label={t("map.region.clear", "Clear area selection", "Gebietsauswahl aufheben")} onClick={() => {
             send("clear");
+            setRecords(undefined);
             setHovered(null);
             setSelected(null);
           }}>×</button>
@@ -137,12 +150,22 @@ export default function MapRegions({ frameRef, projectUrl }: {
         ? preview && siteCount(preview.groupCount)
         : t("map.region.boundaryOnly", "Boundary only", "Nur Gebietsgrenze")].filter(Boolean).join(" · ")}</small>
         : areas.length > 0 && <small className="map-region-hint">{available.length > 0
-          ? t("map.region.hint", "Hover to highlight boundaries. Select a documented area for counts.", "Für die Umrisse über ein Gebiet fahren, für Zahlen ein dokumentiertes Gebiet auswählen.")
+          ? t("map.region.hint", "Select an area to zoom. Select its count to see sites or browse records.", "Wählen Sie ein Gebiet, um es zu vergrößern. Die Zahl führt zu den Standorten oder Orgeleinträgen.")
           : t("map.region.hoverHint", "Hover to highlight a boundary.", "Für die Umrisse über ein Gebiet fahren.")}</small>}
       <MapMarkerInspector frameRef={frameRef} />
       {(areas.length > 0 || selected) && <a className="map-region-credits" href="/basemap/assets-v2/region-boundaries-v1.txt" target="_blank" rel="noreferrer">
         {t("map.region.credits", "Boundary credits", "Quellen der Gebietsgrenzen")}
       </a>}
     </div>
-  );
+    {selected && records?.id === selected.id && records.projectUrl === projectUrl &&
+      <Suspense fallback={<p role="status">{t("map.browse.loading", "Loading mapped records…", "Kartierte Datensätze werden geladen…")}</p>}>
+        <MapAreaRecords key={records.request} area={selected} projectUrl={projectUrl}
+          snapshot={records.snapshot} openSite={openSite} close={() => {
+            setRecords(undefined);
+            closeSite();
+            frameRef.current?.focus({ preventScroll: true });
+            frameRef.current?.scrollIntoView({ block: "center" });
+          }} />
+      </Suspense>}
+  </>;
 }

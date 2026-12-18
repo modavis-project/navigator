@@ -63,13 +63,16 @@ role; the application additionally starts read-only transactions. No saved
 endpoint, default password or private workspace is needed for default tests.
 
 `python3 scripts/measure_frontend.py` enforces 300 KiB gzip for the largest
-JavaScript file and 593 KiB gzip for general application JavaScript, CSS and
+JavaScript file and 595 KiB gzip for general application JavaScript, CSS and
 HTML, including on-demand area pages and instrument history. The sources guide
 and featured records each have a separate 4 KiB gzip budget. Vocabulary readers,
 suggestions and the event type picker have a separate 39 KiB gzip budget. First-page assets still
 have their 384 KiB gzip budget. The map interaction assets have an 11 KiB
-gzip budget. The standalone public map viewer, including its MapLibre worker,
-has a separate 420 KiB gzip budget. The total includes both groups of assets.
+gzip budget. The standalone public map viewer, including its MapLibre worker
+and on-demand area and site records, has a separate 420 KiB gzip budget.
+Historical geography adds up to 29 KiB
+gzip for its timeline, boundary viewer and evidence panels on demand at
+`/map?mode=historical`. The client total includes each group of assets.
 Gzip uses level 9 and a fixed timestamp for comparable measurements. The
 retained main chunk still exceeds Vite's raw 500 kB advisory, which remains
 visible. The budget does not certify full-POD response time or browser

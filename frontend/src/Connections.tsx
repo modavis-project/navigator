@@ -7,17 +7,18 @@ import { LoadingContent } from "./LoadingContent";
 import { addViewToWorkspace } from "./researchWorkspace";
 import { fetchTerms } from "./connectionTerms";
 import { fetchRecords, recordLayers, resolveFocus } from "./connectionRecords";
-import { buckets, connectionsHref, fetchNetwork, isNetwork, networkModes, readSelection,
+import { buckets, connectionsHref, explorerHref, overviewScope, recordViewHref, fetchNetwork, isNetwork, networkModes, readSelection,
   type Connections, type Row, type Selection } from "./connectionNetwork";
 import type { GraphFocus, GraphEvidence } from "./connectionTypes";
 import "./connections.css";
 
 const NetworkOverview = lazy(() => import("./NetworkOverview"));
 const size = 8;
-const overviewOpen = () => ["all","focus"].includes(new URLSearchParams(location.search).get("overview") || "");
+const overviewOpen = () => ["all","focus","record"].includes(new URLSearchParams(location.search).get("overview") || "");
 
-function OverviewEntry({de,reader,actor}:{de:boolean;reader?:string;actor?:string}) {
-  const [open,setOpen]=useState(overviewOpen);
+function OverviewEntry({de,reader,focus,open,setOpen}:{
+  de:boolean;reader?:string;focus?:GraphFocus;open:boolean;setOpen:(open:boolean)=>void;
+}) {
   const trigger=useRef<HTMLButtonElement>(null);
   useEffect(()=>{
     function pop(){
@@ -30,7 +31,7 @@ function OverviewEntry({de,reader,actor}:{de:boolean;reader?:string;actor?:strin
   },[open]);
   function show(){
     const url=new URL(location.href);
-    url.searchParams.set("overview",actor?"focus":"all");
+    url.searchParams.set("overview",overviewScope(focus?.type));
     history.pushState({...history.state,networkDialog:true},"",url);
     setOpen(true);
   }
@@ -48,7 +49,11 @@ function OverviewEntry({de,reader,actor}:{de:boolean;reader?:string;actor?:strin
       <Network size={18}/>{de?"Netzwerkübersicht":"Network overview"}
     </button>
     {open && <Suspense fallback={<span role="status">{de?"Netzwerk wird geladen …":"Loading network…"}</span>}>
-      <NetworkOverview de={de} reader={reader} actor={actor} close={close}/>
+      <NetworkOverview de={de} reader={reader} focus={focus} close={close} recordView={focus &&
+        <div className="cn-record-view">
+          <h3><a href={focus.href}>{focus.label}</a></h3>
+          <ConnectionGraph key={focus.id} focus={focus} de={de} reader={reader} large modal/>
+        </div>}/>
     </Suspense>}
   </>;
 }
@@ -110,10 +115,10 @@ function Evidence({rows,de}:{rows:GraphEvidence[];de:boolean}) {
       <ul>{rows.slice(3).map(item)}</ul></details>}</>;
 }
 
-function Inspector({focus,row,data,de,onCompare,onBack}:{
-  focus:GraphFocus;row:Row;data:Connections;de:boolean;onCompare:()=>void;onBack:()=>void;
+function Inspector({focus,row,data,de,onCompare,onBack,modal}:{
+  focus:GraphFocus;row:Row;data:Connections;modal:boolean;de:boolean;onCompare:()=>void;onBack:()=>void;
 }) {
-  const next = row.actor || row.organ ? connectionsHref({id:row.organId || row.id, type:row.actor?"actor":"organ"}) : undefined;
+  const next = row.actor || row.organ ? (modal ? explorerHref : connectionsHref)({id:row.organId || row.id, type:row.actor?"actor":"organ"}) : undefined;
   const peer = row.peer;
   return <>
     <div className="cn-row cn-between"><small>{row.kind}</small>
@@ -201,15 +206,22 @@ function layerNote(s:Selection,de:boolean) {
   }
 }
 
-type GraphProps = {focus:GraphFocus;de:boolean;large?:boolean;reader?:string};
-export function ConnectionGraph({focus,de,large=false,reader}:GraphProps) {
+type GraphProps = {focus:GraphFocus;de:boolean;large?:boolean;modal?:boolean;reader?:string};
+export function ConnectionGraph({focus,de,large=false,modal=false,reader}:GraphProps) {
   const direct = recordLayers(focus,de);
   if(focus.type==="organ") direct.push({key:"terms", label:de?"Register und technische Angaben":"Stops and technical evidence",search:true});
   const modes = de ?
     {shared:"Gemeinsame Orgeln",joint:"Gemeinsame Ereignisse",earlier:"Frühere Arbeiten anderer",later:"Spätere Arbeiten anderer"} :
     {shared:"Shared organs",joint:"Joint participation",earlier:"Earlier work by others",later:"Later work by others"};
   const layers = [...direct,...(focus.type==="actor"?networkModes.map(key=>({key,label:modes[key],search:true})):[])];
-  const initial = () => readSelection(new URLSearchParams(large?location.search:""),layers[0].key);
+  const initial = () => {
+    const params = new URLSearchParams(large?location.search:"");
+    const selection = readSelection(params,layers[0].key);
+    // A builder without shared instruments can still have direct organ records.
+    if(modal && focus.type==="actor" && isNetwork(selection.layer) && params.get("overview")!=="record")
+      return readSelection(new URLSearchParams(),"organs");
+    return selection;
+  };
   const [s,set] = useState(initial);
   const [attempt,retry] = useState(0);
   const [input,edit] = useState(s.q);
@@ -225,13 +237,17 @@ export function ConnectionGraph({focus,de,large=false,reader}:GraphProps) {
   const rows = data?.items || [];
   const selected = rows.find(x=>x.id===s.selected) || rows[0];
   const pinned = {...s, selected:selected?.id || s.selected,snapshot:data?.snapshot || s.snapshot,assessment:data?.assessment || s.assessment};
-  const href = connectionsHref(focus,pinned,network?undefined:reader);
+  function viewHref(selection:Selection) {
+    const url = connectionsHref(focus,selection,isNetwork(selection.layer)?undefined:reader);
+    return modal ? recordViewHref(url,new URLSearchParams(location.search)) : url;
+  }
+  const href = viewHref(pinned);
   const layoutKey = connectionsHref(focus,{...pinned,selected:"",list:false,cross:false},network?undefined:reader);
   const number = new Intl.NumberFormat(de?"de-DE":"en-GB");
   const count = (n:number)=>number.format(n);
   function change(update:Partial<Selection>,push=false) {
     const next = {...s,...update};
-    if (large) history[push?"pushState":"replaceState"](history.state,"",connectionsHref(focus,next));
+    if (large) history[push && !modal?"pushState":"replaceState"](history.state,"",viewHref(next));
     if(update.q!==undefined)edit(update.q);
     set(next);
   }
@@ -243,17 +259,17 @@ export function ConnectionGraph({focus,de,large=false,reader}:GraphProps) {
     board.current?.scrollIntoView({block:"nearest"});
   }
   useEffect(()=>{
-    if(!large)return;
+    if(!large || modal)return;
     function pop(){
       const next = initial();
       set(next);edit(next.q);previous.current=null;
     }
     window.addEventListener("popstate",pop);
     return ()=>window.removeEventListener("popstate",pop);
-  },[large,focus.id]);
+  },[large,modal,focus.id]);
   useEffect(()=>{
-    if(input.trim()===s.q || (large && overviewOpen()))return;
-    const timer=setTimeout(()=>{ if(!large || !overviewOpen()) filter({q:input.trim()}); },280);
+    if(input.trim()===s.q)return;
+    const timer=setTimeout(()=>{ if(!large || overviewOpen()===modal) filter({q:input.trim()}); },280);
     return ()=>clearTimeout(timer);
   },[input,s]);
   useEffect(()=>{
@@ -268,7 +284,8 @@ export function ConnectionGraph({focus,de,large=false,reader}:GraphProps) {
     return ()=>controller.abort();
   },[key]);
   useEffect(()=>{
-    if(large && data && !overviewOpen() && location.pathname+location.search!==href) history.replaceState(history.state,"",href);
+    if(large && data && overviewOpen()===modal && location.pathname+location.search!==href)
+      history.replaceState(history.state,"",viewHref(pinned));
   },[large,href,data]);
   function select(id:string){
     change({selected:id});
@@ -309,7 +326,7 @@ export function ConnectionGraph({focus,de,large=false,reader}:GraphProps) {
           <button aria-pressed={!s.list} onClick={()=>change({list:false})}><Network size={16}/>{de?"Diagramm":"Graph"}</button>
           <button aria-pressed={s.list} onClick={()=>change({list:true})}><List size={16}/>{de?"Liste":"List"}</button>
         </div>
-        {!large && <a className="cn-open" href={href}><Maximize2 size={15}/>{de?"Großansicht":"Open explorer"}</a>}
+        {!large && <a className="cn-open" href={explorerHref(focus,pinned,network?undefined:reader)}><Maximize2 size={15}/>{de?"Großansicht":"Open explorer"}</a>}
       </div>
     </div>
     {s.other && data?.other && <h2 className="cn-pair-title">{focus.label} &amp; {data.other.label}</h2>}
@@ -366,7 +383,7 @@ export function ConnectionGraph({focus,de,large=false,reader}:GraphProps) {
             (de?"Querverbindungen auf dieser Seite":"Cross-links on this page")+" · "+(data.links?.length || 0)}</small>}
         </div>
         <aside tabIndex={-1} ref={inspector} className="cn-inspector" aria-live="polite">
-          <Inspector key={selected.id} focus={focus} row={selected} data={data} de={de} onCompare={compare}
+          <Inspector key={selected.id} modal={modal} focus={focus} row={selected} data={data} de={de} onCompare={compare}
             onBack={()=>board.current?.querySelector<HTMLButtonElement>('[data-active="true"],button[aria-pressed="true"]')?.focus()}/>
         </aside>
       </div>}
@@ -392,6 +409,7 @@ export default function ConnectionsPage({reader}:{reader?:string}) {
   const de = useUiLocale().locale==="de";
   const p = new URLSearchParams(location.search);
   const id = p.get("focus");
+  const [open,setOpen] = useState(overviewOpen);
   const type = p.get("type")==="organ"?"organ":"actor";
   const requested = p.get("reader");
   const [record,setRecord] = useState<{focus?:GraphFocus;error?:boolean}>();
@@ -414,7 +432,7 @@ export default function ConnectionsPage({reader}:{reader?:string}) {
         <h1>{focus?.label || title}</h1>
       </div>
       <div className="cn-row">
-      <OverviewEntry de={de} reader={reader} actor={type==="actor"?focus?.id || id || undefined:undefined}/>
+      {(!id || focus) && <OverviewEntry key={focus?.id} de={de} reader={reader} focus={focus} open={open} setOpen={setOpen}/>}
       {focus && <a href={focus.href}>{de?"Zum Eintrag":"Open record"} <ArrowRight size={15}/></a>}
       </div>
     </header>
@@ -433,7 +451,7 @@ export default function ConnectionsPage({reader}:{reader?:string}) {
           <button onClick={()=>retry(n=>n+1)}>{de?"Erneut versuchen":"Retry"}</button>
           <a href="/connections">{de?"Eintrag auswählen":"Choose a record"}</a>
         </div> : focus && (!requested || reader) ?
-          <ConnectionGraph key={focus.id} focus={focus} de={de} large reader={reader}/> :
+          !open && <ConnectionGraph key={focus.id} focus={focus} de={de} large reader={reader}/> :
           <LoadingContent kind="article" label={title}/>}
     </>}
   </section>;

@@ -30,16 +30,28 @@ establish historical truth.
 
 ## Network overview
 
-Open **Research → Connections → Network overview**. You can also start in
-**Collections → Featured records → People & workshops** with the
-[Walcker example](https://navigator.modavis.org/connections?focus=MDVS%3AENTY%3AHP7R-VT8E-E&type=actor&layer=shared&overview=focus).
-The overview opens in a large dialog. Choose full screen for more space.
+On a person, workshop or organ page, expand **Connections** and choose
+**Open explorer**. The network opens in a dialog. Choose **Full screen**
+for more space.
+
+- [Friedrich Christian Knauf](https://navigator.modavis.org/people/9ZSB-TT52-2)
+  opens with the builders who share an organ record with him. **Direct connections**
+  shows his own instruments and other documented links. Builders with no shared
+  instruments open directly on their own connections.
+- [Schloßkirche, Gotha](https://navigator.modavis.org/organs/7P80-55QP-P)
+  opens on **Around this organ**. Select a builder to inspect the dates and
+  sources, then choose **Start from this record** to explore that builder.
+  Use the **Connection** menu to see other evidence about the organ.
+- To explore without a starting record, use **Research → Connections →
+  Network overview**. **All builders** opens the complete index. Search for a
+  name and choose **Start here** to centre the diagram on that builder.
 
 ### Find the organs that connect two workshops
 
-1. Choose **Around one builder** to explore the people and workshops linked
-   to E. F. Walcker & Cie. Each has at least one organ record in common with
-   Walcker. Two of those workshops may also be connected through a different organ.
+1. Open the [Walcker example](https://navigator.modavis.org/connections?focus=MDVS%3AENTY%3AHP7R-VT8E-E&type=actor&layer=shared&overview=focus)
+   from **Collections → Featured records → People & workshops**.
+   Each neighbour shares at least one organ record with E. F. Walcker & Cie.
+   Two of those workshops may also be connected through a different organ.
 2. Search for **Steinmeyer**. Select the matching workshop in the diagram
    or the list. The list also lets you explore by name without having to
    pick out a small dot.

@@ -7,6 +7,8 @@
   flex-wrap:wrap;
 }
 .cn-page>header,.cn-between {justify-content:space-between}
+.cn-record-view>h3 {margin:0 0 .75rem;font:500 clamp(1.3rem,2.1vw,1.8rem)/1.2 Georgia,serif;overflow-wrap:anywhere}
+.cn-record-view>h3 a {color:#185b4d;text-underline-offset:.18em;text-decoration-thickness:1px}
 .cn-page>header h1 {margin:.3rem 0;font:500 clamp(1.9rem,4vw,3rem)/1.15 Georgia,serif;letter-spacing:-.03em}
 .cn-page a,.connections a,.connections summary,.cn-choose>summary {color:#185b4d;font-weight:600;text-underline-offset:.2em}
 .cn-page>header svg,.cn-chooser svg,.cn-inspector a svg {vertical-align:middle}
@@ -81,6 +83,7 @@
 .cn-stats .cn-pager button {padding:.5rem .62rem}
 .cn-body {display:grid;grid-template-columns:minmax(0,1fr) clamp(15.5rem,27%,22rem);border-top:1px solid #dae2d9}
 .cn-graph,.cn-inspector {scroll-margin-top:6rem}
+.cn-record-view .conn-canvas {padding:.6rem}
 .cn-inspector {display:flex;flex-direction:column;gap:.72rem;align-items:flex-start;min-width:0;background:#f6f8f3;border-left:1px solid #d4ded2;font-size:.92rem;padding:1.1rem;line-height:1.45}
 .cn-inspector :is(h3,h4,p,dl,ul) {margin:0}
 .cn-inspector h3 {font:normal 1.44rem/1.2 Georgia,serif}

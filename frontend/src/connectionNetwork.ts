@@ -50,6 +50,24 @@ export function connectionsHref(focus: Pick<GraphFocus,"id"|"type">, s: Partial<
   return "/connections?" + p;
 }
 
+export function overviewScope(type?: GraphFocus["type"]) {
+  return type === "organ" ? "record" : type === "actor" ? "focus" : "all";
+}
+
+// Keep the originating record distinct from any builder selected inside the dialog.
+export function explorerHref(focus: Pick<GraphFocus,"id"|"type">, s: Partial<Selection> = {}, reader?: string) {
+  return connectionsHref(focus,s,reader) + "&overview=" + overviewScope(focus.type);
+}
+
+export function recordViewHref(href: string, params: URLSearchParams) {
+  const view = new URLSearchParams({overview:"record"});
+  for(const field of ["edition","center"]) {
+    const value = params.get(field);
+    if(value) view.set(field,value);
+  }
+  return href + "&" + view;
+}
+
 type Attribution = { activity?: string; sourceActivity?: string; date?: string; role?: string; source?: string; eventUrl?: string; sourceUrl?: string };
 type Actor = {id:string; label:string; href:string; kind:string; identityNotes?:{finding:string;remaining:string}[]};
 type Peer = Actor & {weight:number; shared:number; joint:number; evidenceHref:string; audit?:boolean};

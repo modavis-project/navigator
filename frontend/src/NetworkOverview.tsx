@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowRight,
@@ -20,13 +20,14 @@ import { addViewToWorkspace } from "./researchWorkspace";
 import { normalise, visibleGraph } from "./overviewGraph";
 import manifest from "./overviewManifest.json";
 import OverviewPlot from "./OverviewPlot";
+import type { GraphFocus } from "./connectionTypes";
 import type { Builder, Overview } from "./overviewTypes";
 import "./networkOverview.css";
 
-type Props = { actor?: string; reader?: string; de: boolean; close: () => void };
+type Props = { focus?: GraphFocus; recordView?: ReactNode; reader?: string; de: boolean; close: () => void };
 type Reply = { key: string; graph?: Overview; error?: "failed" | "unknown" };
 type Camera = [number, number, number];
-const example = "MDVS:ENTY:HP7R-VT8E-E";
+type Scope = "record" | "focus" | "all";
 const minima = [1, 2, 5, 10];
 const pin = { layer: "shared", snapshot: manifest.publicCoreSha256, assessment: manifest.identityEvidenceSha256 };
 const actorRef = (id: string) => ({ type: "actor" as const, id });
@@ -55,16 +56,23 @@ function remember(fields: Record<string, string | number | undefined>) {
   if (location.href !== url.href) history.replaceState(history.state, "", url);
 }
 
-export default function NetworkOverview({ actor, reader, de, close }: Props) {
+export default function NetworkOverview({ focus, recordView, reader, de, close }: Props) {
   const t = text(de);
   const dialog = useRef<HTMLDialogElement>(null);
   const worker = useRef<Worker | null>(null);
   const [params] = useState(current);
+  const actor = focus?.type === "actor" ? focus.id : "";
+  const hasRecord = !!focus && !!recordView;
   const [anchor, setAnchor] = useState(() => {
-    const key = params.get("center") || actor || example;
-    return key.startsWith("MDVS:") ? key : "MDVS:ENTY:" + key;
+    const key = params.get("center") || actor;
+    return key && !key.startsWith("MDVS:") ? "MDVS:ENTY:" + key : key;
   });
-  const [all, setAll] = useState(params.get("overview") === "all");
+  const [scope, setScope] = useState<Scope>(() => {
+    const requested = params.get("overview");
+    if (requested === "all") return "all";
+    if (hasRecord && (requested === "record" || !anchor)) return "record";
+    return anchor ? "focus" : "all";
+  });
   const [full, setFull] = useState(false);
   const [result, setResult] = useState<Reply>();
   const [attempt, retry] = useState(0);
@@ -72,7 +80,15 @@ export default function NetworkOverview({ actor, reader, de, close }: Props) {
   const previous = useRef(new Map<string, Record<string, string>>());
   const [lines, setLines] = useState(params.get("lines") !== "off");
   const mismatch = stale(params, reader);
-  const key = all ? "" : anchor;
+  const key = scope === "focus" ? anchor : "";
+  const reply = result?.key === key ? result : undefined;
+  const graph = reply?.graph;
+  // Only an empty unfiltered neighbourhood warrants a fallback. Raising the
+  // minimum must leave the user in control of the builder graph.
+  const fallback = hasRecord && key !== "" && key === actor &&
+    (reply?.error === "unknown" || graph?.edges.length === 0);
+  const direct = scope === "record" || fallback;
+  const needsWorker = !mismatch && !direct;
 
   useLayoutEffect(() => {
     const d = dialog.current!;
@@ -102,7 +118,7 @@ export default function NetworkOverview({ actor, reader, de, close }: Props) {
     }
   }
   useEffect(() => {
-    if (mismatch) return;
+    if (!needsWorker) return;
     let active = true;
     const fail = () => {
       if (active) setResult({ key: "*", error: "failed" });
@@ -122,33 +138,43 @@ export default function NetworkOverview({ actor, reader, de, close }: Props) {
     } catch {
       fail();
     }
-  }, [attempt, mismatch, reader]);
+  }, [attempt, needsWorker, reader]);
   useEffect(() => {
-    if (!mismatch) worker.current?.postMessage({ key, reader });
-  }, [key, attempt, mismatch, reader]);
-  useEffect(() => {
+    if (needsWorker) worker.current?.postMessage({ key, reader });
+  }, [key, attempt, needsWorker, reader]);
+  useLayoutEffect(() => {
+    if (fallback) {
+      setAnchor("");
+      setScope("record");
+    }
     if (!mismatch)
       remember({
-        overview: all ? "all" : "focus",
-        center: anchor,
+        overview: direct ? "record" : scope,
+        center: direct && anchor === actor ? undefined : anchor,
         edition: manifest.sha256,
-        minimum: min > 1 ? min : undefined,
-        lines: lines ? undefined : "off",
+        minimum: !direct && min > 1 ? min : undefined,
+        lines: direct || lines ? undefined : "off",
+        ...(direct ? { mark: "", pair: "", lookup: "", unlinked: "", camera: "" } : {}),
       });
-  }, [anchor, all, min, lines, mismatch]);
+  }, [anchor, scope, min, lines, mismatch, direct, fallback, actor]);
 
-  function switchTo(id?: string) {
+  function switchTo(next: Scope, id = anchor) {
+    if (scope === next && id === anchor) return;
     const p = current();
-    previous.current.set(
-      key,
-      Object.fromEntries(["mark", "pair", "lookup", "unlinked", "camera"].map((k) => [k, p.get(k) || ""])),
-    );
+    if (!direct)
+      previous.current.set(
+        key,
+        Object.fromEntries(["mark", "pair", "lookup", "unlinked", "camera"].map((k) => [k, p.get(k) || ""])),
+      );
     if (previous.current.size > 12) previous.current.delete(previous.current.keys().next().value!);
-    if (id) setAnchor(id);
-    setAll(!id);
-    remember(previous.current.get(id || "") || { mark: "", pair: "", lookup: "", unlinked: "", camera: "" });
+    setAnchor(id);
+    setScope(next);
+    if (next !== "record")
+      remember(previous.current.get(next === "focus" ? id : "") || { mark: "", pair: "", lookup: "", unlinked: "", camera: "" });
   }
-  const graph = result?.key === key ? result.graph : undefined;
+  const recordLabel = focus?.type === "organ"
+    ? t("Around this organ", "Verbindungen der Orgel")
+    : t("Direct connections", "Direkte Verbindungen");
   const title = t("Network overview", "Netzwerkübersicht");
   const expand = full ? t("Exit full screen", "Vollbild beenden") : t("Full screen", "Vollbild");
   const label = t("Close network", "Netzwerk schließen");
@@ -180,6 +206,41 @@ export default function NetworkOverview({ actor, reader, de, close }: Props) {
             <X size={21} />
           </button>
         </header>
+        {!mismatch && (
+          <div className="no-toolbar">
+            <div className="no-switch" role="group" aria-label={t("Network scope", "Umfang des Netzwerks")}>
+              {hasRecord && (
+                <button type="button" aria-pressed={direct} onClick={() => switchTo("record")}>
+                  {recordLabel}
+                </button>
+              )}
+              {anchor && !fallback && (
+                <button type="button" aria-pressed={scope === "focus"} onClick={() => switchTo("focus")}>
+                  {t("Around one builder", "Orgelbauer im Fokus")}
+                </button>
+              )}
+              <button type="button" aria-pressed={scope === "all"} onClick={() => switchTo("all")}>
+                {t("All builders", "Alle Orgelbauer")}
+              </button>
+            </div>
+            {!direct && graph && (
+              <>
+                <label>
+                  {t("Minimum shared organs", "Mindestens so viele gemeinsame Orgeln")}
+                  <select value={min} onChange={(e) => setMin(Number(e.target.value))}>
+                    {minima.map((n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <input type="checkbox" checked={lines} onChange={(e) => setLines(e.target.checked)} />
+                  {t("All lines", "Alle Linien")}
+                </label>
+              </>
+            )}
+          </div>
+        )}
         {mismatch ? (
           <div className="no-message" role="alert">
             <p>
@@ -190,7 +251,9 @@ export default function NetworkOverview({ actor, reader, de, close }: Props) {
             </p>
             <a href="/connections?overview=all">{t("Open current network", "Aktuelles Netzwerk öffnen")}</a>
           </div>
-        ) : result?.error === "failed" ? (
+        ) : direct ? (
+          <section className="no-direct" aria-label={recordLabel}>{recordView}</section>
+        ) : reply?.error === "failed" || result?.key === "*" ? (
           <div className="no-message" role="alert">
             <p>
               {t(
@@ -207,63 +270,21 @@ export default function NetworkOverview({ actor, reader, de, close }: Props) {
               {t("Try again", "Erneut versuchen")}
             </button>
           </div>
-        ) : result?.key === key && result.error === "unknown" ? (
+        ) : reply?.error === "unknown" ? (
           <div className="no-message" role="status">
             <p>
               {t(
-                "This record is outside the builder index. Its other connections are available in the explorer.",
-                "Dieser Eintrag ist im Orgelbauerverzeichnis nicht enthalten. Weitere Verbindungen finden Sie in der Einzelansicht.",
+                "This record is outside the builder index. Select All builders to find another starting point.",
+                "Dieser Eintrag ist im Orgelbauerverzeichnis nicht enthalten. Wählen Sie unter „Alle Orgelbauer“ einen anderen Ausgangspunkt.",
               )}
             </p>
-            <button
-              onClick={() => {
-                setAnchor(example);
-                switchTo();
-              }}
-            >
-              {t("All builders", "Alle Orgelbauer")}
-            </button>
           </div>
         ) : !graph ? (
           <div className="no-message">
             <LoadingContent kind="article" label={t("Preparing network…", "Netzwerk wird vorbereitet …")} />
           </div>
         ) : (
-          <>
-            <div className="no-toolbar">
-              <div className="no-switch" role="group" aria-label={t("Network scope", "Umfang des Netzwerks")}>
-                <button
-                  aria-pressed={!all}
-                  onClick={() => {
-                    if (all) switchTo(anchor);
-                  }}
-                >
-                  {t("Around one builder", "Im Umfeld eines Orgelbauers")}
-                </button>
-                <button
-                  aria-pressed={all}
-                  onClick={() => {
-                    if (!all) switchTo();
-                  }}
-                >
-                  {t("All builders", "Alle Orgelbauer")}
-                </button>
-              </div>
-              <label>
-                {t("Minimum shared organs", "Mindestens so viele gemeinsame Orgeln")}
-                <select value={min} onChange={(e) => setMin(Number(e.target.value))}>
-                  {minima.map((n) => (
-                    <option key={n}>{n}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <input type="checkbox" checked={lines} onChange={(e) => setLines(e.target.checked)} />
-                {t("All lines", "Alle Linien")}
-              </label>
-            </div>
-            <Board key={key} {...{ de, graph, min, lines, switchTo, anchor }} />
-          </>
+          <Board key={key} {...{ de, graph, min, lines, anchor }} switchTo={(id) => switchTo("focus", id)} />
         )}
       </div>
     </dialog>,
@@ -562,7 +583,12 @@ function Board({
                   {t("Organ catalogue", "Orgelverzeichnis")}
                 </a>
               </div>
-              {selected?.id !== focus?.id && (
+              {!selected.degree ? (
+                <a className="no-primary" href={connectionsHref(actorRef(selected.key), { layer: "organs" }) + "&overview=record"}>
+                  <Network size={16} />
+                  {t("Direct connections", "Direkte Verbindungen")}
+                </a>
+              ) : selected.id !== focus?.id && (
                 <button onClick={() => switchTo(selected.key)}>
                   <Network size={16} />
                   {t("Start here", "Hier beginnen")}

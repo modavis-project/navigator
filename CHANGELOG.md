@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Open the network overview directly from a record. Organs show their own documented connections, and builders without shared instruments open on their direct links.
 - Select a large area count to browse mapped records with the current filters, search by organ or site and locate individual results.
 - Explore optional historical boundary editions. Selecting an area starts loading its first page of recorded sites and shows the matching count in the evidence panel.
 - Reuse spatial matches across identical boundaries and load source evidence for the requested page. POD remains at 1.6.0.

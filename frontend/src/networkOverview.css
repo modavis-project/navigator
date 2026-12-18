@@ -37,18 +37,27 @@
   background: var(--ivory);
   overscroll-behavior: contain;
 }
-.no-dialog :is(h2, h3, p, ul) {
+.no-direct {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding: 0.75rem;
+  padding: clamp(0.5rem, 1.6vw, 1.25rem);
+}
+.no-dialog :is(h2, h3, p, ul):where(:not(.no-direct *)) {
   margin: 0;
   color: inherit;
   overflow-wrap: anywhere;
 }
-.no-dialog h3 {
+.no-dialog h3:where(:not(.no-direct *)) {
   font:
     600 1.24rem/1.2 Georgia,
     serif;
   letter-spacing: -0.02em;
 }
-.no-dialog :where(button, .no-primary) {
+.no-dialog :where(button, .no-primary):where(:not(.no-direct *)) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -68,14 +77,14 @@
 .no-dialog svg {
   flex: none;
 }
-.no-dialog button:enabled:hover {
+.no-dialog button:enabled:hover:where(:not(.no-direct *)) {
   background: #e5eee6;
 }
-.no-dialog button:disabled {
+.no-dialog button:disabled:where(:not(.no-direct *)) {
   opacity: 0.5;
   cursor: default;
 }
-.no-dialog a {
+.no-dialog a:where(:not(.no-direct *)) {
   color: var(--green);
   font-weight: 600;
   text-underline-offset: 0.18em;
@@ -138,9 +147,12 @@
   padding: 0.75rem 1.25rem;
   border-bottom: 1px solid var(--rule);
   gap: 0.65rem 1.25rem;
+  flex: none;
 }
 .no-switch {
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   gap: 0.2rem;
   border-radius: 0.65rem;
   background: #edf2eb;
@@ -151,6 +163,8 @@
   background: transparent;
   border-color: transparent;
   min-height: 38px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .no-switch button[aria-pressed="true"],
 .no-dialog .no-primary {
@@ -182,7 +196,8 @@
   color: var(--ink);
   background-color: var(--ivory);
 }
-.no-dialog input[type="checkbox"] {
+.no-dialog .no-toolbar input[type="checkbox"],
+.no-isolates input[type="checkbox"] {
   width: 1.15rem;
   height: 1.15rem;
   accent-color: var(--green);

@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ArrowLeft, ArrowRight, Building2, CalendarDays, FileText, GripVertical, MapPin, Maximize, Music2, Pin, RotateCcw, Undo2, UserRound, ZoomIn, ZoomOut } from "lucide-react";
+import { explorerHref } from "./connectionNetwork";
 import type { CrossLink, GraphNode } from "./connectionTypes";
 import "./connectionCanvas.css";
 
@@ -391,12 +392,12 @@ export type StoryResult = {
 
 export function StoryDiagram({result, ...props}: Pick<Props, "selected"|"onSelect"|"de"|"layoutKey"> & {result:StoryResult}) {
   const format = new Intl.NumberFormat(props.de ? "de-DE" : "en-GB");
-  const params = new URLSearchParams({
-    focus:result.focus.id,type:"actor",layer:result.mode, page:String(Math.floor(result.offset/8)),
-    selected:props.selected,snapshot:result.publicCoreSha256,assessment:result.identityEvidenceSha256||"",
+  const href = explorerHref({id:result.focus.id,type:"actor"},{
+    layer:result.mode, page:Math.floor(result.offset/8), selected:props.selected,
+    snapshot:result.publicCoreSha256, assessment:result.identityEvidenceSha256,
   });
   return <>
-    <p><a href={"/connections?"+params}>{props.de?"Großansicht öffnen":"Open explorer"}</a></p>
+    <p><a href={href}>{props.de?"Großansicht öffnen":"Open explorer"}</a></p>
     <ConnectionCanvas {...props} large={false} focus={result.focus} nodes={result.items.map(row=>({
       ...row,edge:format.format(row.weight),derived:true,
       direction:row.directed?(row.from===result.focus.id?"out":"in"):undefined,

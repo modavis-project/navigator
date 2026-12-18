@@ -13,6 +13,38 @@ vm.runInNewContext(ts.transpileModule(source, {compilerOptions: {
 const { connectionsHref, readSelection, networkParams, fetchNetwork } = context.exports;
 const focus = {id:"MDVS:ENTY:8Z9J-A25M-M", type:"actor"};
 
+test("the overview starts at the originating record and keeps its selection", () => {
+  const {explorerHref, overviewScope} = context.exports;
+  assert.equal(overviewScope(), "all");
+  for (const [type,id,layer,scope] of [
+    ["actor","9ZSB-TT52-2","organs","focus"],
+    ["actor","0177-F0ZZ-Z","shared","focus"],
+    ["organ","7P80-55QP-P","builders","record"],
+  ]) {
+    const record = {type,id:"MDVS:ENTY:"+id};
+    const view = {layer, selected:focus.id, page:3, q:"Gotha"};
+    const p = new URL(explorerHref(record,view,"current"),"https://navigator.modavis.org").searchParams;
+    assert.equal(p.get("overview"),scope);
+    assert.equal(p.get("type"),type);
+    assert.equal(p.get("focus"),record.id);
+    assert.equal(p.get("reader"),"current");
+    assert.equal(p.has("center"),false);
+    assert.equal(readSelection(p,"").selected,focus.id);
+    assert.equal(readSelection(p,"").page,3);
+  }
+});
+
+test("direct connections retain the edition and deliberate builder choice without stale diagram state", () => {
+  const record = {id:"MDVS:ENTY:7P80-55QP-P",type:"organ"};
+  const previous = new URLSearchParams({edition:"edition",center:focus.id,overview:"all",mark:"obsolete",camera:"old"});
+  const href = context.exports.recordViewHref(connectionsHref(record,{layer:"places",q:"Gotha"},"reader"),previous);
+  const p = new URL(href,"https://navigator.modavis.org").searchParams;
+  assert.deepEqual(Object.fromEntries(p),{
+    focus:record.id,type:"organ",layer:"places",find:"Gotha",reader:"reader",
+    overview:"record",edition:"edition",center:focus.id,
+  });
+});
+
 test("shared graph URLs preserve search, late pages, nodes, filters and pinned versions", () => {
   const view = {layer:"shared",page:264,q:"Mühleisen + fils",kind:"organization",
     bucket:"5+",cross:true,selected:"MDVS:ENTY:SADS-Y14M-M",list:true,other:"",

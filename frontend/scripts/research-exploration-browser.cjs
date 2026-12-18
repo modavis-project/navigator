@@ -31,6 +31,30 @@ for (const path of ['/organs/5YAY-AGY9-9', '/people/8Z9J-A25M-M']) {
   assert(await contrast() >= 4.5, 'Explorer link hover contrast on ' + path);
 }
 checks.push('Explorer links remain legible on instrument and person pages');
+for (const [path, scope, summary] of [
+  ['/people/9ZSB-TT52-2', 'Around one builder', /Friedrich Christian Knauf.*21 records/],
+  ['/organs/7P80-55QP-P', 'Around this organ', /Builders and workshops.*of 3/],
+  ['/organizations/0177-F0ZZ-Z', 'Direct connections', /Organs.*of 2/],
+]) {
+  await p.goto(base + path);
+  const entry = p.locator('.connection-entry:visible').first();
+  await entry.locator('summary').click();
+  await entry.getByRole('link', {name:'Open explorer',exact:true}).click();
+  const dialog = p.getByRole('dialog', {name:'Network overview'});
+  for (const step of ['initial', 'reopen']) {
+    if (step === 'reopen') await p.getByRole('button', {name:'Network overview'}).click();
+    await dialog.getByRole('button', {name:scope,pressed:true}).waitFor();
+    await dialog.locator('.no-summary, .cn-stats').filter({hasText:summary}).waitFor();
+    assert.equal(new URL(p.url()).searchParams.get('focus'),'MDVS:ENTY:' + path.split('/').pop());
+    if (scope === 'Around this organ') {
+      for (const name of ['Severin Holbeck', 'Friedrich Christian Knauf', 'Waltershausen Orgelbau'])
+        await dialog.locator('.conn-node').filter({hasText:name}).waitFor();
+    }
+    await dialog.getByRole('button', {name:'Close network'}).click();
+    await dialog.waitFor({state:'detached'});
+  }
+}
+checks.push('Opening and reopening the overview retains the starting person, organ or workshop');
 await p.goto(base + '/featured');
 const overviewLink = p.locator('a[href*="overview=focus"]').first();
 await overviewLink.click();

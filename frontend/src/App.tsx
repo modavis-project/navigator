@@ -16,6 +16,7 @@ import { ActorRelationshipPages, useActorCollection } from "./actorCollections";
 import { ActorAttributionNote, ActorDates, ActorNames, actorDateDisplay } from "./actorEvidence";
 import { HistoricalStatusFilter, HistoricalStatusNote, historicalStatusLabel, VenueFilterOptions, venueFilterLabel, VenueReport, type VenueEvidence } from "./VenueReport";
 import { ContextualEventSummary, EventTransferEndpoints, eventSourcePresentation, ParticipantIdentityNote, ParticipantSourceEvidence, ParticipationRoleLink, SourceOccurrenceEvidence } from "./eventParticipation";
+import { PublicReadError } from "./requestCache";
 import { UiLanguagePreviewNotice, UiLanguageSelector, useUiLocale } from "./uiLocale";
 import { publicOrganTabLabel, publicPageLabel, publicSectionLabel } from "./uiLabels";
 import { EntityExportPanel, EntityPageTabs, EntityTabPanel, useEntityPageTab } from "./entityExport";
@@ -353,6 +354,8 @@ import {
   reportedManualCount,
 } from "./reviewerPresentation";
 import { vocabularyEditionRoute, vocabularyReaderAlias, vocabularyUsageFamily, type VocabularyEditionId } from "./vocabularyRoutes";
+const ContextMapRecords = lazy(() => import("./mapContextRecords"));
+const MapPositionEvidence = lazy(() => import("./mapContextRecords").then(module => ({ default: module.MapPositionEvidence })));
 const PodRelatedResources = lazy(() => import("./PodExplorerRelated").then(module => ({ default: module.PodRelatedResources })));
 const VocabularyHub = lazy(() => import("./vocabularyHub").then(module => ({ default: module.VocabularyHub })));
 const EventTypePicker = lazy(() => import("./eventTypePicker").then(module => ({ default: module.EventTypePicker })));
@@ -374,7 +377,7 @@ const DescriptionHistory = lazy(() => import("./organSpecificationDescriptions")
 const SourceReportedTotals = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.SourceReportedTotals })));
 const ConfigurationChronology = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.ConfigurationChronology })));
 const PipeworkEvidencePanel = lazy(() => import("./PipeworkEvidencePanel").then(module => ({ default: module.PipeworkEvidencePanel })));
-const PipePositionBrowser = lazy(() => import("./PipePositionBrowser").then(module => ({ default: module.PipePositionBrowser })));
+const PipePositionBrowser = lazy(() => import("./PipeworkEvidencePanel").then(module => ({ default: module.PipePositionBrowser })));
 const PipePositionDetailPage = lazy(() => import("./PipePositionDetailPage").then(module => ({ default: module.PipePositionDetailPage })));
 const PodExplorer = lazy(() => import("./PodExplorer").then(module => ({ default: module.PodExplorer })));
 const DocumentationArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.DocumentationArea })));
@@ -7150,6 +7153,7 @@ function EventDirectoryPage({ publicProjection = false, releaseContext }: {
 function EventDetailPage({ actor, eventId }: { actor?: NavigatorActor; eventId: string }) {
   const { t } = useUiLocale();
   const [event, setEvent] = useState<EventDetail | null>(null);
+  const [identity, setIdentity] = useState<IdentifierResolution | null>(null);
   const [research, setResearch] = useState<CanonicalEventResearch | null>(null);
   const [researchLoading, setResearchLoading] = useState(false);
   const [researchError, setResearchError] = useState<string | null>(null);
@@ -7158,8 +7162,21 @@ function EventDetailPage({ actor, eventId }: { actor?: NavigatorActor; eventId: 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setEvent(null);
+    setIdentity(null);
+    setError(null);
     fetchEvent(eventId)
       .then((data) => { if (!cancelled) setEvent(data); })
+      .catch(async (err: unknown) => {
+        if (cancelled) return;
+        const identifier = eventId.startsWith("MDVS:ENTY:") ? eventId : canonicalMdvsFromToken(eventId);
+        if (!identifier || !(err instanceof PublicReadError) || err.status !== 404) throw err;
+        const record = await fetchIdentifierResolution(identifier);
+        if (record.canonicalRouteKind !== "event" || ["retired", "tombstoned"].includes(record.publicationState || "")) {
+          throw err;
+        }
+        if (!cancelled) setIdentity(record);
+      })
       .catch((err: Error) => { if (!cancelled) setError(err.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -7181,9 +7198,20 @@ function EventDetailPage({ actor, eventId }: { actor?: NavigatorActor; eventId: 
     return () => { cancelled = true; };
   }, [actor, eventId]);
   useEffect(() => {
-    if (event?.title) document.title = `${event.title} | MODAVIS Navigator`;
-  }, [event?.title]);
+    const title = event?.title || identity?.title;
+    if (title) document.title = `${title} | MODAVIS Navigator`;
+  }, [event?.title, identity?.title]);
   if (loading && !event) return <LoadingContent kind="article" label={t("event.record.loading", "Loading documented event…", "Dokumentiertes Ereignis wird geladen …")} />;
+  if (identity) return <article className="event-detail">
+    <header className="event-detail-hero">
+      <div>
+        <p className="eyebrow">{t("event.detail.registered", "Registered event identity", "Registrierte Ereigniskennung")}</p>
+        <h1>{identity.title}</h1>
+        <p>{t("event.detail.registeredOnly", "This edition provides the identifier and title. Detailed event evidence is unavailable.", "Diese Ausgabe enthält die Kennung und den Titel. Nähere Belege zum Ereignis fehlen.")}</p>
+      </div>
+      <div className="event-identity"><code>{identity.identityMdvsId || identity.mdvsId}</code></div>
+    </header>
+  </article>;
   if (error || !event) return <EmptyState icon={<AlertCircle size={22} />} title="Event unavailable" body={error || "The event could not be found."} />;
   const controlledTitle = friendlyLabel(event.type.name || event.type.code?.split(":").pop()?.replace(/-/g, " ")) || event.title;
   const hasDistinctSourceWording = Boolean(event.title && event.title.toLocaleLowerCase() !== controlledTitle.toLocaleLowerCase());
@@ -7201,7 +7229,9 @@ function EventDetailPage({ actor, eventId }: { actor?: NavigatorActor; eventId: 
     <article className="event-detail">
       <header className="event-detail-hero">
         <div><p className="eyebrow">{contextAssessment ? "Retained source context" : sourceOnly ? "Source-only event wording" : sourceReported ? "Source-reported event" : "Canonical event"}</p><h1>{event.title}</h1>{hasDistinctSourceWording && !sourceOnly && <p className="event-source-wording">Controlled type: <strong>{controlledTitle}</strong></p>}{sourceOnly && <p className="event-source-wording">No narrower controlled event type is inferred from this wording.</p>}{descriptionInHero && description && <p>{description}</p>}</div>
-        <div className="event-identity"><EventTypeBadge event={event} label={typeLabel} /><code>{event.mdvsId}</code>{event.movement?.status === "mapped" && event.movement.mapUrl && <a className="event-map-link" href={event.movement.mapUrl}><MapIcon size={14} aria-hidden="true" /> Show connection on map</a>}{event.externalIdentifiers.map((identifier) => <code key={identifier.id}>{identifier.type_name || identifier.type_code}: {identifier.identifier}</code>)}</div>
+        <div className="event-identity"><EventTypeBadge event={event} label={typeLabel} /><code>{event.mdvsId}</code>
+          {event.sourceActivity && <a href={`/events/${encodeURIComponent(event.sourceActivity.id)}`}>{t("event.detail.sourceActivity", "Source activity", "Aktivität in der Quelle")}</a>}
+          {event.movement?.status === "mapped" && event.movement.mapUrl && <a className="event-map-link" href={event.movement.mapUrl}><MapIcon size={14} aria-hidden="true" /> Show connection on map</a>}{event.externalIdentifiers.map((identifier) => <code key={identifier.id}>{identifier.type_name || identifier.type_code}: {identifier.identifier}</code>)}</div>
       </header>
       {event.venueReport && <VenueReport evidence={event.venueReport} eventId={event.mdvsId} />}
       {event.temporalStatus?.code === "future-dated" && <aside className="event-future-date-note" role="note"><AlertCircle size={18} aria-hidden="true" /><div><strong>{event.temporalStatus.label}</strong><p>{event.temporalStatus.explanation}</p></div></aside>}
@@ -16885,6 +16915,7 @@ type OrganContextMapSelection = {
 };
 
 function OrganContextMapModal({ organ, open, onClose }: { organ: OrganDetail; open: boolean; onClose: () => void }) {
+  const { t } = useUiLocale();
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const fittedFrame = useRef<HTMLIFrameElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
@@ -17048,11 +17079,16 @@ function OrganContextMapModal({ organ, open, onClose }: { organ: OrganDetail; op
   const hasCurrentPlace = Boolean(metadata?.currentPlaceCount);
   const hasExactCoordinate = Number(metadata?.exactCoordinateCount || 0) > 0;
   const hasFallbackCoordinate = Number(metadata?.fallbackCoordinateCount || 0) > 0;
-  const coordinateLabel = hasExactCoordinate
-    ? "Exact venue"
-    : hasFallbackCoordinate || hasCurrentPlace
-      ? "Approximate location"
-      : "No mapped position";
+  const gridPositions = metadata?.sourceGridCoordinateCount || 0;
+  const coordinateLabel = gridPositions > 0
+    ? gridPositions === metadata?.currentPlaceCount
+      ? t("map.marker.sourceGrid", "Source-grid position", "Position im Quellenraster")
+      : t("map.context.positions", "Recorded positions", "Erfasste Positionen")
+    : hasExactCoordinate
+      ? "Exact venue"
+      : hasFallbackCoordinate || hasCurrentPlace
+        ? "Approximate location"
+        : "No mapped position";
   const hasRenderableContext = Boolean(
     hasCurrentPlace
     || metadata?.relocationCount
@@ -17162,12 +17198,17 @@ function OrganContextMapModal({ organ, open, onClose }: { organ: OrganDetail; op
               <small>No exact venue or locality-fallback coordinate is available for this organ.</small>
             </div>
           )}
+          {runtimeReady && project && <Suspense fallback={null}><ContextMapRecords
+            layers={project.layers}
+            visible={metadata?.layerIds?.current || []}
+            choose={setSelectedFeature}
+          /></Suspense>}
           {runtimeReady && selectedFeature && (
-            <article className="organ-context-feature-card" aria-live="polite">
+            <article className="organ-context-feature-card" aria-live="polite" tabIndex={-1}>
               <button type="button" className="icon-button" onClick={() => setSelectedFeature(null)} aria-label="Close map feature details"><X size={15} /></button>
               <small>{selectedContextLabel}</small>
               <strong>{selectedTitle}</strong>
-              {selectedCoordinatePrecision && <span>Coordinate precision: {selectedCoordinatePrecision}</span>}
+              {selectedCoordinatePrecision && <Suspense fallback={null}><MapPositionEvidence evidence={selectedProperties} /></Suspense>}
               {selectedIsCurrent && <VenueReport compact evidence={organ.venueReport ?? organ.locationReadiness?.venueReport
                 ?? selectedProperties.venueReport as VenueEvidence | undefined} />}
               <div>

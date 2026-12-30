@@ -3,6 +3,8 @@ import { ChevronDown, Hash, Info } from "lucide-react";
 import type { PipeworkQuantity, PipeworkReadModel } from "./api";
 import "./pipework.css";
 
+export { PipePositionBrowser } from "./PipePositionBrowser";
+
 
 function countLabel(quantity: PipeworkQuantity): string {
   if (quantity.exactCount != null) return quantity.exactCount.toLocaleString();

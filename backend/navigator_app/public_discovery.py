@@ -1,12 +1,14 @@
 """Ranked, literal discovery over the existing publication-safe projections."""
 from __future__ import annotations
 
+import re
 from collections import Counter
 from itertools import zip_longest
 from threading import Lock
 from urllib.parse import quote
 
 from .db import connect
+from .identity_ledger import IdentityLedgerError
 from .public_query_identity import (
     MAX_SEARCH_TEXT_LENGTH, literal_match_sql, literal_pattern, literal_search_patterns,
     normalize_search_text, semantic_query_identity,
@@ -20,6 +22,9 @@ LABELS = {"organs": "Pipe organs", "people": "People and builders", "places": "P
           "events": "Documented event assertions"}
 EVENT_TYPE_COLUMNS = ("controlled_event_type", "source_event_type")
 EVENT_TYPE_LIMIT = 1024
+IDENTIFIER_KINDS = {"ENTY": ("organs", "people"), "LOCN": ("places",), "ACTI": ("events",), "NAME": ()}
+IDENTIFIER_TOKEN = re.compile(r"[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]")
+QUALIFIED_IDENTIFIER = re.compile(r"MDVS:(ENTY|LOCN|ACTI|NAME):(.+)")
 
 
 class EventSearchTerms:
@@ -256,6 +261,61 @@ def _area_item(area, field):
     }
 
 
+def _identifier_pages(repo, query, kinds):
+    """Check exact catalogue identifiers and their registered aliases before full text."""
+    if not query.isascii():
+        return None
+    upper = query.upper()
+    qualified = QUALIFIED_IDENTIFIER.fullmatch(upper)
+    token = qualified.group(2) if qualified else upper
+    if not IDENTIFIER_TOKEN.fullmatch(token):
+        return None
+    families = [qualified.group(1)] if qualified else IDENTIFIER_KINDS
+    pages = {kind: {} for kind in kinds}
+    match = bool(qualified)
+    resolver = getattr(repo, "registered_mdvs_target", None)
+    with connect(repo.settings) as connection:
+        for family in families:
+            if not set(kinds).intersection(IDENTIFIER_KINDS[family]):
+                continue
+            identifier = f"MDVS:{family}:{token}"
+            target = None
+            if resolver and family != "ACTI":
+                try:
+                    target = resolver(identifier)
+                except IdentityLedgerError:
+                    # An unavailable alias register cannot establish another identity.
+                    pass
+            lookup, retired = target or (identifier, False)
+            if retired:
+                match = True
+                continue
+            for kind in IDENTIFIER_KINDS.get(lookup.split(":")[1], ()):
+                if kind not in pages:
+                    continue
+                spec = _definition(kind, kind == "people" and repo._has_actor_directory())
+                rows = connection.execute(
+                    f"""SELECT {spec['id']} AS id, {spec['label']} AS title,
+                               {spec['extra']}, 0 AS match_rank, 'identifier' AS match_field
+                        FROM {spec['from']}
+                        WHERE {spec['where']} AND {spec['id']}=%(query_id)s""",
+                    {"query_id": lookup},
+                ).fetchall()
+                if not rows and kind == "places" and target and repo._has_entity_exports():
+                    rows = connection.execute(
+                        f"""SELECT mdvs_id AS id, coalesce(nullif(trim(preferred_name), ''), mdvs_id) AS title,
+                                   place_kind, 0 AS match_rank, 'identifier' AS match_field
+                            FROM {SCHEMA}.place_detail WHERE mdvs_id=%(query_id)s""",
+                        {"query_id": lookup},
+                    ).fetchall()
+                for row in rows:
+                    pages[kind][row["id"]] = _item(kind, row, query)
+                    match = True
+    if not match:
+        return None
+    return {kind: list(group.values()) for kind, group in pages.items()}
+
+
 def search_entities(repo, *, query, limit=12, kinds=KINDS):
     query = normalize_search_text(query)
     if len(query) > MAX_SEARCH_TEXT_LENGTH or set(kinds) - set(KINDS):
@@ -265,7 +325,11 @@ def search_entities(repo, *, query, limit=12, kinds=KINDS):
     totals = dict.fromkeys(KINDS, 0)
     pages = []
     area_items = []
-    if query:
+    exact = _identifier_pages(repo, query, kinds)
+    if exact is not None:
+        totals.update({kind: len(page) for kind, page in exact.items()})
+        pages = list(exact.values())
+    elif query:
         area_directory = getattr(repo, "public_areas", None)
         if "places" in kinds and area_directory is not None:
             area_items = [_area_item(area, field) for area, field in area_directory.search(query, DISCOVERY_AREA_LIMIT)]
@@ -307,4 +371,4 @@ def search_entities(repo, *, query, limit=12, kinds=KINDS):
                             "places": "place_location_records_and_bounded_administrative_area_matches"
                             if area_items else "place_and_source_location_records", "events": "source_event_assertions"},
             "queryIdentity": semantic_query_identity("/api/entities/search", {"q": query, "kinds": list(kinds)},
-                                                     bindings=binding, method=METHOD)}
+                                                     bindings=binding, method="modavis.identifier-discovery/v1" if exact is not None else METHOD)}

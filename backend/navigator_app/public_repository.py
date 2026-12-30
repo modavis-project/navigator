@@ -42,7 +42,7 @@ from .public_areas import (
     AREA_MAP_MEMBERS_CTES, AREA_MAP_MEMBER_EXISTS, AREA_MAP_MEMBER_MATCH, AREA_SITE_EXPANSION_LIMIT,
     MAP_COUNTRY_ASSERTIONS_SQL, PublicAreas, map_position_accuracy,
 )
-from .public_discovery import EventSearchTerms
+from .public_discovery import EventSearchTerms, IDENTIFIER_TOKEN
 from .db import connect
 from .identity_ledger import IdentityLedgerError, cached_ledger_resolver
 from .map_projection import COMPACT_EXACT_SELECTION_TOLERANCE
@@ -518,6 +518,11 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
 
     def resolve_mdvs_id(self, identifier: str) -> dict[str, Any] | None:
         return self._ledger().resolve(identifier)
+
+    def registered_mdvs_target(self, identifier: str) -> tuple[str, bool] | None:
+        if not getattr(self.settings, "identifier_ledger_path", None):
+            return None
+        return self._ledger().registered_target(identifier)
 
     def identifier_profile_path(self, resolution: Mapping[str, Any]) -> str | None:
         """Find a dedicated page for an exact, resolved generic entity."""
@@ -3357,6 +3362,19 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         }
 
     def get_event(self, event_id: str) -> dict[str, Any] | None:
+        requested_id = event_id
+        canonical_identity = None
+        normalized = event_id.upper() if event_id.isascii() else event_id
+        token = normalized.removeprefix("MDVS:ENTY:")
+        if IDENTIFIER_TOKEN.fullmatch(token):
+            if getattr(self.settings, "identifier_ledger_path", None):
+                binding = self._ledger().event_activity_binding(f"MDVS:ENTY:{token}")
+                if binding is not None:
+                    canonical_identity, event_id = binding
+                    if event_id is None:
+                        return None
+            if canonical_identity is None and token == normalized:
+                event_id = f"MDVS:ACTI:{token}"
         with connect(self.settings) as conn:
             row = conn.execute(
                 f"select * from {SCHEMA}.documented_event where event_id=%(id)s", {"id": event_id}
@@ -3417,7 +3435,11 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         result["externalIdentifiers"] = []
         result["provenance"] = {"summary": "Publication-safe structured source assertion.", "activities": []}
         result["relatedEntities"] = []
-        result["urls"] = {"page": result["pageUrl"], "api": f"/api/events/{quote(event_id, safe='')}", "citation": "", "research": ""}
+        if canonical_identity:
+            result["id"] = result["mdvsId"] = canonical_identity
+            result["pageUrl"] = self.policy.human_route("event", canonical_identity)
+            result["sourceActivity"] = {"id": event_id, "pageUrl": f"/events/{quote(event_id, safe='')}"}
+        result["urls"] = {"page": result["pageUrl"], "api": f"/api/events/{quote(requested_id, safe='')}", "citation": "", "research": ""}
         return result
 
     @staticmethod

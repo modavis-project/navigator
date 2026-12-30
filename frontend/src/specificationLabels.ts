@@ -104,8 +104,8 @@ function stopReadingText(t: UiText, fact: TotalFact): string | undefined {
       break;
     case "historical-disagreement":
       note = t("organ.spec.reading.disagreement",
-        "The reviewed list matches the figure, but the earlier discrepancy remains unresolved.",
-        "Die geprüfte Liste stimmt mit der Zahl überein. Die frühere Abweichung bleibt ungeklärt.");
+        "The figure matched the list at review. The earlier discrepancy remains unresolved.",
+        "Bei der Prüfung stimmten Liste und Zahl überein. Die frühere Abweichung bleibt ungeklärt.");
       break;
     case "multiple-readings":
       note = t("organ.spec.reading.separate",
@@ -122,9 +122,12 @@ function stopReadingText(t: UiText, fact: TotalFact): string | undefined {
   const lines = [note];
   if (captured != null && reviewed != null && Number.isSafeInteger(captured) && captured > 0
     && Number.isSafeInteger(reviewed) && reviewed > 0 && captured !== reviewed) {
-    lines.push(t("organ.spec.reading.entries",
+    lines.push(reading.account ? t("organ.spec.reading.entries",
       "The original transcription had {captured, plural, one {# entry} other {# entries}}. After review, {reviewed, plural, one {# entry is} other {# entries are}} searchable.",
       "Die Ersterfassung enthielt {captured, plural, one {# Eintrag} other {# Einträge}}. Nach Prüfung {reviewed, plural, one {ist # Eintrag} other {sind # Einträge}} durchsuchbar.",
+      { captured, reviewed }) : t("organ.spec.reading.pastEntries",
+      "The original transcription had {captured, plural, one {# entry} other {# entries}}. The earlier review counted {reviewed, number}. Current search results may differ.",
+      "Die Ersterfassung enthielt {captured, plural, one {# Eintrag} other {# Einträge}}. Die damalige Prüfung ergab {reviewed, number}. Die heutige Suche kann davon abweichen.",
       { captured, reviewed }));
   }
   if (!captured && status !== "no-inventory" && status !== "uncorroborated-source") {
@@ -132,7 +135,7 @@ function stopReadingText(t: UiText, fact: TotalFact): string | undefined {
       "Missing entries do not mean zero stops.",
       "Fehlende Einträge bedeuten nicht, dass die Orgel keine Register hat."));
   }
-  if (reading.priorConflict && status !== "historical-disagreement" && captured === reviewed) {
+  if (reading.priorConflict && status !== "historical-disagreement" && (!reading.account || captured === reviewed)) {
     lines.push(t("organ.spec.reading.prior",
       "An earlier discrepancy remains documented.",
       "Eine frühere Abweichung bleibt dokumentiert."));

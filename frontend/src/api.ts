@@ -3149,6 +3149,7 @@ export interface OrganMapContextProject {
     locationLabel?: string | null;
     coordinateState?: string | null;
     currentPlaceCount: number;
+    sourceGridCoordinateCount?: number;
     exactCoordinateCount?: number;
     fallbackCoordinateCount?: number;
     relocationCount: number;
@@ -5210,6 +5211,7 @@ export interface RouteAliasResolution {
 }
 
 export interface EventDetail extends EventSummary {
+  sourceActivity?: { id: string; pageUrl: string };
   sourceWording?: string | null;
   temporalClaims: EventTemporalClaim[];
   subjects: EventRelatedEntity[];

@@ -243,3 +243,29 @@ def test_event_discovery_preserves_normalized_and_fallback_wording(corpus):
 def test_discovery_rejects_ambiguous_or_unbounded_query(pairs):
     with pytest.raises(ValueError):
         public_discovery.validate_discovery_query(MultiDict(pairs))
+
+
+def test_exact_alias_resolution_preserves_namespace_and_scope(corpus):
+    token = "TEST-0015-F"
+    actor = "MDVS:ENTY:TEST-0016-G"
+    place = "MDVS:LOCN:" + token
+    corpus.insert("actor", [(actor, "Workshop", "organization")])
+    corpus.insert("place", [(place, "Chapel", "canonical_venue", 1)])
+    corpus.repo.registered_mdvs_target = lambda key: (actor, False) if key == "MDVS:ENTY:" + token else None
+    compact = corpus.search("  " + token.lower() + "\t")
+    assert {row["targetId"] for row in compact["items"]} == {actor, place}
+    assert all(row["searchRank"] == 0 for row in compact["items"])
+    full = corpus.search("mdvs:enty:" + token.lower())
+    assert [row["targetId"] for row in full["items"]] == [actor]
+    assert corpus.search("mdvs:name:" + token)["items"] == []
+    assert corpus.search("mdvs:enty:" + token, kinds=("places",))["items"] == []
+    assert [r["targetId"] for r in corpus.search(token, kinds=("places",))["items"]] == [place]
+
+
+def test_withdrawn_alias_cannot_restore_an_old_match(corpus):
+    token = "TEST-0024-R"
+    identifier = "MDVS:ENTY:" + token
+    corpus.insert("actor", [(identifier, token, "person")])
+    corpus.repo.registered_mdvs_target = lambda key: (identifier, True) if key == identifier else None
+    for query in (token, identifier):
+        assert corpus.search(query, kinds=("people",))["total"] == 0

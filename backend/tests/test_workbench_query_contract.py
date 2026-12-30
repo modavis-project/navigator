@@ -87,6 +87,68 @@ def get(client, route, query=''):
     return client.get('/api/workbench/' + route + ('?' + query if query else ''))
 
 
+@pytest.fixture
+def dated_client(client):
+    work = client.application.extensions['research_workbench']
+    work.facets['termKinds'].append('accessory')
+    work.facets['dateKinds'].append('century')
+    with work.connect() as c:
+        assert all(not row[2] for row in c.execute('pragma database_list'))
+        c.execute('pragma query_only=off')
+        for account, stamp, kind in [('account-a', 1750, 'year'), ('account-b', 1800, 'century')]:
+            label = '1750' if kind == 'year' else '19th century'
+            payload = json.dumps({'description_id': account, 'organ_mdvs_id': ORGAN, 'period_label': label})
+            c.execute('insert into work_configuration values (?,?,?,?,?,?,?)',
+                      (account, ORGAN, 'record-one', stamp, kind, 'structured_stops', payload))
+        for name, family, stamp, kind, account in [
+            ('stop-b', 'stops', 1800, 'century', 'account-b'),
+            ('item-a', 'accessory', 1750, 'year', 'account-a'),
+            ('item-b', 'accessory', 1800, 'century', 'account-b'),
+            ('event-b', 'activities', 1800, 'range', None),
+        ]:
+            c.execute('insert into term_occurrence values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                      (name, family, 'one', 'DE', None, stamp, kind, name, 'record-one',
+                       ORGAN, name, None, account, None))
+        c.execute('insert into term_dated select * from term_occurrence where id<>?', ('stop-a',))
+        c.execute('update term_denominator set occurrences=2 where kind=?', ('stops',))
+        c.execute('insert into term_denominator values (?,?,?,?,?,?)', ('accessory', '', '', 2, 1, 1))
+        c.execute('pragma query_only=on')
+    return client
+
+
+@pytest.mark.parametrize('route', ['terms', 'terms/export'])
+@pytest.mark.parametrize('mode', ['stops', 'accessory'])
+def test_term_year_bounds_do_not_promote_a_century_sort_key(dated_client, route, mode):
+    for suffix, expected in [('', 2), ('&from=1750', 1), ('&to=1800', 1),
+                             ('&from=1800&to=1800', 0), ('&from=1&to=2100', 1)]:
+        response = get(dated_client, route, 'mode=' + mode + suffix)
+        assert response.status_code == 200
+        data = response.json
+        assert data['total'] == data['denominator']['occurrences'] == expected
+        assert data['denominator']['organs'] == data['denominator']['sourceRecords'] == int(expected > 0)
+        dates = {item['date_kind'] for item in data['items']}
+        assert dates == ({'year', 'century'} if not suffix else {'year'} if expected else set())
+        assert 'Century accounts remain available' in data['method']
+
+
+@pytest.mark.parametrize('route', ['selection', 'selection/export'])
+def test_configuration_year_bounds_preserve_explicit_century_lookup(dated_client, route):
+    query = 'section=configurations&organ=TEST-0001-A'
+    all_accounts = get(dated_client, route, query).json
+    assert {row['id'] for row in all_accounts['items']} == {'account-a', 'account-b'}
+    century = get(dated_client, route, query + '&date=century').json
+    assert [row['evidence']['period_label'] for row in century['items']] == ['19th century']
+    bounded = get(dated_client, route, query + '&from=1750&to=1800').json
+    assert [row['id'] for row in bounded['items']] == ['account-a']
+    assert get(dated_client, route, query + '&from=1800&to=1800').json['total'] == 0
+
+
+def test_activity_interval_start_stays_searchable(dated_client):
+    result = get(dated_client, 'terms', 'mode=activities&from=1800&to=1800').json
+    assert [row['id'] for row in result['items']] == ['event-b']
+    assert result['denominator']['occurrences'] == 1
+
+
 def test_typo_never_broadens_an_authored_selection(client):
     assert get(client, 'selection', 'section=organs&q=Chapel').json['total'] == 2
     scoped = get(client, 'selection', 'section=organs&q=Chapel&source=one')

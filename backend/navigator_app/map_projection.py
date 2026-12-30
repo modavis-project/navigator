@@ -978,20 +978,21 @@ def organ_context_geolibre_project(
     project["name"] = f"{organ_title} — organ context"
     # Prefer the subject's current positions when there are any.
     project["mapView"] = _map_view(current_features or movement_features)
-    current_precision = str(
-        ((current_features[0].get("properties") or {}).get("coordinatePrecision"))
-        if current_features
-        else "venue"
-    )
-    project["layers"][0]["name"] = (
-        f"This organ — {current_precision}"
-        if "source grid" in current_precision.lower()
-        else "This organ — persisted venue"
-    )
+    source_grid_count = 0
+    for layer, label in zip(project["layers"][:2], ("persisted venue", "approximate location")):
+        features = layer["geojson"]["features"]
+        grid_count = sum(
+            str((feature.get("properties") or {}).get("coordinatePrecision") or "")
+            .lower().replace(" ", "_").replace("-", "_") in {"source_grid_cell", "source_grid"}
+            for feature in features
+        )
+        source_grid_count += grid_count
+        if grid_count:
+            label = "source-grid position" if grid_count == len(features) else "recorded positions"
+        layer["name"] = f"This organ — {label}"
     project["layers"][0]["style"].update(
         {"fillColor": "#9b4d45", "circleRadius": 10, "pointRenderer": "single"}
     )
-    project["layers"][1]["name"] = "This organ — approximate location"
     project["layers"][1]["style"].update(
         {"circleRadius": 10, "pointRenderer": "single"}
     )
@@ -1077,6 +1078,7 @@ def organ_context_geolibre_project(
             "organMdvsId": organ_mdvs_id,
             "organTitle": organ_title,
             "currentPlaceCount": len(current_features),
+            "sourceGridCoordinateCount": source_grid_count,
             "relocationCount": int(
                 ((movement_collection or {}).get("metadata") or {}).get("movementCount")
                 or 0

@@ -278,7 +278,9 @@ class Workbench:
                 if not 1<=y<=2100:raise ValueError('Year must be between 1 and 2100')
                 if not yearcol:raise ValueError('Year filters apply to dated accounts and events')
                 add(yearcol+operator+'?',y)
-                if section=='configurations':where.append("e.date_kind in ('year','century')")
+                if section == 'configurations':
+                    # A century's sort key does not identify a year.
+                    where.append("e.date_kind in ('year','exact')")
         if f.get('from') and f.get('to') and int(f['from'])>int(f['to']):raise ValueError('Start year exceeds end year')
         if f.get('activity'):
             if section not in ['events','sequences']:raise ValueError('Activity filter applies to events')
@@ -315,7 +317,7 @@ class Workbench:
             items.append(item)
         filters={k:v for k,v in sorted(f.items()) if k not in ['page','format'] and v};filters.setdefault('section',section)
         binding=self.binding();selection=hashlib.sha256(canonical({'binding':binding,'filters':filters}).encode()).hexdigest()
-        return {**binding,'selectionSha256':selection,'filters':filters,'total':total,'offset':0 if export else offset,'hasMore':False if export else offset+len(items)<total,'completeSelection':export,'items':items,'identityFilterMethod':IDENTITY_METHOD,'identityAssessments':[g for g in getattr(self,'identities',{}).get('groups',[]) if {full_id(x) for x in [actor,other] if x}&set(g['targets'])],'method':'Source assertions, not unique historical events. Configuration association does not establish authorship. Year filters use a recorded start/year for exact/range events and year/century accounts; relative/undated/source-listing accounts are excluded from year-filtered results. Sequence filters apply to the earlier event. Source records do not establish independence.'}
+        return {**binding,'selectionSha256':selection,'filters':filters,'total':total,'offset':0 if export else offset,'hasMore':False if export else offset+len(items)<total,'completeSelection':export,'items':items,'identityFilterMethod':IDENTITY_METHOD,'identityAssessments':[g for g in getattr(self,'identities',{}).get('groups',[]) if {full_id(x) for x in [actor,other] if x}&set(g['targets'])],'method':'Source assertions, not unique historical events. Configuration association does not establish authorship. Year filters use the recorded start for dated events and an explicit year for configurations. Century accounts remain available without year bounds. Sequence filters apply to the earlier event. Source records do not establish independence.'}
     def timeline(self,c,id):
         oid=full_id(id)
         if not c.execute('select 1 from core.organ where mdvs_id=?',(oid,)).fetchone():raise LookupError('Organ not found')
@@ -343,7 +345,12 @@ class Workbench:
             if f.get(k):
                 year=int(f[k]);
                 if not 1<=year<=2100:raise ValueError('Invalid year')
-                add('year'+op+'?',year);where.append("date_kind in ('year','exact','range','century')")
+                add('year'+op+'?',year)
+        if f.get('from') or f.get('to'):
+            # Event intervals use their recorded start. Specification terms
+            # inherit only an explicitly dated account's year.
+            where.append("date_kind in ('year','exact','range','century')" if mode == 'activities'
+                         else "date_kind in ('year','exact')")
         if f.get('from') and f.get('to') and int(f['from'])>int(f['to']):raise ValueError('Start year exceeds end year')
         term_table='term_dated' if f.get('from') or f.get('to') else 'term_occurrence'
         base=' where '+' and '.join(where)
@@ -388,7 +395,7 @@ class Workbench:
         return {**binding,'selectionSha256':selection,'filters':filters,'completeSelection':export,'total':total,'offset':offset,'hasMore':offset+len(items)<total,'items':items,'concepts':concepts,
             'candidateConcepts':[x for x in seeds.values() if any(m['family']==mode for m in x['mappings'])],
             'denominator':{'occurrences':denominator[0],'sourceRecords':denominator[1],'organs':denominator[2]},
-            'method':'Coverage counts source occurrences before wording/concept filtering, within the selected kind, source, country, pitch and period. Main and alternative accounts remain separate observations. Country is the same source current listing location, not historical origin. Language is not inferred. Candidate concepts use accepted exact field-specific lexical rules only: they do not establish synonymy, acoustic equivalence, physical identity or canonical vocabulary approval. Retained transfer accounts remain unmapped. Other concepts retain existing controlled event mappings.'}
+            'method':'Coverage counts source occurrences before wording/concept filtering, within the selected kind, source, country, pitch and period. Main and alternative accounts remain separate observations. Year filters use an explicit account year for specification terms and the recorded start for activities. Century accounts remain available without year bounds. Country is the same source current listing location, not historical origin. Language is not inferred. Candidate concepts use accepted exact field-specific lexical rules only: they do not establish synonymy, acoustic equivalence, physical identity or canonical vocabulary approval. Retained transfer accounts remain unmapped. Other concepts retain existing controlled event mappings.'}
 
 def register_workbench(app,settings,repository):
     work=None;path=os.environ.get('NAVIGATOR_WORKBENCH_MANIFEST')

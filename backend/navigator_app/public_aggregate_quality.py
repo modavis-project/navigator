@@ -5,6 +5,8 @@ def qualify_public_fact(fact):
     q=evidence.get('aggregateQualification') or {}
     if q.get('contract')!=CONTRACT:return fact
     state = q.get('status')
+    if not isinstance(state, str):
+        state = None
     suffixes = {
         'suspect_source_total': 'questionable source value',
         'derived_component_count': 'original captured component rows',
@@ -13,7 +15,7 @@ def qualify_public_fact(fact):
     }
     # Keep unfamiliar qualifications as evidence. Only a recognized,
     # source-reported total can supply a number for comparison.
-    if state != 'source_reported' or q.get('headlineEligible') is False:
+    if state != 'source_reported' or q.get('headlineEligible') is not True:
         q = {**q, 'normalizedNumber': None, 'headlineEligible': False}
     result = {**fact, 'aggregateQualification': q, 'normalizedNumber': q.get('normalizedNumber')}
     if state != 'source_reported':

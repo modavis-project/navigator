@@ -107,6 +107,23 @@ test("a reviewed source keeps distinct original and searchable entry counts in b
     /14 Einträge.+13 Einträge durchsuchbar/);
 });
 
+test("a review without a linked account cannot establish the current search count", () => {
+  const { totalQualification, technicalFactNote } = load("specificationLabels");
+  for (const status of ["historical-disagreement", "withheld-summary", "multiple-readings"]) {
+    const row = stopFact(status, { account: null, captured: 14, reviewed: 13, priorConflict: true });
+    const english = totalQualification(testUiLocale("en").t, row);
+    const german = technicalFactNote(testUiLocale("de").t, row).text;
+    assert.match(english, /14 entries.+earlier review counted 13.+Current search results may differ/);
+    assert.match(german, /14 Einträge.+damalige Prüfung ergab 13.+heutige Suche kann davon abweichen/);
+    assert.doesNotMatch(english, /entries are searchable/);
+    assert.doesNotMatch(german, /Einträge durchsuchbar/);
+    assert.match(english, status === "historical-disagreement" ? /remains unresolved/ : /discrepancy remains documented/);
+    assert.match(german, status === "historical-disagreement" ? /bleibt ungeklärt/ : /Abweichung bleibt dokumentiert/);
+  }
+  const aligned = stopFact("withheld-summary", { account: null, priorConflict: true });
+  assert.match(totalQualification(testUiLocale().t, aligned), /does not justify.+discrepancy remains documented/);
+});
+
 test("technical details preserve warnings and distinguish original entries from a reviewed list", () => {
   const { technicalFactNote } = load("specificationLabels");
   const { t } = testUiLocale();

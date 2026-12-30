@@ -18134,3 +18134,20 @@ pre {
 
 .fixture-banner { margin: 1rem; padding: 1rem; border: 2px solid #87591b; border-radius: .5rem; background: #fff5df; color: #422b0f; overflow-wrap: anywhere; }
 .fixture-banner p { margin: .35rem 0 0; line-height: 1.5; }
+
+.context-map-records {
+  background: #fffdf8;
+  border: 1px solid #d5d1c7;
+  border-radius: 8px;
+  max-width: min(320px, calc(100% - 24px));
+  overflow-wrap: anywhere;
+  padding: .5rem .75rem;
+}
+.organ-context-map-shell > .context-map-records { position: absolute; top: 12px; left: 12px; z-index: 2; }
+.context-map-records summary { cursor: pointer; font-weight: 600; }
+.context-map-records ul { max-height: 10rem; overflow: auto; margin: .5rem 0 0; padding: 0; list-style: none; }
+.context-map-records li + li { margin-top: .5rem; }
+.context-map-records button { text-align: left; padding: 0; color: #235d55; background: none; text-decoration: underline; border: 0; }
+.context-map-records small { display: block; }
+.map-position-evidence { display: flex; flex-wrap: wrap; gap: .25rem .5rem; margin: 0; font-size: .875rem; }
+.map-position-evidence dd { margin: 0; font-weight: 600; }

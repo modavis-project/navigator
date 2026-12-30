@@ -2207,6 +2207,29 @@ def create_public_app(
         if version_repo.policy.policy_version == "2" or _supports_complete_entity_exports(release_version):
             kind, record = record_from_resolution(version_repo, resolved)
             if not record:
+                # The register can advertise identity descriptions for generic
+                # entities and events independently of a domain export.
+                if (
+                    version_repo is repo
+                    and not settings.historical_release_mode
+                    and version_repo.policy.publication_state == "active"
+                    and kind in {"entity", "event"}
+                    and resolved.get("ledgerBacked") is True
+                    and resolved.get("httpStatus") != 410
+                    and extension == "jsonld"
+                    and any(item.get("uri") == location
+                            and item.get("state") == "active"
+                            and item.get("mediaType") == "application/ld+json"
+                            for item in resolved.get("representations", ()))
+                    and not version_repo.identifier_profile_path(resolved)
+                ):
+                    return _jsonld_response(
+                        _generic_identity_jsonld(resolved, profile=profile, policy=version_repo.policy),
+                        location=location,
+                        canonical_uri=str(resolved["canonicalUri"]),
+                        profile_uri=version_repo.policy.profile_uri(profile),
+                        publication_state=version_repo.policy.publication_state,
+                    )
                 return jsonify({"error": "entity_not_found"}), 404
             try:
                 body, media_type, profile_metadata = serialize_entity(

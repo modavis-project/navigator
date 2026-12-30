@@ -52,3 +52,23 @@ A reading has `headlineEligible: false`. It cannot supply a new headline or repl
 The reader works without an index. To enable the optional layer, install a separately reviewed `stop_readings_160.json` alongside `navigator_app/stop_readings.py`, pin its SHA-256 with `NAVIGATOR_STOP_READINGS_SHA256` and restart the service. An unset or empty variable disables the index. Use 64 lowercase hexadecimal characters for an enabled index. A malformed pin, missing file or digest mismatch prevents a verified reader from issuing a snapshot. Restart every worker after a change. The validated digest changes both the browser snapshot and the key for prebuilt catalogue pages. Regenerate the release bootstrap and first pages against the restarted service.
 
 The index uses the `modavis.stop-readings/v1` contract. Its `readings` object maps the result of `fingerprint(row, edition)` to an array of status, account ID or null, reviewed positions or null, a multiple-account flag and a prior-disagreement flag. The sorted `restrictedRows` array contains each restricted source row digest once. Generate both from the same review. Never put source documents, editorial notes or private identifiers in that file. For a minimal example, see [the reader tests](../backend/tests/test_stop_readings.py).
+
+### Optional printed columns
+
+A stop list can have several printed columns. A capture can join the start of one stop name to a figure from the next column or assign a marker to the wrong heading. When the evidence identifies the cell, the specification bundle and the corresponding account entry can each carry a separate `reading`. The original entry, its identifier and the source wording remain available. Look for the printed reading beside the captured entry and open its details for the line, column, division heading and any legend.
+
+A reading has `role: "position"` and `preventDerivation: true`. A printed position alone cannot establish installation, a pipe quantity or a total. A neighboring figure may survive in `sourcePipes` for context. The interface keeps those figures out of calculated component summaries. A rank mark remains distinct from pitch. This optional layer leaves catalogue totals, searches of the server catalogue and source exports unchanged.
+
+For POD 1.6.0 the two files below must come from the same reviewed edition. Neither file ships with the repository or image. Mount the files read-only alongside `navigator_app/printed_readings.py` and supply the three lowercase SHA-256 digests to the backend.
+
+| Environment variable | Reviewed input |
+|---|---|
+| `NAVIGATOR_PRINTED_CORE_SHA256` | Public core digest in the verified database snapshot |
+| `NAVIGATOR_PRINTED_COLUMNS_SHA256` | `printed_columns_160.json` |
+| `NAVIGATOR_PRINTED_ENTRIES_SHA256` | `printed_entries_160.json` |
+
+Leave all three values unset or empty to disable the layer. Partial configuration, a different core, unreadable files, invalid digests or unbound annotations prevent startup. Restart all workers and rebuild the release bootstrap and first pages after changing the pins. Both tables contribute to the browser and catalogue snapshot keys.
+
+The entries file starts with `{"version":1,"subjects":[` on its own line. Each subsequent subject occupies one line with a comma between subjects. The final line is `]}`. Use UTF-8 with LF endings. A subject pairs an instrument identifier with an object mapping account signatures to rows. A row is `[idSuffix, entrySignature, componentSignature, originalReading]`. The suffix is a lookup hint only. The reader checks the full public object separately on each endpoint. The account signature binds the description ID, revision, source revision and source record ID in that order.
+
+The column index is a version 1 object. Its `subjects` map selects instruments and maps their entry suffixes to `[rowSignature, interpretation]`. The row signature binds the account signature followed by all four row elements. Signatures use the first 24 lowercase hexadecimal digits of SHA-256 over compact, sorted-key, UTF-8 JSON. They check correspondence within the pinned files. The full file digests still require independent review. The [synthetic test](../backend/tests/test_printed_readings.py) demonstrates the formats, changed-account checks and restrictions.

@@ -410,3 +410,45 @@ test("stop filter memory retains at most twenty recently used exact accounts", (
   assert.equal(harness.mount(props(0)).query(), "filter-0"); // Clear freed a slot.
   assert.equal(harness.mount(props(5)).query(), "");
 });
+
+test("printed readings remain separate from captured wording and qualify neighbouring figures", () => {
+  const { PrintedColumn, printedSummary } = load("PrintedColumn");
+  const reading = {
+    role: "position", reason: "column", preventDerivation: true, sourcePipes: 12,
+    label: "Mixture", division: "Upper", pitch: null,
+    printedColumn: { line: 9, column: 2, headingLine: 1, adjacentColumn: 24, rankMark: "III" },
+  };
+  const entry = { id: "fixture", label: "Mixt 12", pitch: "12", kind: "stop", reading };
+  const groups = [{ label: "Lower", entries: [entry] }];
+  assert.equal(filterDescriptionStops(groups, "mixture")[0].entries[0], entry);
+  assert.equal(filterDescriptionStops(groups, "mixt 12")[0].entries[0], entry);
+  assert.equal(groups[0].label, "Lower");
+  assert.equal(entry.label, "Mixt 12");
+  const html = render(PrintedColumn, { reading });
+  assert.match(html, /Upper · Mixture · Name from the left column · Printed mark III/);
+  assert.match(html, /Line 9 · column 2 · division heading on line 1 · adjacent text from column 24/);
+  assert.match(html, /Captured pipe field 12 · from the adjacent column/);
+  assert.doesNotMatch(html, /12′|12 pipes/);
+  assert.match(printedSummary(reading, testUiLocale("de").t), /Name aus der linken Spalte · Aufdruck III/);
+});
+
+test("printed legends retain their limits in both languages", () => {
+  const { PrintedColumn, printedSummary } = load("PrintedColumn");
+  const reading = {
+    role: "position", reason: "symbol", label: "Flute", division: "Main", pitch: "4′",
+    sourcePipes: 6, preventDerivation: true, realization: "prepared_for",
+    printedColumn: { line: 7, column: 4, headingLine: 1, legend: "preparation-only", legendLine: 21 },
+  };
+  const html = render(PrintedColumn, { reading });
+  assert.match(html, /Flute · 4′ · Prepared for, installation unconfirmed/);
+  assert.match(html, /legend on line 21/);
+  assert.match(html, /unverified as a pipe count/);
+  assert.match(printedSummary(reading, testUiLocale("de").t), /Vorbereitet, Einbau nicht belegt/);
+  for (const [legend, expected] of [
+    ["heading-only", /adjacent heading/], ["new-pipes", /New pipes/],
+    ["walker-digital", /Walker digital, unmarked/], ["addition-1991-B123", /Added in 1991, Op. B123/],
+  ]) {
+    const row = { ...reading, realization: undefined, printedColumn: { ...reading.printedColumn, legend } };
+    assert.match(printedSummary(row, testUiLocale().t), expected);
+  }
+});

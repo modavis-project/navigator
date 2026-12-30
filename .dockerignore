@@ -6,3 +6,5 @@
 .env*
 data
 frontend/dist
+backend/navigator_app/printed_columns_160.json
+backend/navigator_app/printed_entries_160.json

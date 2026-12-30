@@ -25,7 +25,7 @@ from .area_startup import AreaStartup
 from .temperament_evidence import merge_temperament_rows, summarize_temperament_assertions, temperament_assertion_kind
 from .temperament_lookup import TemperamentSearch, search_temperaments, temperament_wording_tokens
 from .temperament_occurrences import EXACT, FAMILY, OCCURRENCE_SCOPE_KINDS, TemperamentOccurrenceMatcher
-from . import public_specifications
+from . import printed_readings, public_specifications
 from .public_specification_comparisons import assertion_status, compare_technical_facts, coverage_summary
 from .public_catalog_context import PublicCatalogContext, catalogue_path
 from .public_relocations import EVENT_ROUTE_FILTERS, MAP_FILTERS, matches_endpoint_filter
@@ -1489,8 +1489,13 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
         resolved = self._resolve_organ_mdvs_id(organ_id)
         if not resolved:
             return None
+        selected = printed_readings.candidates(self, resolved[0])
         with connect(self.settings) as conn:
-            return public_specifications.detail(conn, resolved[0], description_id, quality=self._metadata().get("aggregate_quality_contract") == "modavis.aggregate-quality/v1", history=self._metadata().get("history_configuration_evidence_contract") == "modavis.history-configuration-evidence/v1")
+            return public_specifications.detail(
+                conn, resolved[0], description_id, selected=selected,
+                quality=self._metadata().get("aggregate_quality_contract") == "modavis.aggregate-quality/v1",
+                history=self._metadata().get("history_configuration_evidence_contract") == "modavis.history-configuration-evidence/v1",
+            )
 
     def get_organ_specification_bundle(self, organ_id: str) -> dict[str, Any] | None:
         resolved = self._resolve_organ_mdvs_id(organ_id)
@@ -1546,6 +1551,8 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                 row.get("source_url"),
             )
 
+        selected = printed_readings.candidates(self, mdvs_id)
+
         def component_item(row: Mapping[str, Any]) -> dict[str, Any]:
             source = source_for(row)
             parsed_detail = _json(row.get("detail_json"), {})
@@ -1557,7 +1564,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
             occurrence_count = int(row.get("occurrence_count") or 1)
             if occurrence_count > 1:
                 detail["occurrenceCount"] = occurrence_count
-            return {
+            item = {
                 "id": row["component_id"],
                 "kind": row["component_type"],
                 "label": row["label"],
@@ -1572,6 +1579,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                 "canContribute": False,
                 "canDispute": False,
             }
+            return printed_readings.component(item, selected)
 
         def hierarchy_for(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
             grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)

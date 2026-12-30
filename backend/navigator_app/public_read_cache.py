@@ -42,15 +42,19 @@ STARTUP_CONTEXT_BYPASS_HEADERS = (
 
 
 def public_read_snapshot(binding, settings):
+    from .printed_readings import snapshot as printed_snapshot
+    from .stop_readings import metadata as stop_metadata
+
+    printed = printed_snapshot(binding)
     if not (binding.get("publicCoreSha256") or binding.get("publicManifestSha256")):
         return None
-    from .stop_readings import metadata as stop_metadata
 
     # A deployment can change the representation even when the POD is unchanged.
     # Use the installed source so every worker of a build derives the same key.
     digest = sha256(json.dumps({
         "binding": binding,
         "stopReadings": stop_metadata()["technicalDigest"],
+        "printedReadings": printed,
         "release": settings.uri_release_version,
         "publicationState": settings.uri_publication_state,
         "urls": [settings.public_base_url, settings.canonical_id_base,

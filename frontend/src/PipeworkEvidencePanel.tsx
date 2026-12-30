@@ -162,3 +162,5 @@ export function PipeworkEvidencePanel({ pipework }: { pipework?: PipeworkReadMod
     </section>
   );
 }
+
+export { PipePositionDetailPage } from "./PipePositionDetailPage";

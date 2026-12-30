@@ -46,6 +46,7 @@ export function descriptionComponent(
   const component = source?.componentHierarchy
     .flatMap((group) => group.items)
     .find((item) => item.id === entry.id);
+  if (entry.reading && !component?.reading) return undefined;
   return component && source ? { component, sourceId: source.id } : undefined;
 }
 

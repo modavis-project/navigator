@@ -13,3 +13,5 @@ data/
 !frontend/public/data/
 *.log
 .DS_Store
+backend/navigator_app/printed_columns_160.json
+backend/navigator_app/printed_entries_160.json

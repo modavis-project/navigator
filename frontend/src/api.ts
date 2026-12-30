@@ -1,3 +1,4 @@
+import type { PrintedReading } from "./PrintedColumn";
 import { jsonRequestCache } from "./requestCache";
 
 export type ViewMode = "surface" | "depth";
@@ -2737,6 +2738,7 @@ export interface SpecificationDescription {
 }
 
 export interface DescriptionEntry {
+  reading?: PrintedReading;
   id: string;
   kind: string;
   label: string;
@@ -3334,6 +3336,7 @@ export interface PersistorPublicationStatus {
 }
 
 export interface OrganComponent {
+  reading?: PrintedReading;
   id: string;
   mdvsId?: string | null;
   kind: string;

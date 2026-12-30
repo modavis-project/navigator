@@ -372,13 +372,14 @@ const PublicPlacePage = lazy(() => import("./publicRecordPages").then(module => 
 const PublicSourcePage = lazy(() => import("./publicRecordPages").then(module => ({ default: module.PublicSourcePage })));
 const PublicAreaPage = lazy(() => import("./publicAreas").then(module => ({ default: module.PublicAreaPage })));
 const AreaLookup = lazy(() => import("./publicAreas").then(module => ({ default: module.AreaLookup })));
+const PrintedColumn = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.PrintedColumn })));
 const OrganSpecificationDescriptions = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.OrganSpecificationDescriptions })));
 const DescriptionHistory = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.DescriptionHistory })));
 const SourceReportedTotals = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.SourceReportedTotals })));
 const ConfigurationChronology = lazy(() => import("./organSpecificationDescriptions").then(module => ({ default: module.ConfigurationChronology })));
 const PipeworkEvidencePanel = lazy(() => import("./PipeworkEvidencePanel").then(module => ({ default: module.PipeworkEvidencePanel })));
 const PipePositionBrowser = lazy(() => import("./PipeworkEvidencePanel").then(module => ({ default: module.PipePositionBrowser })));
-const PipePositionDetailPage = lazy(() => import("./PipePositionDetailPage").then(module => ({ default: module.PipePositionDetailPage })));
+const PipePositionDetailPage = lazy(() => import("./PipeworkEvidencePanel").then(module => ({ default: module.PipePositionDetailPage })));
 const PodExplorer = lazy(() => import("./PodExplorer").then(module => ({ default: module.PodExplorer })));
 const DocumentationArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.DocumentationArea })));
 const ReleaseGuideArea = lazy(() => import("./publicGuidePages").then((module) => ({ default: module.ReleaseGuideArea })));
@@ -18744,6 +18745,7 @@ function componentCardMeta(item: OrganComponent, groupId: string): string {
 }
 
 function componentPitchLabel(item: OrganComponent): string | null {
+  if (item.reading) return item.reading.pitch ? formatFootPitch(item.reading.pitch) : null;
   const comparedPitch = item.sourceComparison?.fields.find((field) => field.field === "pitch")?.displayedValue;
   if (comparedPitch) return comparedPitch;
   const inferredPitch = item.pipeQuantity?.nominalSoundingPitch?.pitchFeet.display;
@@ -18760,6 +18762,7 @@ function formatFootPitch(value: string): string {
 }
 
 function componentPipeQuantityLabel(item: OrganComponent): string | null {
+  if (item.reading?.preventDerivation) return null;
   const quantity = item.pipeQuantity;
   if (!quantity) return null;
   if (quantity.countState === "shared_or_extended_rank") {
@@ -18891,6 +18894,9 @@ function ComponentDetail({
           <h4>{component.label}</h4>
           <Pill>{staffMode ? (component.trustState || "Candidate") : (component.certainty || "Source-backed")}</Pill>
         </div>
+        {component.reading && (
+          <Suspense fallback={null}><PrintedColumn reading={component.reading} /></Suspense>
+        )}
         <button type="button" className="secondary evidence-inline-open" onClick={openEvidence}>
           View component details
         </button>
@@ -18945,7 +18951,7 @@ function ComponentDetail({
               : staffMode ? ` · ${component.source?.title || "Source evidence"}` : ""}
           </dd>
         </div>
-        {component.pipeQuantity && (
+        {component.pipeQuantity && !component.reading?.preventDerivation && (
           <div className="component-pipe-quantity">
             <dt>Pipe quantity</dt>
             <dd>

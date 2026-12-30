@@ -1,5 +1,6 @@
 import { useUiLocale, type UiText } from "./uiLocale";
 import { actionReviewCopy, capturedStopSummary, coverageScope, dateScope, sourceDatesConfiguration, specificationFieldLabel, specificationPeriodLabel, totalQualification } from "./specificationLabels";
+import { PrintedColumn, printedSummary } from "./PrintedColumn";
 import { JsonEvidence } from "./JsonEvidence";
 import { LoadingContent } from "./LoadingContent";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -30,6 +31,8 @@ import {
   specificationView,
   updateSpecificationView as updateView,
 } from "./specificationNavigation";
+
+export { PrintedColumn };
 
 const totalFamilies = new Set(["manual_total", "stop_total", "register_total", "transmission_total", "rank_total", "pipe_total", "stoplist_availability"]);
 
@@ -296,10 +299,18 @@ export function DescriptionEvidence({ description }: { description: Specificatio
   </details>;
 }
 
+function searchableEntry(entry: DescriptionEntry) {
+  const pitch = stopRowCaution(entry) === "note" ? "" : sourcePitchLabel(entry.pitch);
+  const fields = [entry.label, pitch];
+  const reading = entry.reading;
+  if (reading) fields.push(reading.division, reading.label || entry.label, sourcePitchLabel(reading.pitch));
+  return fields.join(" ").normalize("NFC").toLocaleLowerCase();
+}
+
 export function filterDescriptionStops(groups: SpecificationDescriptionDetail["groups"], query: string) {
   const needle = query.normalize("NFC").toLocaleLowerCase().trim();
   return groups.map((group) => ({ ...group, entries: group.entries.filter((entry) => entry.kind === "stop"
-    && (!needle || `${entry.label} ${stopRowCaution(entry) === "note" ? "" : sourcePitchLabel(entry.pitch)}`.normalize("NFC").toLocaleLowerCase().includes(needle))) }))
+    && (!needle || searchableEntry(entry).includes(needle))) }))
     .filter((group) => group.entries.length > 0);
 }
 
@@ -587,7 +598,8 @@ export function OrganSpecificationDescriptions({
             const different = Boolean(unmatched?.has(e.id));
             const caution = stopRowCaution(e);
             const pitch = caution === "note" ? "" : sourcePitchLabel(e.pitch);
-            const hint = caution === "note" ? t("organ.spec.row.note", "Possible windchest note", "Möglicher Windladenhinweis")
+            const hint = e.reading ? printedSummary(e.reading, t)
+              : caution === "note" ? t("organ.spec.row.note", "Possible windchest note", "Möglicher Windladenhinweis")
               : caution === "effect" ? t("organ.spec.row.effect", "Possible effect", "Mögliches Effektregister") : "";
             return (
               <li key={e.id}>
@@ -1064,6 +1076,7 @@ export function OrganSpecificationDescriptions({
               {evidence.division} · {subject(t, evidence.description)}
             </p>
             <blockquote>{evidence.entry.wording}</blockquote>
+            {evidence.entry.reading && <PrintedColumn reading={evidence.entry.reading} />}
             <p>{contextNote(t, evidence.description)}</p>
             {evidence.entry.dates.length > 0 && (
               <p>

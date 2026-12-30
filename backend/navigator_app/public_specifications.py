@@ -5,6 +5,7 @@ from collections import OrderedDict
 import json
 import re
 from typing import Any
+from . import printed_readings
 from .public_specification_comparisons import compare_technical_facts, coverage_summary
 
 SCHEMA = 'release_1_5_public'
@@ -108,7 +109,7 @@ def index(conn, organ_id: str, *, history=False, quality=False):
     return chronology(conn, result) if history else result
 
 
-def detail(conn, organ_id: str, description_id: str, *, history=False, quality=False):
+def detail(conn, organ_id: str, description_id: str, *, history=False, quality=False, selected=None):
     row = conn.execute(f'''select d.*,m.source_key,m.source_url
         from {SCHEMA}.specification_description d
         join {SCHEMA}.source_membership m using(source_record_id)
@@ -162,4 +163,5 @@ def detail(conn, organ_id: str, description_id: str, *, history=False, quality=F
     result.update(groups=sorted(groups.values(),key=group_order),otherComponents=other)
     # Reuse index scoping and capture semantics in the selected account.
     attach_facts([result], facts)
+    printed_readings.describe(result, selected)
     return result

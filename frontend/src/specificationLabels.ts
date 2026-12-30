@@ -30,7 +30,147 @@ export function specificationFieldLabel(t: UiText, family: string, original: str
   return german ? t("organ.spec.field." + family, original, german) : original;
 }
 
-export function totalQualification(t: UiText, fact: Pick<OrganParityTechnicalFact, "qualificationGuidance" | "aggregateQualification">) {
+type TotalFact = Pick<OrganParityTechnicalFact, "qualificationGuidance" | "aggregateQualification" | "stopReading">
+  & { family?: string; sourceRecordId?: string };
+
+export function noStopListText(t: UiText) {
+  return t("organ.spec.reading.noList",
+    "No stop list is available for comparison. Missing entries do not mean zero stops.",
+    "Eine Registerliste zum Vergleich fehlt. Das bedeutet nicht, dass die Orgel keine Register hat.");
+}
+
+function stopReadingText(t: UiText, fact: TotalFact): string | undefined {
+  const reading = fact.stopReading;
+  if (fact.family !== "stop_total" || !reading?.sourceRecordId || reading.headlineEligible !== false
+    || (fact.sourceRecordId && fact.sourceRecordId !== reading.sourceRecordId)) return;
+  const { status, captured, reviewed, reported } = reading;
+  const matches = reviewed != null && Number.isSafeInteger(reviewed) && reviewed > 0 && reported === reviewed;
+  let note: string;
+  switch (status) {
+    case "source-match":
+    case "source-labelled":
+      if (!matches) return;
+      note = t("organ.spec.reading.match",
+        "The figure matches the number of entries in this source’s stop list.",
+        "Die Angabe entspricht der Zahl der Einträge in der Disposition dieser Quelle.");
+      break;
+    case "reviewed-recount":
+    case "reviewed-count":
+      if (!matches) return;
+      note = t("organ.spec.reading.reviewed",
+        "The figure matches this source’s reviewed list.",
+        "Die Zahl stimmt mit der geprüften Registerliste dieser Quelle überein.");
+      break;
+    case "qualified-pitch":
+      if (!matches) return;
+      note = t("organ.spec.reading.pitch",
+        "The list agrees with this figure. One stop remains listed without a reliable pitch.",
+        "Die Registerliste bestätigt diese Angabe. Bei einem Register fehlt eine gesicherte Fußtonlage.");
+      break;
+    case "historical-match":
+      if (!matches) return;
+      note = t("organ.spec.reading.period",
+        "The figure agrees with the stop list for the period described here.",
+        "Die Zahl stimmt mit der Disposition für den hier beschriebenen Zeitraum überein.");
+      break;
+    case "no-inventory":
+    case "uncorroborated-source":
+      note = noStopListText(t);
+      break;
+    case "divisions-only":
+      note = t("organ.spec.reading.divisions",
+        "This source gives figures by division. No individual stop list is available for comparison.",
+        "Die Quelle nennt Zahlen je Werk. Eine Liste der einzelnen Register zum Vergleich fehlt.");
+      break;
+    case "ambiguous-divisions":
+      note = t("organ.spec.reading.divisionScope",
+        "The accompanying figure may refer to keyboards. It cannot verify the stop count.",
+        "Die Zusatzangabe kann die Zahl der Klaviaturen bezeichnen. Die Registerzahl lässt sich damit nicht prüfen.");
+      break;
+    case "unpaired":
+      note = t("organ.spec.reading.unpaired",
+        "The source gives a figure without a corresponding main stop list.",
+        "Für diese Quellenangabe fehlt die zugehörige Hauptdisposition.");
+      break;
+    case "historical-alternative":
+      note = t("organ.spec.reading.alternative",
+        "The available stop list describes another historical configuration and is counted separately.",
+        "Die vorliegende Disposition beschreibt einen anderen historischen Zustand und wird getrennt gezählt.");
+      break;
+    case "transposition":
+      note = t("organ.spec.reading.transposition",
+        "The summary may have interchanged the manual and stop counts. Both figures need review together.",
+        "In der Übersicht könnten Manual- und Registerzahl vertauscht sein. Beide Angaben sind gemeinsam zu prüfen.");
+      break;
+    case "historical-disagreement":
+      note = t("organ.spec.reading.disagreement",
+        "The reviewed list matches the figure, but the earlier discrepancy remains unresolved.",
+        "Die geprüfte Liste stimmt mit der Zahl überein. Die frühere Abweichung bleibt ungeklärt.");
+      break;
+    case "multiple-readings":
+      note = t("organ.spec.reading.separate",
+        "Several readings remain possible. A single stop count cannot be established.",
+        "Mehrere Lesarten bleiben möglich. Eine eindeutige Registerzahl lässt sich nicht bestimmen.");
+      break;
+    case "withheld-summary":
+      note = t("organ.spec.reading.withheld",
+        "The source figure remains on record. The evidence does not justify an overall count.",
+        "Die Quellenangabe bleibt dokumentiert. Die Belege reichen für eine Gesamtzahl nicht aus.");
+      break;
+    default: return;
+  }
+  const lines = [note];
+  if (captured != null && reviewed != null && Number.isSafeInteger(captured) && captured > 0
+    && Number.isSafeInteger(reviewed) && reviewed > 0 && captured !== reviewed) {
+    lines.push(t("organ.spec.reading.entries",
+      "The original transcription had {captured, plural, one {# entry} other {# entries}}. After review, {reviewed, plural, one {# entry is} other {# entries are}} searchable.",
+      "Die Ersterfassung enthielt {captured, plural, one {# Eintrag} other {# Einträge}}. Nach Prüfung {reviewed, plural, one {ist # Eintrag} other {sind # Einträge}} durchsuchbar.",
+      { captured, reviewed }));
+  }
+  if (!captured && status !== "no-inventory" && status !== "uncorroborated-source") {
+    lines.push(t("organ.spec.reading.absence",
+      "Missing entries do not mean zero stops.",
+      "Fehlende Einträge bedeuten nicht, dass die Orgel keine Register hat."));
+  }
+  if (reading.priorConflict && status !== "historical-disagreement" && captured === reviewed) {
+    lines.push(t("organ.spec.reading.prior",
+      "An earlier discrepancy remains documented.",
+      "Eine frühere Abweichung bleibt dokumentiert."));
+  }
+  if (reading.multiple && status !== "multiple-readings") {
+    lines.push(t("organ.spec.reading.account",
+      "This comparison applies to this account alone.",
+      "Der Vergleich gilt nur für diese Quellenbeschreibung."));
+  }
+  return lines.join(" ");
+}
+
+function qualifiedReading(t: UiText, fact: TotalFact) {
+  const reading = stopReadingText(t, fact);
+  if (!reading) return;
+  // Preserve specific cautions while avoiding a second generic source label.
+  const quality = fact.aggregateQualification?.status;
+  if (!quality || quality === "source_reported") return reading;
+  const caution = aggregateNote(t, fact);
+  return caution ? caution + " " + reading : reading;
+}
+
+export function totalQualification(t: UiText, fact: TotalFact) {
+  return qualifiedReading(t, fact) ?? aggregateNote(t, fact);
+}
+
+export function technicalFactNote(t: UiText, fact: OrganParityTechnicalFact) {
+  const reading = qualifiedReading(t, fact);
+  if (reading) return { text: reading, coversRows: true };
+  const guidance = fact.qualificationGuidance;
+  if (fact.family === "stop_total" && !fact.capturedComponentCount
+    && (fact.capturedComponentCount === 0 || fact.comparisonKind === "source_summary_vs_captured_rows")) {
+    return { text: [guidance, noStopListText(t)].filter(Boolean).join(" "), coversRows: true };
+  }
+  return { text: guidance, coversRows: false };
+}
+
+function aggregateNote(t: UiText, fact: TotalFact) {
   switch (fact.aggregateQualification?.status) {
     case "source_reported": return t("organ.spec.total.reported", "Source total. Independent verification is unavailable.", "Angabe laut Quelle. Eine unabhängige Bestätigung liegt nicht vor.");
     case "derived_component_count": return t("organ.spec.total.derived", "Counted from captured rows. A separate source total is unavailable.", "Aus den erfassten Einträgen gezählt. Eine gesonderte Gesamtzahl laut Quelle liegt nicht vor.");

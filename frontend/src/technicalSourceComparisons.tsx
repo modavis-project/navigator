@@ -1,7 +1,7 @@
 import {useId} from "react";
 import type {OrganTechnicalComparisonGroup} from "./api";
 import {relatedActionGroups, technicalComparisonHasDifference} from "./sourceComparisonPresentation";
-import {specificationFieldLabel, technicalCaptureRowsLabel, technicalComparisonText} from "./specificationLabels";
+import {noStopListText, specificationFieldLabel, technicalCaptureRowsLabel, technicalComparisonText} from "./specificationLabels";
 import {useUiLocale} from "./uiLocale";
 import "./sourceComparisons.css";
 
@@ -63,8 +63,10 @@ export function TechnicalSourceComparisons({groups, idPrefix = "technical-compar
               {assertion.valueKind === "missing" && <small>{t("organ.technical.compare.noValue", "No value captured", "Kein Wert erfasst")}</small>}
               {assertion.valueKind === "source_code" && <small>{t("organ.technical.compare.code", "Uninterpreted source code", "Nicht interpretierter Quellencode")}</small>}
               {assertion.comparisonKind === "source_summary_vs_captured_rows" && <p role="note">
-                <strong>{technicalCaptureRowsLabel(t, group.family)}: {assertion.capturedComponentCount == null ? t("organ.technical.unavailable", "Unavailable", "Nicht verfügbar") : formatNumber(assertion.capturedComponentCount)}</strong>
-                <small>{t("organ.technical.compare.captureNote", "Summary and captured list differ within this source record. The row count is capture coverage, not another reported organ total.", "Zusammenfassung und erfasste Liste weichen innerhalb dieses Quelldatensatzes voneinander ab. Die Zahl der Zeilen beschreibt den Erfassungsumfang. Sie ist keine weitere Angabe zur Gesamtzahl.")}</small>
+                {group.family === "stop_total" && !assertion.capturedComponentCount ? noStopListText(t) : <>
+                  <strong>{technicalCaptureRowsLabel(t, group.family)}: {assertion.capturedComponentCount == null ? t("organ.technical.unavailable", "Unavailable", "Nicht verfügbar") : formatNumber(assertion.capturedComponentCount)}</strong>
+                  <small>{t("organ.technical.compare.captureNote", "Summary and captured list differ within this source record. The row count is capture coverage, not another reported organ total.", "Zusammenfassung und erfasste Liste weichen innerhalb dieses Quelldatensatzes voneinander ab. Die Zahl der Zeilen beschreibt den Erfassungsumfang. Sie ist keine weitere Angabe zur Gesamtzahl.")}</small>
+                </>}
               </p>}
               {assertion.sourceWording && assertion.sourceWording !== assertion.displayValue && <p>{assertion.sourceWording}</p>}
             </td>

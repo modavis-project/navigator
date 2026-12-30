@@ -4,14 +4,24 @@ def qualify_public_fact(fact):
     evidence=fact.get('summaryEvidence') or {}
     q=evidence.get('aggregateQualification') or {}
     if q.get('contract')!=CONTRACT:return fact
-    result={**fact,'aggregateQualification':q,'normalizedNumber':q.get('normalizedNumber')}
-    state=q['status']
-    if state!='source_reported':
-        value=str(fact.get('displayValue') or fact.get('value') or q.get('originalDisplayValue') or '')
-        suffix={'suspect_source_total':'questionable source value','derived_component_count':'original captured component rows',
-                'qualified_source_total':'qualified source value','unverified_transfer_total':'unverified transfer value'}[state]
-        result['displayValue']=value+' ('+suffix+')';result['value']=result['displayValue']
-    result['qualificationGuidance']=q['guidance']
+    state = q.get('status')
+    suffixes = {
+        'suspect_source_total': 'questionable source value',
+        'derived_component_count': 'original captured component rows',
+        'qualified_source_total': 'qualified source value',
+        'unverified_transfer_total': 'unverified transfer value',
+    }
+    # Keep unfamiliar qualifications as evidence. Only a recognized,
+    # source-reported total can supply a number for comparison.
+    if state != 'source_reported' or q.get('headlineEligible') is False:
+        q = {**q, 'normalizedNumber': None, 'headlineEligible': False}
+    result = {**fact, 'aggregateQualification': q, 'normalizedNumber': q.get('normalizedNumber')}
+    if state != 'source_reported':
+        value = str(fact.get('displayValue') or fact.get('value') or q.get('originalDisplayValue') or '')
+        suffix = ' (' + suffixes.get(state, 'qualified source value') + ')'
+        result['displayValue'] = value if value.endswith(suffix) else value + suffix
+        result['value'] = result['displayValue']
+    result['qualificationGuidance'] = q.get('guidance') or 'Keep the original source scope for this figure.'
     return result
 
 def stop_total_expression(qualified):

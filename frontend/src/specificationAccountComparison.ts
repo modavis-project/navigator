@@ -99,6 +99,7 @@ export function accountFactHasValue(fact: AccountTechnicalFact) {
 }
 
 function factValueKind(fact: AccountTechnicalFact) {
+  if (fact.family === "stop_total" && fact.stopReading) return "qualified";
   // The reader also provides guidance on ordinary, eligible source totals.
   const quality = fact.aggregateQualification;
   if (quality ? !quality.headlineEligible || quality.status !== "source_reported" : fact.qualificationGuidance) return "qualified";

@@ -2561,7 +2561,21 @@ export interface OrganTechnicalAssertion {
   } | null;
 }
 
+/** One source assertion. Entry counts describe the transcription and its search index. */
+export interface StopReading {
+  status: string;
+  sourceRecordId: string;
+  account: string | null;
+  reported: number | null;
+  captured: number | null;
+  reviewed: number | null;
+  multiple: boolean;
+  priorConflict: boolean;
+  headlineEligible: false;
+}
+
 export interface OrganParityTechnicalFact {
+  stopReading?: StopReading;
   comparisonGroupId?: string;
   comparisonState?: string;
   sourceConflictState?: string;
@@ -2657,6 +2671,7 @@ export interface OrganTechnicalComparisonGroup {
 }
 
 export interface SpecificationDescriptionTechnicalFact {
+  stopReading?: StopReading;
   comparisonState?: string;
   comparisonGroupId?: string;
   valueKind?: TemperamentValueKind;

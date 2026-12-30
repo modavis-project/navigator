@@ -170,6 +170,12 @@ test("summary/list comparison includes capture coverage without making it anothe
   assert.match(html, /Summary and captured list differ within this source record/);
   assert.match(html, /row count is capture coverage, not another reported organ total/);
   assert.match(html, /1 assertion · 1 source record/);
+  for (const capturedComponentCount of [0, null]) {
+    const noList = { ...capture, assertions: [{ ...capture.assertions[0], capturedComponentCount }] };
+    const missing = renderToStaticMarkup(React.createElement(ui.TechnicalSourceComparisons, { groups: [noList] }));
+    assert.match(missing, /Missing entries do not mean zero stops/);
+    assert.doesNotMatch(missing, /Captured stop rows: 0|Summary and captured list differ/);
+  }
 });
 
 test("related action scopes are signposted without inventing a shared field conflict", () => {

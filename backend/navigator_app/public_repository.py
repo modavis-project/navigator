@@ -633,7 +633,8 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
 
     def _stop_total_expression(self):
         from .public_aggregate_quality import stop_total_expression
-        return stop_total_expression(self._metadata().get("aggregate_quality_contract") == "modavis.aggregate-quality/v1")
+        from .stop_readings import stop_headline
+        return stop_headline(stop_total_expression(self._metadata().get("aggregate_quality_contract") == "modavis.aggregate-quality/v1"))
 
     def _organ_select(self, candidate_sql: str | None = None) -> str:
         organ_source = (
@@ -1510,7 +1511,7 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
                     f"select e.* from {SCHEMA}.technical_fact_evidence e join {SCHEMA}.technical_fact f using(fact_id) where f.organ_mdvs_id=%(id)s",
                     {"id": mdvs_id}).fetchall()}
             memberships = conn.execute(
-                f"""select source_record_id, source_key, source_url
+                f"""select source_record_id, source_key, source_url, source_revision_sha256
                     from {SCHEMA}.source_membership where organ_mdvs_id=%(id)s
                     order by source_key, source_record_id""",
                 {"id": mdvs_id},
@@ -1693,6 +1694,10 @@ class PublicReleaseRepository(PublicActorDirectoryMixin, PublicActorPagesMixin, 
 
         from .public_aggregate_quality import qualify_public_fact
         technical_facts = [qualify_public_fact(f) for f in technical_facts]
+        from .stop_readings import annotate
+        annotate(technical_facts, facts, {
+            row["source_record_id"]: row.get("source_revision_sha256") for row in memberships
+        })
         for fact in technical_facts:
             if fact.get('normalizedNumber') is None:
                 # A withheld/qualified quantity cannot support a numeric

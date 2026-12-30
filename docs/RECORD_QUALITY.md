@@ -38,3 +38,17 @@ To look for candidates in an existing frozen core, run the bounded audit offline
 The audit examines event classifications, interpretation text, source fragments and transfer evidence in three independently bounded streams. Several hits can describe the same event. Review negation, uncertainty, component wording, venue references, transfer endpoints and earlier instruments in context. A matched term alone cannot supply a historical status. The output distinguishes direct event references from contextual links. The same checksum, output directory and maximum candidate options as above apply. A checksum-bound review batch remains pending editorial review.
 
 Before extending the register, record the POD parent and source hashes, evidence locator, decision, conflicting claims and negative controls in a separate review batch. Retain stable report IDs. Use `eventId` for direct links and `contextEventIds` for other relevant source assertions. Use `relatedOrganId` only for an identified instrument. Keep the original six bookmarked location filters stable. Verify affected instruments, successors, co-located instruments, map and catalogue filters and all export profiles. The supplementary register has its own checksum. Changes to a selection made with an earlier checksum require a fresh selection.
+
+## Stop totals and captured lists
+
+A technical fact can carry a `stopReading` when the organ, source record, edition and original row match the reviewed input. The account identifier limits the note to the corresponding main description. A note with no account stays on the source fact. Alternative descriptions keep their own evidence.
+
+The catalogue number is `reported`. The original entry count is `captured`. The count of positions after a review is `reviewed`. When the list is unavailable, the absence of rows cannot establish zero stops. Reclassifying an accessory may change a count of positions without changing the historical instrument. A match between two catalogues does not establish that their evidence is independent.
+
+A reading has `headlineEligible: false`. It cannot supply a new headline or replace a missing observation. An existing source figure may still appear under the normal catalogue rules. A restricted figure keeps its source wording and drops out of numeric summaries and sorting. Previous disagreements remain traceable.
+
+### Configuring a reviewed collection
+
+The reader works without an index. To enable the optional layer, install a separately reviewed `stop_readings_160.json` alongside `navigator_app/stop_readings.py`, pin its SHA-256 with `NAVIGATOR_STOP_READINGS_SHA256` and restart the service. Bind this change to a fresh reader snapshot and invalidate earlier catalogue caches. A configured index that fails its checks stops the read.
+
+The index uses the `modavis.stop-readings/v1` contract. Its `readings` object maps the result of `fingerprint(row, edition)` to an array of status, account ID or null, reviewed positions or null, a multiple-account flag and a prior-disagreement flag. The sorted `restrictedRows` array contains each restricted source row digest once. Generate both from the same review. Never put source documents, editorial notes or private identifiers in that file. For a minimal example, see [the reader tests](../backend/tests/test_stop_readings.py).

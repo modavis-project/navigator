@@ -6,6 +6,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import ts from "typescript";
+import { testUiLocale } from "./ui-locale-test-support.mjs";
 
 const require = createRequire(import.meta.url);
 const modules = new Map();
@@ -38,6 +39,101 @@ const account = (id, facts = [], extra = {}) => ({
   sourcePaths: ["source.specification"], normalizationProfile: "fixture/v1", stopCount: 107, componentCount: 137,
   source: { id: `source-record-${id}`, source: `provider-${id}`, url: `https://example.org/${id}` },
   technicalFacts: facts, groups: [], otherComponents: [], ...extra,
+});
+
+const stopFact = (status, changes = {}) => fact("survey", "stop_total", "13", 13, {
+  sourceRecordId: "source-record-A",
+  stopReading: { status, sourceRecordId: "source-record-A", account: "A", reported: 13,
+    captured: 13, reviewed: 13, multiple: false, priorConflict: false, headlineEligible: false, ...changes },
+});
+
+test("source-specific stop notes cover each method in English and German", () => {
+  const { totalQualification } = load("specificationLabels");
+  for (const [status, en, de] of [
+    ["source-match", /entries/, /Einträge/],
+    ["source-labelled", /entries/, /Einträge/],
+    ["reviewed-count", /reviewed list/, /geprüften Registerliste/],
+    ["reviewed-recount", /reviewed list/, /geprüften Registerliste/],
+    ["historical-match", /period/, /Zeitraum/],
+    ["qualified-pitch", /pitch/, /Fußtonlage/],
+    ["historical-alternative", /another historical/, /anderen historischen/],
+    ["historical-disagreement", /unresolved/, /ungeklärt/],
+    ["multiple-readings", /Several readings/, /Mehrere Lesarten/],
+    ["withheld-summary", /overall count/, /Gesamtzahl/],
+    ["transposition", /interchanged/, /vertauscht/],
+    ["divisions-only", /division/, /je Werk/],
+    ["ambiguous-divisions", /keyboards/, /Klaviaturen/],
+    ["unpaired", /main stop list/, /Hauptdisposition/],
+    ["uncorroborated-source", /No stop list/, /Registerliste/],
+    ["no-inventory", /No stop list/, /Registerliste/],
+  ]) {
+    const reading = stopFact(status);
+    assert.match(totalQualification(testUiLocale("en").t, reading), en);
+    assert.match(totalQualification(testUiLocale("de").t, reading), de);
+  }
+});
+
+test("an absent inventory cannot establish zero stops or override an existing warning", () => {
+  const { totalQualification } = load("specificationLabels");
+  for (const status of ["no-inventory", "uncorroborated-source", "ambiguous-divisions", "divisions-only", "unpaired", "historical-alternative"]) {
+    const reading = stopFact(status, { captured: 0, reviewed: null });
+    reading.aggregateQualification = { status: "suspect_source_total", headlineEligible: false };
+    const html = render(SourceReportedTotals, { facts: [reading] });
+    assert.match(html, /Questionable value/);
+    assert.match(html, /do not mean zero stops/);
+    assert.doesNotMatch(html, />0<|0 entries/);
+    assert.match(totalQualification(testUiLocale("de").t, reading), /null|keine Register/);
+  }
+});
+
+test("a reviewed source keeps distinct original and searchable entry counts in both account views", () => {
+  const reviewed = stopFact("reviewed-recount", { captured: 14, multiple: true, priorConflict: true });
+  const accounts = [account("A", [reviewed]), account("B", [fact("second", "stop_total", "13", 13)])];
+  const fields = buildAccountComparison(accounts);
+  assert.equal(fields[0].qualifiedAssertionCount, 1);
+  assert.deepEqual([...load("specificationAccountComparison").stopCountDifferences(accounts[0])], []);
+  for (const html of [
+    render(SourceReportedTotals, { facts: [reviewed] }),
+    render(SpecificationAccountComparison, {
+      accounts, fields, selectedId: "A", accountLabel: item => item.periodLabel,
+      focusFamily: null, open: true, onClose() {}, onAccount() {}, onStoplists() {},
+    }),
+  ]) {
+    assert.match(html, /14 entries/);
+    assert.match(html, /13 entries are searchable/);
+    assert.match(html, /this account alone/);
+  }
+  assert.match(load("specificationLabels").totalQualification(testUiLocale("de").t, reviewed),
+    /14 Einträge.+13 Einträge durchsuchbar/);
+});
+
+test("technical details preserve warnings and distinguish original entries from a reviewed list", () => {
+  const { technicalFactNote } = load("specificationLabels");
+  const { t } = testUiLocale();
+  const reading = stopFact("reviewed-recount", { captured: 14 });
+  const note = technicalFactNote(t, reading);
+  assert.equal(note.coversRows, true);
+  assert.match(note.text, /original transcription had 14 entries.+13 entries are searchable/);
+  const oldFact = { family: "stop_total", qualificationGuidance: "Keep source wording", capturedComponentCount: 0 };
+  const missing = technicalFactNote(t, oldFact);
+  assert.match(missing.text, /Keep source wording.+zero stops/);
+  assert.equal(missing.coversRows, true);
+  const manual = technicalFactNote(t, { ...oldFact, family: "manual_total" });
+  assert.equal(manual.text, "Keep source wording");
+  assert.equal(manual.coversRows, false);
+});
+
+test("a stop note cannot migrate to a different source or field", () => {
+  const { totalQualification } = load("specificationLabels");
+  const reading = stopFact("source-match");
+  for (const row of [
+    { ...reading, family: "manual_total" }, { ...reading, sourceRecordId: "other" },
+    stopFact("source-match", { reported: 17 }), stopFact("source-match", { headlineEligible: true }),
+    stopFact("unknown"),
+  ]) {
+    assert.equal(totalQualification(testUiLocale().t, { ...row, qualificationGuidance: "Keep source wording" }),
+      "Keep source wording");
+  }
 });
 
 test("three source records with multiple differing fields retain every value and repeated same-source claim", () => {

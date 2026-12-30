@@ -27,7 +27,7 @@ import { hasSpecificationDescriptions, selectedSpecificationFacts } from "./orga
 import { OrganOverview } from "./organOverview";
 import { TechnicalSourceComparisons, revealTechnicalComparison } from "./technicalSourceComparisons";
 import { comparisonValue, comparisonsForComponentField, componentVariantKind, relatedActionGroups, technicalComparisonHasDifference } from "./sourceComparisonPresentation";
-import { specificationFieldLabel, technicalCaptureRowsLabel, technicalFactDifferenceText } from "./specificationLabels";
+import { specificationFieldLabel, technicalCaptureRowsLabel, technicalFactDifferenceText, technicalFactNote } from "./specificationLabels";
 import type { UiText } from "./uiLocale";
 import { CSSProperties, FormEvent, lazy, MouseEvent, PointerEvent, ReactNode, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
@@ -17656,6 +17656,7 @@ function OrganParityTechnicalFactsPanel({ organ }: { organ: OrganDetail }) {
             const differenceLabel = technicalFactDifferenceText(t, fact);
             const functionalStatement = fact.functionalPositionStatement || fact.family === "functional_pipe_position";
             const fieldLabel = specificationFieldLabel(t, fact.family, fact.label);
+            const { text: note, coversRows } = technicalFactNote(t, fact);
             return (
               <article className={materialConflict ? "has-material-conflict" : undefined} key={fact.id}>
                 <div>
@@ -17672,11 +17673,11 @@ function OrganParityTechnicalFactsPanel({ organ }: { organ: OrganDetail }) {
                   {relatedActions.some(group => group.family === fact.family) && <button type="button" className="field-comparison-link" onClick={() => revealTechnicalComparison("action-context")}>{t("organ.technical.facts.relatedAction", "Compare related action descriptions", "Zugehörige Angaben zur Traktur vergleichen")}</button>}
                   {functionalStatement && <Pill>{t("organ.technical.facts.split", "Split-position statement", "Angabe zum Teilungspunkt")}</Pill>}
                 </div>
-                {fact.qualificationGuidance && <p role="note">{fact.qualificationGuidance}</p>}
+                {note && <p role="note">{note}</p>}
                 {fact.sourceWording && fact.sourceWording !== fact.displayValue && <p>{fact.sourceWording}</p>}
-                {fact.comparison && <small>{fact.comparison}</small>}
-                {fact.comparisonKind === "source_summary_vs_captured_rows" && <dl className="technical-comparison-values"><div><dt>{t("organ.technical.facts.reported", "This source reports", "Angabe dieser Quelle")}</dt><dd>{fact.displayValue}</dd></div><div><dt>{t("organ.technical.facts.capturedSource", "{rows} from this source", "{rows} aus dieser Quelle", {rows:technicalCaptureRowsLabel(t, fact.family)})}</dt><dd>{fact.capturedComponentCount == null ? t("organ.technical.unavailable", "Unavailable", "Nicht verfügbar") : formatNumber(fact.capturedComponentCount)}</dd></div></dl>}
-                {fact.capturedComponentCount != null && (
+                {fact.comparison && (!coversRows || fact.comparisonKind !== "source_summary_vs_captured_rows") && <small>{fact.comparison}</small>}
+                {!coversRows && fact.comparisonKind === "source_summary_vs_captured_rows" && <dl className="technical-comparison-values"><div><dt>{t("organ.technical.facts.reported", "This source reports", "Angabe dieser Quelle")}</dt><dd>{fact.displayValue}</dd></div><div><dt>{t("organ.technical.facts.capturedSource", "{rows} from this source", "{rows} aus dieser Quelle", {rows:technicalCaptureRowsLabel(t, fact.family)})}</dt><dd>{fact.capturedComponentCount == null ? t("organ.technical.unavailable", "Unavailable", "Nicht verfügbar") : formatNumber(fact.capturedComponentCount)}</dd></div></dl>}
+                {!coversRows && fact.capturedComponentCount != null && (
                   <small>{t("organ.technical.facts.capturedCount", "Captured component rows: {count, number}", "Erfasste Bauteileinträge: {count, number}", {count:fact.capturedComponentCount})}</small>
                 )}
                 <footer>

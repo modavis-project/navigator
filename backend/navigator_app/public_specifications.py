@@ -37,7 +37,7 @@ def summary(row: dict[str, Any]) -> dict[str, Any]:
 
 def technical_facts(conn, organ_id, *, quality=False):
     """Bounded organ read shared by summary matrices and account details."""
-    rows = conn.execute(f'''select f.*,m.source_key,m.source_url
+    rows = conn.execute(f'''select f.*,m.source_key,m.source_url,m.source_revision_sha256
         from {SCHEMA}.technical_fact f
         left join {SCHEMA}.source_membership m using(source_record_id)
         where f.organ_mdvs_id=%(organ)s order by f.family,f.fact_id''', {'organ':organ_id}).fetchall()
@@ -58,6 +58,8 @@ def technical_facts(conn, organ_id, *, quality=False):
     if quality:
         from .public_aggregate_quality import qualify_public_fact
         facts = [qualify_public_fact(f) for f in facts]
+    from .stop_readings import annotate
+    annotate(facts, rows, {r["source_record_id"]: r.get("source_revision_sha256") for r in rows})
     return compare_technical_facts(facts)[0]
 
 
@@ -71,6 +73,8 @@ def attach_facts(descriptions, facts):
         account_facts = by_source.get(description['source']['id'], []) if description['kind'] == 'main' else []
         account_facts = [{**f} for f in account_facts]
         for fact in account_facts:
+            if "stopReading" in fact and fact["stopReading"]["account"] != description.get("id"):
+                del fact["stopReading"]
             captured = description['stopCount'] if fact['family'] == 'stop_total' else None
             reported = fact.get('normalizedNumber')
             # Zero captured rows describes an unavailable capture, not a

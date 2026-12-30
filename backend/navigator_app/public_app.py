@@ -344,7 +344,7 @@ def create_public_app(
     binding = repo.snapshot_binding() if hasattr(repo, "snapshot_binding") else {}
     source_release = binding.get("sourceReleaseVersion") or settings.public_source_release_version or settings.uri_release_version
     read_snapshot = public_read_snapshot(binding, settings)
-    initial_catalogue_snapshot = catalogue_snapshot(binding)
+    initial_catalogue_snapshot = catalogue_snapshot(binding, reader=read_snapshot)
     from .area_startup import AreaStartup, area_map_summary
     area_startup = AreaStartup(
         settings.area_startup_db_path, release=repo.source_release_version,

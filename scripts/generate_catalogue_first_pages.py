@@ -78,7 +78,11 @@ def generate(origin: str, release: str, output: Path, *, pages: Sequence[str] | 
             or before.get("releaseVersion") != release or not before.get("readSnapshot")):
         raise ValueError("The reader does not serve the expected verified public release")
     binding = read("/api/discovery/context").get("snapshot", {})
-    digest = catalogue_snapshot(binding)
+    digest = catalogue_snapshot(binding, reader=before["readSnapshot"])
+    # Older readers advertise a dataset-only page key. Verify it explicitly.
+    legacy = catalogue_snapshot(binding)
+    if before.get("catalogueSnapshot", legacy) == legacy:
+        digest = legacy
     if (not digest or binding.get("sourceReleaseVersion") != before.get("sourceReleaseVersion")
             or before.get("catalogueSnapshot", digest) != digest):
         raise ValueError("The catalogue reader has an inconsistent snapshot binding")
@@ -149,7 +153,9 @@ def generate(origin: str, release: str, output: Path, *, pages: Sequence[str] | 
                 and row["builder"].strip() and row["builder"] != "Builder unknown"
                 and type(row.get("count")) is int and 0 < row["count"] <= 2**53 - 1
             ][:4]
-    if read("/api/release-context").get("readSnapshot") != before["readSnapshot"]:
+    after = read("/api/release-context")
+    if (after.get("readSnapshot") != before["readSnapshot"]
+            or after.get("catalogueSnapshot") != before.get("catalogueSnapshot")):
         raise ValueError("The active release changed during catalogue generation")
 
     output.mkdir(parents=True)

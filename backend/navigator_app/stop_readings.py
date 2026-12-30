@@ -64,12 +64,14 @@ def _validate(payload, expected):
 def _load():
     if not EXPECTED:
         return {}, []
+    if not _HASH.fullmatch(EXPECTED):
+        raise ValueError("Invalid stop reading digest configuration")
     return _validate(INDEX.read_bytes(), EXPECTED)
 
 
 def metadata():
     entries, _ = _load()
-    return {"technicalDigest": EXPECTED, "technicalReadings": len(entries)}
+    return {"technicalDigest": EXPECTED or None, "technicalReadings": len(entries)}
 
 
 def annotate(facts, rows, editions):

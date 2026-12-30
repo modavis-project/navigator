@@ -98,3 +98,83 @@ def test_unrecognized_review_keeps_evidence_and_withholds_number():
     assert visible["displayValue"] == "18 (qualified source value)"
     assert qualify_public_fact(visible) == visible
     assert fact["normalizedNumber"] == 18
+
+
+@pytest.fixture
+def reviewed_index(tmp_path, monkeypatch):
+    monkeypatch.setattr(readings, "INDEX", tmp_path / "readings.json")
+    readings._load.cache_clear()
+    yield readings.INDEX
+    readings._load.cache_clear()
+
+
+def snapshots():
+    from navigator_app.catalogue_first_page import catalogue_snapshot
+    from navigator_app.config import Settings
+    from navigator_app.public_read_cache import public_read_snapshot
+
+    binding = {"sourceReleaseVersion": "1.6.0", "publicCoreSha256": "1" * 64, "publicManifestSha256": "2" * 64}
+    reader = public_read_snapshot(binding, Settings(uri_release_version="1.6.0"))
+    return reader, catalogue_snapshot(binding, reader=reader)
+
+
+def test_no_pin_ignores_local_files(reviewed_index, monkeypatch):
+    monkeypatch.setattr(readings, "EXPECTED", None)
+    unconfigured = snapshots()
+    reviewed_index.write_bytes(b"not an index")
+    monkeypatch.setattr(readings, "EXPECTED", "")
+    readings._load.cache_clear()
+    assert snapshots() == unconfigured
+    assert readings.metadata()["technicalReadings"] == 0
+    assert all(unconfigured)
+
+
+@pytest.mark.parametrize("pin", [" ", "false", "a" * 63, "A" * 64, "0" * 65])
+def test_bad_pin_cannot_issue_a_browser_snapshot(reviewed_index, monkeypatch, pin):
+    monkeypatch.setattr(readings, "EXPECTED", pin)
+    with pytest.raises(ValueError, match="digest configuration"):
+        snapshots()
+
+
+def test_enabled_snapshot_requires_the_reviewed_file(reviewed_index, monkeypatch):
+    monkeypatch.setattr(readings, "EXPECTED", "1" * 64)
+    with pytest.raises(FileNotFoundError):
+        snapshots()
+    reviewed_index.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="Unexpected stop reading digest"):
+        snapshots()
+
+
+def test_restarted_reader_invalidates_stale_headers_and_catalogue_pages(reviewed_index, monkeypatch):
+    from flask import Flask, jsonify
+    from navigator_app.public_read_cache import SNAPSHOT_HEADER, register_public_read_cache
+
+    def start(count):
+        data = {"contract": readings.CONTRACT, "restrictedRows": [],
+                "readings": {"c" * 64: ["reviewed-count", "account", count, False, False]}}
+        payload = json.dumps(data).encode()
+        reviewed_index.write_bytes(payload)
+        monkeypatch.setattr(readings, "EXPECTED", sha256(payload).hexdigest())
+        readings._load.cache_clear()
+        return snapshots()
+
+    monkeypatch.setattr(readings, "EXPECTED", None)
+    off = snapshots()
+    first = start(18)
+    assert start(18) == first
+    second = start(19)
+    for values in zip(off, first, second, strict=True):
+        assert len(set(values)) == 3
+
+    app = Flask(__name__)
+    register_public_read_cache(app, second[0])
+    app.add_url_rule("/api/organs", "organ_list", lambda: jsonify(count=19))
+    client = app.test_client()
+    stale = client.get("/api/organs", headers={SNAPSHOT_HEADER: first[0]})
+    assert stale.cache_control.no_cache and not stale.cache_control.immutable
+    fresh = client.get("/api/organs", headers={SNAPSHOT_HEADER: second[0]})
+    assert fresh.cache_control.immutable
+    assert SNAPSHOT_HEADER in fresh.vary
+    monkeypatch.setattr(readings, "EXPECTED", None)
+    readings._load.cache_clear()
+    assert snapshots() == off

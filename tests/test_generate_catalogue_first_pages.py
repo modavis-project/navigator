@@ -195,3 +195,30 @@ def test_capture_writes_nothing_when_reader_switches_snapshot(tmp_path, reader):
     with pytest.raises(ValueError, match="active release changed"):
         generate(reader.origin, "1.6.0", output, pages=["scores"])
     assert not output.exists()
+
+
+def test_reader_bound_organs_and_stale_catalogue_snapshot(tmp_path, monkeypatch):
+    from io import BytesIO
+    from scripts import generate_catalogue_first_pages as pages
+
+    context = {**CONTEXT, "catalogueSnapshot": catalogue_snapshot(BINDING, reader=CONTEXT["readSnapshot"])}
+    assert context["catalogueSnapshot"] != SNAPSHOT
+    packets = {
+        "/api/release-context": context,
+        "/api/discovery/context": {"snapshot": BINDING},
+        FIRST_PAGES["organs"][0]: {"items": [], "offset": 0, "total": 0, "limit": 50},
+        "/api/organs/facets": {},
+    }
+
+    class Reader:
+        def open(self, request, timeout):
+            return BytesIO(json.dumps(packets[request.selector]).encode())
+
+    monkeypatch.setattr(pages, "build_opener", lambda *_: Reader())
+    output = tmp_path / "catalogue"
+    generate("https://reader.test", "1.6.0", output, pages=["organs"])
+    packet = json.loads((output / "organs.json").read_text())
+    assert packet["catalogueSnapshot"] == context["catalogueSnapshot"]
+    context["readSnapshot"] = "e" * 64
+    with pytest.raises(ValueError, match="inconsistent snapshot binding"):
+        generate("https://reader.test", "1.6.0", tmp_path / "stale", pages=["organs"])
